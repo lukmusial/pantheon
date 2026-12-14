@@ -1,0 +1,31 @@
+# name state ghosts eye(x y z) target(x y z) fov   (Blender metres; read by -ColosseumViews=)
+north past 0 40 165 1.3 0 60 20 70
+facade past 0 18 112 1.3 6 78 17 75
+attic past 0 14 130 42 4 77 40 45
+air past 0 130 -190 130 0 0 8 50
+corridor past 0 10.0 72.3 1.7 -12 72.0 3.0 85
+arena past 0 -30 -6 1.7 30 12 14 90
+podium past 0 10 6 1.7 2 24 4.5 75
+seats past 0 -14 -44 16.0 6 20 8 85
+gallery past 0 8 -61 32.6 -20 40 20 90
+crowd past 1 -30 -6 1.7 30 12 14 90
+columns past 0 4.0 84.0 1.6 -8 78.2 7 75
+stairs past 0 17.5 64.0 1.6 24 50 4 85
+upper past 0 12 70.5 25.0 -6 66 27 85
+flight past 0 23.2 62.0 1.6 20.6 52.0 5.5 80
+r_west ruin 0 -175 34 3 -60 8 20 50
+r_east ruin 0 190 75 95 0 0 8 50
+r_top ruin 0 95 5 150 0 0 0 55
+r_terrace ruin 0 -12 -44.5 13.6 10 20 8 85
+r_arena ruin 0 16 4 1.7 -30 0 9 90
+r_south ruin 0 24 -108 1.4 -14 -66 13 80
+r_north ruin 0 18 112 1.3 6 78 17 75
+r_fins ruin 0 -20 41 13.5 5 -50 15 75
+r_corridor ruin 0 10.0 72.3 1.7 -12 72.0 3.0 85
+r_cellar ruin 0 -20 0 -4.5 20 0.5 -3.0 85
+r_gap ruin 0 -104 -10 1.2 -80 6 11 85
+# from where the photographers stood (tools/fit_photos.py). Unreal applies the angle to a 4:3 frame, so these are 2 atan(.75 tan(half the fitted angle))
+r_photo_c ruin 0 -63.5 4.4 15.6 -15.8 1.8 2.6 57
+r_photo_i2 ruin 0 10.4 -27.7 14.6 -29.1 2.9 18.1 54.5
+r_photo_i7 ruin 0 -2.1 24.0 18.2 -27.5 -18.5 11.1 67.1
+r_photo_a4 ruin 0 103.14 10.25 134.18 -9.86 8.27 0 55

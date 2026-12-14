@@ -1,0 +1,8 @@
+#!/bin/bash
+# Build the Unreal content: ue/build.sh [runtime] [materials] [past] [ruin] [shared]   (nothing named: all)
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+export COLOSSEUM_BUILD="$*"
+"/Users/Shared/Epic Games/UE_5.9/Engine/Binaries/Mac/UnrealEditor-Cmd" "$ROOT/ue/Colosseum/Colosseum.uproject" -run=pythonscript \
+    -script="$ROOT/ue/scripts/build_scene.py" -unattended -nosplash -AllowCommandletRendering -stdout > "$ROOT/renders/build.log" 2>&1
+grep -E "LogPython.*(\[colosseum\]|Error)|PANTHEON.*failed|Traceback|RuntimeError|Failed to compile" "$ROOT/renders/build.log" | grep -v LogInit | cut -c1-240
+grep -q "\[colosseum\] done" "$ROOT/renders/build.log" || { echo "BUILD FAILED, see renders/build.log"; exit 1; }
