@@ -301,7 +301,6 @@ def ground(bay, f):
                 zs = [-.50 + (v + 1.9) / (G.THIRD + 1.9) * .38 + .05 for v in (v0, v1)]
                 w.prism([p(u, v, -.8) for u, v in ((-1.2, v0), (1.2, v0), (1.2, v1), (-1.2, v1))], [p(u, v, z) for (u, v), z in zip(((-1.2, v0), (1.2, v0), (1.2, v1), (-1.2, v1)), (zs[0], zs[0], zs[1], zs[1]))])
     band(part("Piazza", bay, "Cobbles", joints=1.0), G.at, bay, -19.5, -1.9, -1.0, -.50)
-    band(part("Earth", bay, "Ground", joints=False), G.at, bay, -260.0, -19.5, -1.2, -.52)
 
 
 # --------------------------------------------------------------------------

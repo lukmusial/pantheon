@@ -20,7 +20,8 @@ Photos are looked at, not built into the app.
 
 ## Textures
 ambientCG, CC0: Travertine009, Marble006/012/014/021, Granite002A/004A, Plaster001, Metal008/048C, Ground054,
-Ground103, Planks039, Bricks097, Rock062, Fabric061.
+Ground103, Planks039, Bricks097, Rock062, Fabric061, Grass004, Asphalt031, RoofingTiles006 (the last three for the surroundings,
+fetched 2026-12-15).
 
 ## Left out on purpose
 Two complete models made from Google Earth pictures (Sketchfab "rjgarnicap", Zenodo 10345265): the uploader's

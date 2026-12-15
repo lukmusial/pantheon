@@ -53,6 +53,21 @@ STONES = {
     "Wood": ("Planks039", (.72, .55, .40), .62, 160, .78, .8, {}),
     "Sand": ("Ground054", (1.15, 1.0, .78), 1.15, 260, .95, 1.0, {}),
     "Ground": ("Ground103", (1.0, .95, .85), 1.0, 400, .95, 1.0, {}),
+    # the surroundings (blender/surroundings.py)
+    "Grass": ("Grass004", (1.0, 1.0, 1.0), .85, 300, .95, .6, {}),
+    "GrassDry": ("Grass004", (1.15, 1.0, .62), .85, 300, .95, .6, {}),
+    "Asphalt": ("Asphalt031", (.95, .95, .97), .55, 300, .9, .6, {}),
+    "RoofTiles": ("RoofingTiles006", (1.0, 1.0, 1.0), .95, 200, .85, 1.0, {}),
+    "StuccoOchre": ("Plaster001", (1.0, .80, .55), .85, 400, .9, .6, {}),
+    "StuccoRed": ("Plaster001", (.92, .60, .45), .78, 400, .9, .6, {}),
+    "StuccoPale": ("Plaster001", (1.0, .93, .80), .92, 400, .9, .6, {}),
+    "Window": ("Plaster001", (.30, .28, .27), .12, 400, .5, .2, {}),
+    "Bark": ("Rock062", (.62, .50, .42), .55, 120, .95, 1.5, {}),
+    # crowns: the grass texture, small and dark, gives a leafy speckle at a distance
+    "Foliage": ("Grass004", (.55, .62, .38), .55, 90, .95, 2.0, {}),
+    "Basalt": ("PavingStones070", (.42, .42, .44), .45, 160, .8, 1.0, {}),     # Roman roads: polygonal basalt
+    "Water": ("Plaster001", (.30, .40, .44), .30, 400, .04, .05, {}),
+    "FoliageDark": ("Grass004", (.42, .50, .34), .38, 70, .95, 2.0, {}),
     "Bronze": ("Metal008", (1.0, .72, .42), .9, 120, .42, .4, dict(Metallic=1.0)),
     "Gilded": ("Metal048C", (1.0, .80, .42), 1.0, 60, .38, .2, dict(Metallic=.9)),
     "Purple": ("Fabric061", (.36, .05, .20), .9, 12, .85, .6, {}),
@@ -336,6 +351,24 @@ def place_statues(actors):
     log("%d statues placed, %d figures" % (len(slots), len({s["statue"] for s in slots})))
 
 
+def place_landmarks(actors, rows):
+    """The Colossus: one of the arch statues, scaled to the height recorded in reference/surroundings.json, in bronze."""
+    data = {d["name"]: d for d in json.load(open(os.path.join(ROOT, "reference", "surroundings.json")))["landmarks"]}
+    for name, x, y, z, yaw in rows:
+        d = data[name]
+        mesh = unreal.load_asset("/Game/Statues/" + d["statue"])
+        size = mesh.get_bounding_box()
+        scale = d["statue_height"] * 100 / max(1.0, size.max.z - size.min.z)
+        a = spawn(actors, unreal.StaticMeshActor, name, (x * 100, -y * 100, z * 100 - size.min.z * scale), (0, 0, -yaw))
+        a.set_actor_scale3d(unreal.Vector(scale, scale, scale))
+        c = a.get_component_by_class(unreal.StaticMeshComponent)
+        c.set_editor_property("mobility", unreal.ComponentMobility.STATIC)
+        c.set_static_mesh(mesh)
+        for i in range(c.get_num_materials()):
+            c.set_material(i, unreal.load_asset("/Game/Materials/MI_Bronze"))
+        log("%s: %s, %.1f m, scale %.1f" % (name, d["statue"], d["statue_height"], scale))
+
+
 def spawn(actors, cls, label, loc=(0, 0, 0), rot=(0, 0, 0)):
     a = actors.spawn_actor_from_class(cls, unreal.Vector(*loc), unreal.Rotator(*rot))
     a.set_actor_label(label)
@@ -386,6 +419,7 @@ def state_map(actors, state, mats):
             c.set_collision_enabled(unreal.CollisionEnabled.NO_COLLISION)
     if state == "past":
         place_statues(actors)
+    place_landmarks(actors, manifest.get("landmarks", []))
     if not unreal.EditorLoadingAndSavingUtils.save_map(world, "/Game/Maps/" + state.capitalize()):
         raise RuntimeError("map not saved")
     log("%s: %d meshes, %d copies" % (state, len(meshes), sum(len(v) for v in manifest["instances"].values())))
@@ -402,6 +436,11 @@ def shared_map(actors):
     sky = spawn(actors, unreal.SkyLight, "SkyLight", (0, 0, 6000)).get_component_by_class(unreal.SkyLightComponent)
     sky.set_editor_property("mobility", unreal.ComponentMobility.MOVABLE)
     sky.set_editor_property("real_time_capture", True)
+    # summer haze over the city: the ground ends 2.6 km out (blender/surroundings.py), the fog hides its edge
+    fog = spawn(actors, unreal.ExponentialHeightFog, "Haze", (0, 0, 0)).get_component_by_class(unreal.ExponentialHeightFogComponent)
+    for k, v in (("fog_density", 0.012), ("fog_height_falloff", 0.06), ("start_distance", 600.0 * 100), ("fog_max_opacity", 0.92),
+                 ("fog_inscattering_luminance", unreal.LinearColor(0.42, 0.50, 0.62, 1.0))):
+        fog.set_editor_property(k, v)
     ppv = spawn(actors, unreal.PostProcessVolume, "PostProcess")
     ppv.set_editor_property("unbound", True)
     s = ppv.get_editor_property("settings")

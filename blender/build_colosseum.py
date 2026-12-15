@@ -24,6 +24,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import grid as G  # noqa: E402
 import kit as K  # noqa: E402
 import ruin as R  # noqa: E402
+import surroundings as S  # noqa: E402
+import landmarks as L  # noqa: E402
 from kit import TAU, mesh, place  # noqa: E402
 from parts import (ARCHIVOLT, AXIAL, ENT_H, SECTORS, STAIRS, Pier, across, archivolt, band, facing, flights, inner, out_yaw,  # noqa: E402
                    outer, part, ring, under, vault, wall)
@@ -545,7 +547,6 @@ def ground(bay):
     across(fl, outer(bay), [(0.4, -.5), (G.THIRD, -.5), (G.THIRD, 0.0), (0.4, 0.0)])
     across(fl, f, [(0.0, -.5), (G.CAVEA_D, -.5), (G.CAVEA_D, 0.0), (0.0, 0.0)])
     band(part("Piazza", bay, "Paving", joints=1.0), G.at, bay, -19.5, -1.9, -1.0, -.50)
-    band(part("Earth", bay, "Ground", joints=False), G.at, bay, -260.0, -19.5, -1.2, -.52)
 
 
 def boundary_stones(bay):
@@ -574,6 +575,7 @@ def build_past():
         boundary_stones(bay)
     awning()
     arena_past()
+    S.build("past")
 
 
 def build_ruin():
@@ -587,6 +589,7 @@ def build_ruin():
             outer_bay(bay, "Brick", storeys=outside, attic=False)
         corridors(bay, False, outside, inside)
     R.build()
+    S.build("ruin")
 
 
 def build(state):
@@ -649,7 +652,7 @@ def main():
     state = opt("--state") or "past"
     bpy.ops.wm.read_factory_settings(use_empty=True)
     build(state)
-    objects = K.finish()
+    objects = K.finish() + [S.terrain(state)]
     tris = sorted(((len(o.data.polygons) * max(1, len(K.INSTANCES.get(o.name, []))), o.name) for o in objects), reverse=True)
     print("largest:", ", ".join("%s %dk" % (n, t // 1000) for t, n in tris[:12]), "| total %.2fM" % (sum(t for t, _ in tris) / 1e6))
     if opt("--export"):
@@ -658,6 +661,7 @@ def main():
         path = os.path.join(folder, state, "manifest.json")
         data = json.load(open(path))
         data["statue_slots"] = STATUE_SLOTS if state == "past" else []
+        data["landmarks"] = L.LANDMARKS
         with open(path, "w") as fh:
             json.dump(data, fh, indent=1)
     if opt("--preview"):
