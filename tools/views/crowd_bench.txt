@@ -1,0 +1,17 @@
+# Phase 6 frame rate: ghosts off, then quality 1, 2, 3, from the arena, the front row, the top and the air
+arena past 0 -30 -6 1.7 30 12 14 90
+arena past 1 -30 -6 1.7 30 12 14 90 1
+arena past 1 -30 -6 1.7 30 12 14 90 2
+arena past 1 -30 -6 1.7 30 12 14 90 3
+frontrow past 0 0 -28 5.6 4 30 12 90
+frontrow past 1 0 -28 5.6 4 30 12 90 1
+frontrow past 1 0 -28 5.6 4 30 12 90 2
+frontrow past 1 0 -28 5.6 4 30 12 90 3
+top past 0 -6 -52 24 4 30 6 90
+top past 1 -6 -52 24 4 30 6 90 1
+top past 1 -6 -52 24 4 30 6 90 2
+top past 1 -6 -52 24 4 30 6 90 3
+air past 0 60 -110 110 0 0 8 60
+air past 1 60 -110 110 0 0 8 60 1
+air past 1 60 -110 110 0 0 8 60 2
+air past 1 60 -110 110 0 0 8 60 3

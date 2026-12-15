@@ -163,47 +163,115 @@ def custom(g, code, kind, inputs, x, y):
     return e
 
 
+# The crowd's figures (blender/crowd_figures.py, tools/crowd_atlas.py): the card's size in cm, and the
+# atlas cell of kind k, view v, frame f is (k * 8 + v) * 16 + f in a grid of 32 x 32.
+CARD_W, CARD_Z0, CARD_Z1 = 130.0, -50.0, 160.0
+
+CROWD_CELL_HLSL = """
+float a = atan2(C.y, C.x) - Yaw;
+float view = fmod(floor(frac(a / 6.2831853) * 8.0 + 0.5), 8.0);
+float k = Kind;
+float f = floor(frac(T / (3.2 + 2.0 * frac(Rnd * 7.0)) + Rnd * 13.0) * 16.0);
+if (Cheer > 0.5)
+{
+    k = Kind > 5.5 ? 7.0 : (Kind < 0.5 ? 1.0 : 3.0);
+    f = floor(frac(T / (1.1 + 0.4 * frac(Rnd * 11.0)) + Rnd * 5.0) * 16.0);
+}
+float i = (k * 8.0 + view) * 16.0 + f;
+return (float2(fmod(i, 32.0), floor(i / 32.0)) + clamp(UV, 0.01, 0.99)) / 32.0;"""
+
+
 def crowd_material(atlas):
-    """Unlit, blended cards. Custom data per instance: random, tier, yaw (radians)."""
+    """Unlit, blended cards (AColosseumCrowd). Custom data per instance: 0 random, 1 the seated kind
+    (0 toga, 2 tunic, 4 cloak, 5 standing at rest, 6 woman), 2 yaw (radians), 3 tier, 4 the seat's
+    azimuth round the arena (radians). The crowd sets the excitement and the wave on its own instance.
+
+    Each card shows its figure seated and cheering, two atlas cells blended by how much this spectator
+    cheers now: the excitement, plus a wave that runs round the cavea (WaveAngle, WaveStrength), against
+    a threshold of its own. Cards close to the camera fade out: the near ghosts take over there."""
     mat = ml.fresh_material("/Game/Runtime/M_Crowd")
     mat.set_editor_property("blend_mode", unreal.BlendMode.BLEND_ALPHA_COMPOSITE)
+    mat.set_editor_property("enable_responsive_aa", True)    # the frames change: keep them out of the temporal smear
     mat.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_UNLIT)
     mat.set_editor_property("two_sided", True)
     mat.set_editor_property("used_with_instanced_static_meshes", True)
     g = ml.Graph(mat)
     f1, f2, f3 = (getattr(unreal.CustomMaterialOutputType, "CMOT_FLOAT%d" % i) for i in (1, 2, 3))
-    data = [g.expr(unreal.MaterialExpressionPerInstanceCustomData, -1400, 120 * i, data_index=i) for i in range(3)]
-    cam = g.expr(unreal.MaterialExpressionCameraPositionWS, -1400, 400)
-    piv = g.expr(unreal.MaterialExpressionObjectPositionWS, -1400, 500)
-    to_cam = g.op(unreal.MaterialExpressionSubtract, cam, piv, -1150, 420)
-    uv = g.expr(unreal.MaterialExpressionTextureCoordinate, -1400, 620)
-    t = g.expr(unreal.MaterialExpressionTime, -1400, 720)
-    excite = g.scalar("Excitement", 0.35, -1400, 800)
-    # turn the upright card about its feet to face the camera
-    size = g.expr(unreal.MaterialExpressionWorldPosition, -1400, 900)
-    rel = g.op(unreal.MaterialExpressionSubtract, size, piv, -1150, 900)
-    wpo = custom(g, "float2 f = normalize(C.xy + float2(1e-3, 0)); float u = (UV.x - 0.5) * 130.0;"
-                    "return float3(-f.y * u, f.x * u, R.z) - R;", f3, {"C": (to_cam, ""), "UV": (uv, ""), "R": (rel, "")}, -800, 900)
+    data = [g.expr(unreal.MaterialExpressionPerInstanceCustomData, -1600, 120 * i, data_index=i) for i in range(5)]
+    rnd, kind, yaw, tier, az = data
+    cam = g.expr(unreal.MaterialExpressionCameraPositionWS, -1600, 700)
+    piv = g.expr(unreal.MaterialExpressionObjectPositionWS, -1600, 800)
+    to_cam = g.op(unreal.MaterialExpressionSubtract, cam, piv, -1350, 720)
+    uv = g.expr(unreal.MaterialExpressionTextureCoordinate, -1600, 920)
+    t = g.expr(unreal.MaterialExpressionTime, -1600, 1000)
+    # turn the upright card about its seat to face the camera: its u axis along the camera's right
+    rel = g.op(unreal.MaterialExpressionSubtract, g.expr(unreal.MaterialExpressionWorldPosition, -1600, 1100), piv, -1350, 1100)
+    wpo = custom(g, "float2 f = normalize(C.xy + float2(1e-3, 0)); float u = (UV.x - 0.5) * W;"
+                    "return float3(f.y * u, -f.x * u, R.z) - R;", f3,
+                 {"C": (to_cam, ""), "UV": (uv, ""), "R": (rel, ""), "W": (g.const(CARD_W, -1350, 1200), "")}, -1000, 1100)
     g.out(wpo, unreal.MaterialProperty.MP_WORLD_POSITION_OFFSET)
-    cell = custom(g, """
-float a = atan2(C.y, C.x) - Yaw;
-float view = fmod(floor(frac(a / 6.2831853 + 1.0) * 8.0 + 0.5), 8.0);
-float dress = fmod(floor(Rnd * 97.0), 4.0) * 2.0 + step(1.0 - Ex, frac(Rnd * 31.0 + 0.1 * sin(T * 0.2 + Yaw)));
-float frame = floor(frac(T * (0.25 + 0.35 * frac(Rnd * 7.0)) + Rnd * 13.0) * 16.0);
-float i = (min(dress, 7.0) * 8.0 + view) * 16.0 + frame;
-float2 c = float2(fmod(i, 32.0), floor(i / 32.0));
-return (c + clamp(UV, 0.01, 0.99)) / 32.0;""", f2, {"C": (to_cam, ""), "Yaw": (data[2], ""), "Rnd": (data[0], ""), "Ex": (excite, ""),
-                                                      "T": (t, ""), "UV": (uv, "")}, -800, 200)
-    tex = g.expr(unreal.MaterialExpressionTextureSample, -500, 200, texture=atlas,
-                 sampler_type=unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_GRAYSCALE)
-    g.connect(cell, "", tex, "UVs")
-    # cards close to the camera fade out: the near ghosts take over there
-    alpha = custom(g, "return M * Op * saturate((length(C) - 250.0) / 500.0);", f1,
-                   {"M": (tex, "R"), "Op": (g.scalar("Opacity", 0.42, -500, 420), ""), "C": (to_cam, "")}, -200, 250)
+    cheer = custom(g, "float w = WaveS * pow(saturate(cos(Az - WaveA)), 10.0);"
+                      "return saturate((Ex * 1.15 + w - frac(Rnd * 31.7)) * 5.0);", f1,
+                   {"Ex": (g.scalar("Excitement", 0.15, -1350, 300), ""), "WaveA": (g.scalar("WaveAngle", 0.0, -1350, 360), ""),
+                    "WaveS": (g.scalar("WaveStrength", 0.0, -1350, 420), ""), "Az": (az, ""), "Rnd": (rnd, "")}, -1000, 340)
+    samples = []
+    for n, on in enumerate((0.0, 1.0)):
+        cell = custom(g, CROWD_CELL_HLSL, f2, {"C": (to_cam, ""), "Yaw": (yaw, ""), "Rnd": (rnd, ""), "Kind": (kind, ""),
+                                               "Cheer": (g.const(on, -1000, 100 + 60 * n), ""), "T": (t, ""), "UV": (uv, "")},
+                      -800, 100 + 220 * n)
+        tex = g.expr(unreal.MaterialExpressionTextureSample, -550, 100 + 220 * n, texture=atlas,
+                     sampler_type=unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR)
+        g.connect(cell, "", tex, "UVs")
+        samples.append(tex)
+    # As the near ghosts' glass: a faint veil (the mist's opacity, red) that lets the stone through, and
+    # a glowing edge (green, the surface's fresnel) that outlines each figure against sunlit marble.
+    # A white mist alone made a white wall of the crowd at any brightness (renders/crowd1, tune_g*).
+    look = custom(g, "float a = saturate(lerp(A.r, B.r, Ch) * 1.6); float r = lerp(A.g, B.g, Ch);"
+                     "return float2(a * (0.25 + 0.75 * r) * Op * saturate((length(C) - Near) / 500.0), r);",
+                  unreal.CustomMaterialOutputType.CMOT_FLOAT2,
+                  {"A": (samples[0], "RGB"), "B": (samples[1], "RGB"), "Ch": (cheer, ""), "Op": (g.scalar("Opacity", 0.6, -550, 560), ""),
+                   "C": (to_cam, ""), "Near": (g.scalar("NearFade", 250.0, -550, 620), "")}, -250, 250)
+    alpha = g.mask(look, -50, 250, r=True)
+    rim = g.mask(look, -50, 330, r=False, g=True)
     g.out(alpha, unreal.MaterialProperty.MP_OPACITY)
-    tone = custom(g, "float3 c = lerp(float3(0.80,0.86,0.95), float3(0.42,0.50,0.62), saturate(Tier / 3.0));"
-                     "return c * (0.35 + 1.3 * frac(Rnd * 53.0)) * Glow * A;", f3,
-                  {"Tier": (data[1], ""), "Rnd": (data[0], ""), "Glow": (g.scalar("Glow", 0.13, -500, 500), ""), "A": (alpha, "")}, 0, 0)
+    # ghostly and cool against the warm stone, faintly by dress: pale togas, greyer tunics, dark cloaks,
+    # a violet tinge to the women. The veil is darker than sunlit marble and only the edges glow, so a
+    # figure reads as an outline in sun and in shade, not as snow on the steps; brighter while cheering
+    tone = custom(g, """
+float3 c = Kind < 0.5 ? float3(0.66, 0.80, 1.0) : Kind < 2.5 ? float3(0.52, 0.63, 0.80) :
+           Kind < 4.5 ? float3(0.34, 0.42, 0.56) : Kind < 5.5 ? float3(0.46, 0.56, 0.72) : float3(0.72, 0.64, 0.96);
+float v = frac(Rnd * 53.0);
+return c * (0.3 + 1.7 * v * v) * (1.0 + 0.5 * Ch) * Glow * (0.12 + 2.4 * Rim) * A;""", f3,
+                  {"Kind": (kind, ""), "Rnd": (rnd, ""), "Ch": (cheer, ""), "Glow": (g.scalar("Glow", 0.2, -250, 450), ""),
+                   "A": (alpha, ""), "Rim": (rim, "")}, 150, 0)
+    g.out(tone, unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+    return ml.finish(mat)
+
+
+def near_ghost_material():
+    """The near ghosts (AColosseumCrowd): unlit and see-through, faint in the middle and glowing at the
+    edges, tinted by dress as the cards are; they fade in where the cards fade out (7.5 to 2.5 m).
+    Custom data per instance: 0 random, 1 the seated kind."""
+    mat = ml.fresh_material("/Game/Runtime/M_NearGhost")
+    mat.set_editor_property("blend_mode", unreal.BlendMode.BLEND_TRANSLUCENT)
+    mat.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_UNLIT)
+    mat.set_editor_property("used_with_instanced_static_meshes", True)
+    g = ml.Graph(mat)
+    f1, f3 = unreal.CustomMaterialOutputType.CMOT_FLOAT1, unreal.CustomMaterialOutputType.CMOT_FLOAT3
+    rnd = g.expr(unreal.MaterialExpressionPerInstanceCustomData, -1200, 0, data_index=0)
+    kind = g.expr(unreal.MaterialExpressionPerInstanceCustomData, -1200, 120, data_index=1)
+    to_cam = g.op(unreal.MaterialExpressionSubtract, g.expr(unreal.MaterialExpressionCameraPositionWS, -1400, 300),
+                  g.expr(unreal.MaterialExpressionObjectPositionWS, -1400, 400), -1150, 320)
+    fres = g.expr(unreal.MaterialExpressionFresnel, -1150, 500, exponent=2.2, base_reflect_fraction=0.0)
+    alpha = custom(g, "return (0.10 + 0.75 * F) * Op * (1.0 - saturate((length(C) - Near) / 500.0));", f1,
+                   {"F": (fres, ""), "Op": (g.scalar("Opacity", 0.6, -900, 560), ""), "C": (to_cam, ""),
+                    "Near": (g.scalar("NearFade", 250.0, -900, 620), "")}, -600, 400)
+    g.out(alpha, unreal.MaterialProperty.MP_OPACITY)
+    tone = custom(g, """
+float3 c = Kind < 0.5 ? float3(0.66, 0.80, 1.0) : Kind < 2.5 ? float3(0.52, 0.63, 0.80) :
+           Kind < 4.5 ? float3(0.34, 0.42, 0.56) : Kind < 5.5 ? float3(0.46, 0.56, 0.72) : float3(0.72, 0.64, 0.96);
+return c * (0.8 + 0.4 * frac(Rnd * 53.0)) * Glow * (0.4 + 1.6 * F);""", f3,
+                  {"Kind": (kind, ""), "Rnd": (rnd, ""), "Glow": (g.scalar("Glow", 0.35, -900, 100), ""), "F": (fres, "")}, -600, 0)
     g.out(tone, unreal.MaterialProperty.MP_EMISSIVE_COLOR)
     return ml.finish(mat)
 
@@ -352,20 +420,31 @@ def shared_map(actors):
 
 def runtime_assets():
     crowd = os.path.join(ROOT, "assets", "crowd")
-    atlas = import_files([os.path.join(crowd, "atlas_test.png")], "/Game/Runtime", texture=True)["atlas_test"]
+    atlas = import_files([os.path.join(crowd, "atlas.png")], "/Game/Runtime", texture=True)["atlas"]
     atlas.set_editor_property("srgb", False)
-    atlas.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_GRAYSCALE)
+    atlas.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_BC7)   # opacity and edge glow
+    atlas.set_editor_property("never_stream", True)      # every card samples it: no blurry start
     assets.save_loaded_asset(atlas)
     card = import_files([os.path.join(crowd, "CrowdCard.fbx")], "/Game/Runtime")["CrowdCard"]
     ns = card.get_editor_property("nanite_settings")
     ns.set_editor_property("enabled", False)
     card.set_editor_property("nanite_settings", ns)
-    ext = unreal.Vector(20, 66, 10)     # the card turns in the material: its bounds must be a box
+    ext = unreal.Vector(70, 70, 10)     # the card turns in the material: its bounds must hold it at every angle
     card.set_editor_property("positive_bounds_extension", ext)
     card.set_editor_property("negative_bounds_extension", ext)
     card.set_material(0, crowd_material(atlas))
     assets.save_loaded_asset(card)
     wave_material()
+    near = near_ghost_material()
+    files = sorted(glob.glob(os.path.join(crowd, "near", "Ghost*.fbx")))
+    for name, mesh in import_files(files, "/Game/Runtime").items():
+        ns = mesh.get_editor_property("nanite_settings")
+        ns.set_editor_property("enabled", False)
+        mesh.set_editor_property("nanite_settings", ns)
+        mesh.set_material(0, near)
+        assets.save_loaded_asset(mesh)
+    # the arena's ghosts (AColosseumArena): the Pantheon's marched mist
+    ml.build_ghost_mist("/Game/Runtime/M_GhostMist", unreal.load_asset("/Engine/EngineResources/Black"))
 
 
 def main():

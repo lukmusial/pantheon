@@ -1,6 +1,7 @@
 #include "ColosseumTime.h"
 
 #include "Camera/PlayerCameraManager.h"
+#include "ColosseumArena.h"
 #include "ColosseumCrowd.h"
 #include "Components/PostProcessComponent.h"
 #include "Engine/Engine.h"
@@ -84,6 +85,8 @@ void AColosseumTime::BeginPlay()
 	PastLevel = Load(TEXT("/Game/Maps/Past"));
 	RuinLevel = Load(TEXT("/Game/Maps/Ruin"));
 	Crowd = GetWorld()->SpawnActor<AColosseumCrowd>();
+	Arena = GetWorld()->SpawnActor<AColosseumArena>();
+	Arena->SetCrowd(Crowd);
 	OldPicture = NewObject<UTextureRenderTarget2D>(this);
 	OldPicture->RenderTargetFormat = RTF_RGB10A2;
 	OldPicture->InitAutoFormat(1280, 720);
@@ -125,6 +128,10 @@ void AColosseumTime::ApplyVisibility()
 	if (Crowd)
 	{
 		Crowd->SetShown(bPast && bGhosts);
+	}
+	if (Arena)
+	{
+		Arena->SetShown(bPast && bGhosts);
 	}
 }
 

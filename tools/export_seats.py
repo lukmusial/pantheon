@@ -13,10 +13,14 @@ sys.path.insert(0, os.path.join(ROOT, "blender"))
 import grid as G  # noqa: E402
 
 
+STANDING_TIER, STEP = 4, 0.44     # the roof's standing room is flat: its figures stand where others rest their feet
+
+
 def write(name, seats):
     path = os.path.join(ROOT, "ue", "Colosseum", "Content", "Data", name)
     with open(path, "wb") as fh:
         for x, y, z, yaw, tier, r in seats:
+            z += STEP if tier == STANDING_TIER else 0.0
             fh.write(struct.pack("<6f", x * 100, -y * 100, z * 100, -yaw, tier, r))
     print(name, len(seats))
 

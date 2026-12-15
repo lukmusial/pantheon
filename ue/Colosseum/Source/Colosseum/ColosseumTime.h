@@ -9,6 +9,7 @@
 #include "GameFramework/Actor.h"
 #include "ColosseumTime.generated.h"
 
+class AColosseumArena;
 class AColosseumCrowd;
 class ULevelStreamingDynamic;
 class UMaterialInstanceDynamic;
@@ -30,6 +31,8 @@ public:
 	/** At once, without the dissolve (start-up, tests). */
 	void SetPast(bool bInPast);
 	void SetGhosts(bool bOn);
+	void ToggleGhosts() { SetGhosts(!bGhosts); }
+	AColosseumCrowd* GetCrowd() const { return Crowd; }
 
 	bool IsPast() const { return bPast; }
 	bool HasGhosts() const { return bGhosts; }
@@ -56,6 +59,8 @@ private:
 	TObjectPtr<ULevelStreamingDynamic> RuinLevel;
 	UPROPERTY()
 	TObjectPtr<AColosseumCrowd> Crowd;
+	UPROPERTY()
+	TObjectPtr<AColosseumArena> Arena;
 	UPROPERTY()
 	TObjectPtr<UPostProcessComponent> Post;
 	UPROPERTY()

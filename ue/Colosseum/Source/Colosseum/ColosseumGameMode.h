@@ -1,4 +1,4 @@
-// Phase 2: the risk tests. Spawns the time switch; T past / ruin, G ghosts.
+// Spawns the time switch. Keys: T past / ruin, G ghosts, 1 2 3 crowd of 50, 75 or 100 %.
 // -ColosseumBench=<folder>: measures fixed viewpoints with and without ghosts, films two switches, quits.
 
 #pragma once
@@ -33,9 +33,14 @@ private:
 		bool bGhosts = false;
 		bool bSwitch = false;
 		float Fov = 90.0f;
+		int32 Quality = 3;
 	};
 
 	void Place(const FStep& Step) const;
+	void SetQuality(int32 Quality) const;
+	void QualityLow() { SetQuality(1); }
+	void QualityMid() { SetQuality(2); }
+	void QualityHigh() { SetQuality(3); }
 	void Shoot(const FString& Name) const;
 	void TickBench(float DeltaSeconds);
 

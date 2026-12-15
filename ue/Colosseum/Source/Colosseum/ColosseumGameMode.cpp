@@ -1,5 +1,6 @@
 #include "ColosseumGameMode.h"
 
+#include "ColosseumCrowd.h"
 #include "ColosseumTime.h"
 #include "Components/InputComponent.h"
 #include "EngineUtils.h"
@@ -60,6 +61,13 @@ void AColosseumGameMode::BeginPlay()
 	if (APlayerController* PC = GetWorld()->GetFirstPlayerController())
 	{
 		PC->InputComponent->BindKey(EKeys::T, IE_Pressed, Time.Get(), &AColosseumTime::Switch);
+		PC->InputComponent->BindKey(EKeys::G, IE_Pressed, Time.Get(), &AColosseumTime::ToggleGhosts);
+		// 1, 2, 3: half, three quarters or all of the crowd
+		const FKey QualityKeys[] = {EKeys::One, EKeys::Two, EKeys::Three};
+		for (int32 q = 0; q < 3; ++q)
+		{
+			PC->InputComponent->BindKey(QualityKeys[q], IE_Pressed, this, q == 0 ? &AColosseumGameMode::QualityLow : q == 1 ? &AColosseumGameMode::QualityMid : &AColosseumGameMode::QualityHigh);
+		}
 	}
 	if (!FParse::Value(FCommandLine::Get(), TEXT("ColosseumBench="), BenchDir))
 	{
@@ -72,21 +80,23 @@ void AColosseumGameMode::BeginPlay()
 	FString ViewFile;
 	if (FParse::Value(FCommandLine::Get(), TEXT("ColosseumViews="), ViewFile))
 	{
-		// one view a line: name past|ruin ghosts(0/1) eye x y z, target x y z (Blender metres), field of view
+		// one view a line: name past|ruin ghosts(0/1) eye x y z, target x y z (Blender metres), field of view[, quality 1-3]
 		TArray<FString> Lines;
 		FFileHelper::LoadFileToStringArray(Lines, *ViewFile);
 		for (const FString& Line : Lines)
 		{
 			TArray<FString> W;
-			if (Line.ParseIntoArrayWS(W) == 10 && !Line.StartsWith(TEXT("#")))
+			const int32 N = Line.ParseIntoArrayWS(W);
+			if ((N == 10 || N == 11) && !Line.StartsWith(TEXT("#")))
 			{
 				FStep Step{W[0], FVector(FCString::Atod(*W[3]), FCString::Atod(*W[4]), FCString::Atod(*W[5])),
 					FVector(FCString::Atod(*W[6]), FCString::Atod(*W[7]), FCString::Atod(*W[8])), W[1] == TEXT("past"), W[2] == TEXT("1")};
 				Step.Fov = FCString::Atof(*W[9]);
+				Step.Quality = N == 11 ? FCString::Atoi(*W[10]) : 3;   // optional: the crowd's quality, 1-3
 				Steps.Add(Step);
 			}
 		}
-		Report = TEXT("view,state,ghosts,fps,frame_ms,gpu_ms\n");
+		Report = TEXT("view,state,ghosts,quality,fps,frame_ms,gpu_ms\n");
 		return;
 	}
 	const TTuple<const TCHAR*, FVector, FVector> Views[] = {
@@ -113,7 +123,15 @@ void AColosseumGameMode::BeginPlay()
 		bSaveSwitch = true;
 		Steps.RemoveAll([](const FStep& S) { return !S.bSwitch; });
 	}
-	Report = TEXT("view,state,ghosts,fps,frame_ms,gpu_ms\n");
+	Report = TEXT("view,state,ghosts,quality,fps,frame_ms,gpu_ms\n");
+}
+
+void AColosseumGameMode::SetQuality(int32 Quality) const
+{
+	if (Time && Time->GetCrowd())
+	{
+		Time->GetCrowd()->SetQuality(Quality);
+	}
 }
 
 void AColosseumGameMode::Place(const FStep& Step) const
@@ -159,7 +177,8 @@ void AColosseumGameMode::TickBench(float DeltaSeconds)
 			Place(S);   // again and again: at start the player is put back at its spawn point
 		}
 		StepTime += DeltaSeconds;
-		const FString Tag = FString::Printf(TEXT("%s_%s%s"), *S.Name, S.bPast ? TEXT("past") : TEXT("ruin"), S.bGhosts ? TEXT("_ghosts") : TEXT(""));
+		const FString Tag = FString::Printf(TEXT("%s_%s%s%s"), *S.Name, S.bPast ? TEXT("past") : TEXT("ruin"), S.bGhosts ? TEXT("_ghosts") : TEXT(""),
+			S.Quality < 3 ? *FString::Printf(TEXT("_q%d"), S.Quality) : TEXT(""));
 		if (StepTime < WarmSeconds)
 		{
 			return;
@@ -189,7 +208,7 @@ void AColosseumGameMode::TickBench(float DeltaSeconds)
 		else if (!bShot)
 		{
 			bShot = true;
-			Report += FString::Printf(TEXT("%s,%s,%d,%.1f,%.2f,%.2f\n"), *S.Name, S.bPast ? TEXT("past") : TEXT("ruin"), S.bGhosts, Frames / FrameSum,
+			Report += FString::Printf(TEXT("%s,%s,%d,%d,%.1f,%.2f,%.2f\n"), *S.Name, S.bPast ? TEXT("past") : TEXT("ruin"), S.bGhosts, S.Quality, Frames / FrameSum,
 				1000.0 * FrameSum / Frames, GpuSum / Frames);
 			Shoot(Tag);
 			return;
@@ -214,5 +233,6 @@ void AColosseumGameMode::TickBench(float DeltaSeconds)
 	SwitchShot = 0;
 	Time->SetPast(Steps[StepIndex].bPast);
 	Time->SetGhosts(Steps[StepIndex].bGhosts);
+	SetQuality(Steps[StepIndex].Quality);
 	Place(Steps[StepIndex]);
 }
