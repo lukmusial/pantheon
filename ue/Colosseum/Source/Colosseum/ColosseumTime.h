@@ -33,6 +33,7 @@ public:
 	void SetGhosts(bool bOn);
 	void ToggleGhosts() { SetGhosts(!bGhosts); }
 	AColosseumCrowd* GetCrowd() const { return Crowd; }
+	AColosseumArena* GetArena() const { return Arena; }
 
 	bool IsPast() const { return bPast; }
 	bool HasGhosts() const { return bGhosts; }

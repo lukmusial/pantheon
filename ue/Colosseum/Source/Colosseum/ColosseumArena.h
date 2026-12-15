@@ -41,6 +41,19 @@ public:
 	/** Where the bout is (the pair's midpoint, world cm). */
 	FVector GetFightCentre() const { return FVector(Mid, 0.0); }
 
+	/** For the film (AColosseumGameMode): the pair stand before the emperor's box, swords down or raised in
+	 * salute, until StartBout; then the bout runs as it always does. */
+	void HoldSalute();
+	void SetSaluteRaised(bool bRaised);
+	void StartBout();
+	/** The next exchange starts now, and its first blow lands. */
+	void ForceHit();
+	/** What the sound needs: the crowd's mood, and how many blows have been caught on a shield or have landed. */
+	float GetExcitement() const { return Excitement; }
+	float GetWaveStrength() const { return WaveStrength; }
+	int32 GetClashes() const { return Clashes; }
+	int32 GetHits() const { return Hits; }
+
 protected:
 	virtual void BeginPlay() override;
 
@@ -89,7 +102,7 @@ private:
 		float StrikeClock = -1.0f;                 // seconds into a blow, or -1
 	};
 
-	enum class EPhase : uint8 { Circle, Close, Blows, Break };
+	enum class EPhase : uint8 { Circle, Close, Blows, Break, Salute };
 
 	void SpawnFigure(ERole Role, const FVector2D& Pos);
 	void Direct(float Dt);
@@ -125,6 +138,12 @@ private:
 	float Excitement = 0.15f;
 	float WaveAngle = 0.0f;
 	float WaveStrength = 0.0f;
+
+	int32 Clashes = 0;
+	int32 Hits = 0;
+	bool bSaluteRaised = false;
+	bool bForceHit = false;
+	TWeakObjectPtr<AStaticMeshActor> Emperor;
 
 	float LastTime = -1.0f;
 	bool bShown = false;

@@ -3,21 +3,27 @@
 Video only: 1920x1080, 30 fps, MP4 (H.264, AAC stereo), rendered offscreen from the game (bench mode, fixed time step),
 with a sound track mixed from a cue sheet the same run writes. The bout is seeded, so picture and sound agree.
 
-## Shots (about 3 min 30 s)
+## Shots (3 min 48 s)
+
+Camera path: `tools/film_path.py` writes `tools/film/flythrough.txt`; `ue/film.sh <folder>` renders it (frames and
+`cues.csv`: per frame the crowd's excitement, its wave, the counts of blows caught and landed, the camera's place).
 
 | # | Time (s) | Shot | Sound |
 |---|---|---|---|
-| 1 | 0-20 | High over the valley at dawn haze, descending towards the Colosseum past the Colossus and the Meta Sudans | city murmur far off, wind |
-| 2 | 20-45 | Along the outer wall at the second and third storeys: the arcades and their painted statues, slow lateral track | distant crowd inside, rising as we near |
-| 3 | 45-60 | Down to the west axial gate (the gladiators' gate, Porta Triumphalis) and through it, the dark corridor | footsteps' echo, the crowd behind the walls |
-| 4 | 60-75 | Out onto the sand: tilt up and look round the full cavea and the awning | the crowd opens up; the announcer's call |
-| 5 | 75-95 | Hold on the gladiators facing the imperial box; they raise their arms | "Ave, Imperator, morituri te salutant" |
-| 6 | 95-130 | Circle round the fighters as the bout starts; crowd swells with each exchange | crowd follows the excitement curve; cries at blows |
-| 7 | 130-150 | Rise over the front rows and fly low over the ghost crowd, up the tiers | the crowd close, then spreading |
-| 8 | 150-160 | Towards the imperial box on the south side | |
-| 9 | 160-175 | The emperor's view: from the box down onto the fight | a hit: the crowd erupts ("Habet!") |
-| 10 | 175-180 | The switch: the wave of mist from the box | the crowd cut off, a breath of wind |
-| 11 | 180-210 | The ruin today: a slow climbing orbit round the building | wind, a far-off city, birds |
+| 1 | 0-20 | High over the valley from the west, descending past the Colossus and the Meta Sudans | city murmur far off, wind |
+| 2 | 20-45 | Along the outer wall of the north-west quarter, level with the statues of the second and third storeys | distant crowd inside, rising as we near |
+| 3 | 45-60 | Down to the west axial gate (the Porta Triumphalis) and through the passage under the cavea | the crowd behind the walls, muffled |
+| 4 | 60-75 | Out onto the sand: look round the cavea and the awning, ending on the pair before the emperor's box | the crowd opens up; the announcer (from about 62 s) |
+| 5 | 75-95 | Hold on the gladiators facing the box; swords raised at 85.5 s | "Ave, Imperator, morituri te salutant" (86 s); the crowd answers |
+| 6 | 95-131 | The bout starts (96 s); the camera circles the fighters and keeps with them; a blow lands at about 117 s | crowd follows the excitement curve; cries at blows |
+| 7 | 131-149 | Up over the front rows of the north side and low over the ghost crowd, up the tiers | the crowd close, then spreading |
+| 8 | 149-160 | Turn and fly across the arena to the emperor's box on the south side | |
+| 9 | 160-176 | The emperor's view of the fight; a blow lands at about 166 s | the crowd erupts ("Habet!") |
+| 10 | 176-179 | The switch to today, from the box: the wave of mist | the crowd cut off, a breath of wind |
+| 11 | 179-228 | The ruin today: up out of the cavea, a slow climbing orbit, ending on the standing north wall | wind, a far-off city, birds |
+
+The emperor's box is put on the south side, by the passage named after Commodus; the north box held the
+magistrates. Both placements are the usual reading, not a certainty.
 
 ## Latin script (to be voiced; check before recording)
 

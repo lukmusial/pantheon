@@ -1,5 +1,7 @@
 // Spawns the time switch. Keys: T past / ruin, G ghosts, 1 2 3 crowd of 50, 75 or 100 %.
 // -ColosseumBench=<folder>: measures fixed viewpoints with and without ghosts, films two switches, quits.
+// -ColosseumFilm=<file>: flies a scripted camera path, saves every frame and a cue sheet for the sound, quits
+// (see LoadFilm).
 
 #pragma once
 
@@ -43,6 +45,39 @@ private:
 	void QualityHigh() { SetQuality(3); }
 	void Shoot(const FString& Name) const;
 	void TickBench(float DeltaSeconds);
+
+	/** A camera key of the film: when, where (Blender metres), what it looks at, field of view. */
+	struct FFilmKey
+	{
+		float Time = 0.0f;
+		FVector Eye;
+		FVector LookAt;
+		float Fov = 70.0f;
+	};
+	bool LoadFilm(const FString& File);
+	void TickFilm();
+	void FilmEvent(const FString& What);
+	TArray<FFilmKey> Film;
+	TArray<TPair<float, FString>> FilmEvents;   // sorted by time
+	/** follow <from> <to> look|both <x y>: between those times the look-at (and the eye) move with the fight,
+	 * by how far it is from x y (Blender metres, where the keys were written for it). */
+	struct FFilmFollow
+	{
+		float T0 = 0.0f;
+		float T1 = 0.0f;
+		bool bEye = false;
+		FVector From = FVector::ZeroVector;
+	};
+	TArray<FFilmFollow> FilmFollows;
+	int32 NextEvent = 0;
+	FString FilmDir;
+	int32 FilmTick = -1;
+	int32 FilmWarmFrames = 0;
+	int32 FilmStep = 1;
+	float FilmFps = 30.0f;
+	float FilmStart = 0.0f;   // seconds of the film to begin at (a test of a later part)
+	float FilmEnd = -1.0f;
+	FString Cues;
 
 	UPROPERTY()
 	TObjectPtr<AColosseumTime> Time;

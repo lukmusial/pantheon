@@ -39,6 +39,11 @@ namespace
 	}
 
 	float Smooth(float U) { return U * U * (3.0f - 2.0f * U); }
+
+	// the emperor's box: the south one of the two on the short axis (bay 60, by the passage of Commodus);
+	// Unreal cm, Blender (0, -27)
+	const FVector2D ImperialBox(0.0, 2700.0);
+	const FVector EmperorAt(0.0, 2760.0, 480.0);      // his seat, on the box floor (podium 4 m + 0.8 m)
 }
 
 void AColosseumArena::FEase::Step(float Dt, float SmoothTime)
@@ -78,6 +83,69 @@ void AColosseumArena::BeginPlay()
 	SpawnFigure(ERole::Thraex, FVector2D(130.0, 0.0));
 	SpawnFigure(ERole::Referee, FVector2D(0.0, 330.0));
 	bReady = Figures.Num() == NumFigures;
+
+	// Hadrian in the imperial box (blender/build_colosseum.py imperial_box, floor 4.8 m up), a seated figure of the near crowd's glass, which does not fade with distance here
+	UStaticMesh* Seated = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Runtime/Ghost0.Ghost0"));
+	UMaterialInterface* Glass = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Runtime/M_NearGhost.M_NearGhost"));
+	if (Seated && Glass)
+	{
+		AStaticMeshActor* E = GetWorld()->SpawnActor<AStaticMeshActor>(EmperorAt, FRotator(0.0, -90.0, 0.0));
+		E->SetMobility(EComponentMobility::Movable);
+		UStaticMeshComponent* C = E->GetStaticMeshComponent();
+		C->SetStaticMesh(Seated);
+		UMaterialInstanceDynamic* M = UMaterialInstanceDynamic::Create(Glass, E);
+		M->SetScalarParameterValue(TEXT("NearFade"), 1.0e6f);
+		M->SetScalarParameterValue(TEXT("Opacity"), 0.8f);
+		C->SetMaterial(0, M);
+		C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		C->SetCastShadow(false);
+		E->SetActorHiddenInGame(!bShown);
+		Emperor = E;
+		Spawned.Add(E);
+	}
+}
+
+void AColosseumArena::HoldSalute()
+{
+	Phase = EPhase::Salute;
+	PhaseTime = 0.0f;
+	bSaluteRaised = false;
+}
+
+void AColosseumArena::SetSaluteRaised(bool bRaised)
+{
+	if (bRaised && !bSaluteRaised)
+	{
+		Excitement = FMath::Min(1.0f, Excitement + 0.45f);   // the crowd answers the salute
+		WaveStrength = 0.6f;
+		WaveAngle = UE_HALF_PI;
+	}
+	bSaluteRaised = bRaised;
+}
+
+void AColosseumArena::ForceHit()
+{
+	bForceHit = true;
+	if (Phase == EPhase::Circle || Phase == EPhase::Break)
+	{
+		Phase = EPhase::Close;
+		PhaseTime = 0.0f;
+		Attacker = Rand.RandRange(0, 1);
+	}
+}
+
+void AColosseumArena::StartBout()
+{
+	FFigure& M = Figures[0];
+	FFigure& T = Figures[1];
+	M.Raise.Target = T.Raise.Target = 0.0f;
+	Mid = MidGoal = 0.5f * (M.Pos + T.Pos);
+	Orbit = FMath::Atan2(T.Pos.Y - M.Pos.Y, T.Pos.X - M.Pos.X);
+	Gap = FVector2D::Distance(M.Pos, T.Pos);
+	MidTimer = 8.0f;
+	Phase = EPhase::Circle;
+	PhaseTime = 0.0f;
+	PhaseLength = 3.0f;
 }
 
 void AColosseumArena::SpawnFigure(ERole Role, const FVector2D& Pos)
@@ -141,6 +209,10 @@ void AColosseumArena::SetShown(bool bInShown)
 			Q->SetActorHiddenInGame(!bShown);
 		}
 	}
+	if (AStaticMeshActor* E = Emperor.Get())
+	{
+		E->SetActorHiddenInGame(!bShown);
+	}
 }
 
 void AColosseumArena::StartBlow(int32 Who)
@@ -149,6 +221,7 @@ void AColosseumArena::StartBlow(int32 Who)
 	A.StrikeClock = 0.0f;
 	A.Strike.Target = 1.0f;
 	Figures[1 - Who].Block.Target = 1.0f;
+	A.Raise.Target = 0.0f;
 	Excitement = FMath::Min(1.0f, Excitement + 0.1f);
 }
 
@@ -163,6 +236,28 @@ void AColosseumArena::Direct(float Dt)
 
 	switch (Phase)
 	{
+	case EPhase::Salute:
+	{
+		// side by side before the box, the referee behind them; on the cue the swords go up
+		M.Goal = FVector2D(-170.0, 1450.0);
+		T.Goal = FVector2D(170.0, 1450.0);
+		R.Goal = FVector2D(0.0, 1050.0);
+		for (FFigure* F : {&M, &T, &R})
+		{
+			F->GoalYaw = YawTo(F->Pos, ImperialBox);
+		}
+		M.Crouch.Target = T.Crouch.Target = 0.05f;
+		M.Lean.Target = T.Lean.Target = 2.0f;
+		M.Raise.Target = T.Raise.Target = bSaluteRaised ? 1.0f : 0.0f;
+		Excitement = FMath::Max(0.1f, Excitement - Dt * Excitement * 0.18f);
+		if (WaveStrength > 0.0f)
+		{
+			WaveAngle = FMath::UnwindRadians(WaveAngle + 0.55f * Dt);
+			WaveStrength = FMath::Max(0.0f, WaveStrength - Dt / 14.0f);
+		}
+		Mid = 0.5f * (M.Pos + T.Pos);
+		return;
+	}
 	case EPhase::Circle:
 		Orbit += OrbitRate * Dt;
 		if (PhaseTime > PhaseLength)
@@ -240,10 +335,12 @@ void AColosseumArena::Direct(float Dt)
 			A.Strike.Target = 0.0f;
 			FFigure& D = Figures[1 - i];
 			const FVector2D Push = (D.Pos - A.Pos).GetSafeNormal();
-			if (Rand.FRand() < (BlowsLeft == 0 ? 0.3f : 0.15f))
+			if (bForceHit || Rand.FRand() < (BlowsLeft == 0 ? 0.3f : 0.15f))
 			{
+				bForceHit = false;
 				// a hit: the crowd rises, and a wave runs round the cavea from the side the blow was struck towards
 				D.Recoil.Target = 1.0f;
+				++Hits;
 				Mid += Push * 45.0f;
 				Excitement = FMath::Min(1.0f, Excitement + 0.6f);
 				WaveStrength = 1.0f;
@@ -259,6 +356,7 @@ void AColosseumArena::Direct(float Dt)
 			else
 			{
 				Mid += Push * 20.0f;   // caught on the shield: the defender gives ground
+				++Clashes;
 			}
 		}
 		if (A.StrikeClock > 0.6f)
@@ -459,6 +557,10 @@ void AColosseumArena::Build(const FFigure& F, TArray<FPrim>& Out) const
 		Hand[1] = FMath::Lerp(Sh[1] + Fw * 26.0f - Up * 6.0f + Rt * 8.0f, Sh[1] + Fw * 56.0f + Up * 8.0f - Rt * 6.0f, F.Strike.Value);
 		Hand[0] = FMath::Lerp(Sh[0] + Fw * 30.0f - Up * 15.0f + Rt * 8.0f, Sh[0] + Fw * 34.0f + Up * 4.0f + Rt * 14.0f, F.Block.Value);
 	}
+	if (!bRef)
+	{
+		Hand[1] = FMath::Lerp(Hand[1], Sh[1] + Up * 54.0f + Fw * 14.0f + Rt * 6.0f, F.Raise.Value);   // the salute: sword arm up
+	}
 	for (int32 s = 0; s < 2; ++s)
 	{
 		const float Side = s == 0 ? -1.0f : 1.0f;
@@ -475,7 +577,7 @@ void AColosseumArena::Build(const FFigure& F, TArray<FPrim>& Out) const
 	}
 	else if (bMurmillo)
 	{
-		const FVector Blade = FMath::Lerp(Fw * 0.9f + Up * 0.35f, Fw, F.Strike.Value).GetSafeNormal();
+		const FVector Blade = FMath::Lerp(FMath::Lerp(Fw * 0.9f + Up * 0.35f, Fw, F.Strike.Value), Up, F.Raise.Value).GetSafeNormal();
 		Add(Hand[1] + Blade * 7.0f, Hand[1] + Blade * 52.0f, 3.0f, 2.2f);
 		// the curved scutum, from the knee to the shoulder before the body
 		const FVector C = Hand[0] + Fw * 7.0f + Up * 4.0f;
@@ -487,8 +589,8 @@ void AColosseumArena::Build(const FFigure& F, TArray<FPrim>& Out) const
 	}
 	else
 	{
-		const FVector D1 = (Fw * 0.8f + Up * 0.5f).GetSafeNormal();
-		const FVector D2 = (Fw * 0.9f - Up * 0.45f).GetSafeNormal();
+		const FVector D1 = FMath::Lerp(Fw * 0.8f + Up * 0.5f, Up + Fw * 0.15f, F.Raise.Value).GetSafeNormal();
+		const FVector D2 = FMath::Lerp(Fw * 0.9f - Up * 0.45f, Fw * 0.9f + Up * 0.3f, F.Raise.Value).GetSafeNormal();
 		const FVector Bend = Hand[1] + D1 * 26.0f;
 		Add(Hand[1] + D1 * 6.0f, Bend, 2.8f, 2.6f);   // the sica, bent forward
 		Add(Bend, Bend + D2 * 22.0f, 2.6f, 2.0f);
@@ -610,6 +712,11 @@ void AColosseumArena::Tick(float DeltaSeconds)
 			Camera = PC->PlayerCameraManager->GetCameraLocation();
 			CameraForward = PC->PlayerCameraManager->GetCameraRotation().Vector();
 		}
+	}
+	// the emperor steps aside for a camera at his place (the film's view from the box)
+	if (AStaticMeshActor* E = Emperor.Get())
+	{
+		E->SetActorHiddenInGame(FVector::Dist(Camera, EmperorAt + FVector(0.0, 0.0, 100.0)) < 250.0);
 	}
 	// three rows of capsules per figure: end A and radius, end B and radius, strength / kind / pad / noise
 	TArray<FLinearColor> Data;
