@@ -32,3 +32,26 @@ void AColosseumParts::PrepareMesh(UStaticMesh* Mesh, int32 LumenCards)
 	Mesh->PostEditChange();
 #endif
 }
+
+void AColosseumParts::SetDetailLevels(UStaticMesh* Mesh, const TArray<FVector2D>& Levels)
+{
+#if WITH_EDITOR
+	Mesh->Modify();
+	Mesh->SetNumSourceModels(Levels.Num());
+	Mesh->SetAutoComputeLODScreenSize(false);
+	const FMeshBuildSettings Build = Mesh->GetSourceModel(0).BuildSettings;
+	for (int32 i = 0; i < Levels.Num(); ++i)
+	{
+		FStaticMeshSourceModel& Model = Mesh->GetSourceModel(i);
+		Model.BuildSettings = Build;
+		Model.ReductionSettings.PercentTriangles = Levels[i].X;
+		Model.ReductionSettings.BaseLODModel = 0;
+		Model.ScreenSize.Default = Levels[i].Y;
+	}
+	for (int32 i = 1; i < Levels.Num(); ++i)
+	{
+		Mesh->GetSectionInfoMap().Set(i, 0, Mesh->GetSectionInfoMap().Get(0, 0));
+	}
+	Mesh->PostEditChange();
+#endif
+}

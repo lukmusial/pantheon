@@ -23,4 +23,8 @@ public:
 	/** Import settings the Python API cannot reach in a commandlet: no Nanite, more Lumen captures for concave pieces. */
 	UFUNCTION(BlueprintCallable, Category = "Colosseum")
 	static void PrepareMesh(UStaticMesh* Mesh, int32 LumenCards);
+
+	/** Levels of detail made by Unreal's mesh reduction: X = share of the triangles, Y = screen size from which the level is used. */
+	UFUNCTION(BlueprintCallable, Category = "Colosseum")
+	static void SetDetailLevels(UStaticMesh* Mesh, const TArray<FVector2D>& Levels);
 };

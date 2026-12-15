@@ -1,0 +1,1718 @@
+[
+{
+"bay": 0,
+"storey": 3,
+"position": [
+92.85,
+0.0,
+24.25
+],
+"yaw": 90.0,
+"statue": "meleager"
+},
+{
+"bay": 1,
+"storey": 2,
+"position": [
+92.503,
+6.63,
+12.75
+],
+"yaw": 95.99,
+"statue": "ganymede"
+},
+{
+"bay": 1,
+"storey": 3,
+"position": [
+92.503,
+6.63,
+24.25
+],
+"yaw": 95.99,
+"statue": "attic_juno"
+},
+{
+"bay": 2,
+"storey": 2,
+"position": [
+91.468,
+13.19,
+12.75
+],
+"yaw": 101.92,
+"statue": "silenus_bacchus"
+},
+{
+"bay": 2,
+"storey": 3,
+"position": [
+91.468,
+13.19,
+24.25
+],
+"yaw": 101.92,
+"statue": "athena_giustiniani"
+},
+{
+"bay": 3,
+"storey": 2,
+"position": [
+89.766,
+19.611,
+12.75
+],
+"yaw": 107.74,
+"statue": "hermes_logios"
+},
+{
+"bay": 3,
+"storey": 3,
+"position": [
+89.766,
+19.611,
+24.25
+],
+"yaw": 107.74,
+"statue": "urania"
+},
+{
+"bay": 4,
+"storey": 2,
+"position": [
+87.429,
+25.834,
+12.75
+],
+"yaw": 113.39,
+"statue": "neptune_nimes"
+},
+{
+"bay": 4,
+"storey": 3,
+"position": [
+87.429,
+25.834,
+24.25
+],
+"yaw": 113.39,
+"statue": "hercules_telephus"
+},
+{
+"bay": 5,
+"storey": 2,
+"position": [
+84.498,
+31.805,
+12.75
+],
+"yaw": 118.86,
+"statue": "venus_capitoline"
+},
+{
+"bay": 5,
+"storey": 3,
+"position": [
+84.498,
+31.805,
+24.25
+],
+"yaw": 118.86,
+"statue": "jupiter_smyrna"
+},
+{
+"bay": 6,
+"storey": 2,
+"position": [
+81.02,
+37.481,
+12.75
+],
+"yaw": 124.11,
+"statue": "attic_vulcan"
+},
+{
+"bay": 6,
+"storey": 3,
+"position": [
+81.02,
+37.481,
+24.25
+],
+"yaw": 124.11,
+"statue": "thalia"
+},
+{
+"bay": 7,
+"storey": 2,
+"position": [
+77.045,
+42.826,
+12.75
+],
+"yaw": 129.13,
+"statue": "athena_cesarini"
+},
+{
+"bay": 7,
+"storey": 3,
+"position": [
+77.045,
+42.826,
+24.25
+],
+"yaw": 129.13,
+"statue": "venus_genetrix"
+},
+{
+"bay": 8,
+"storey": 2,
+"position": [
+72.622,
+47.815,
+12.75
+],
+"yaw": 133.94,
+"statue": "pollux"
+},
+{
+"bay": 8,
+"storey": 3,
+"position": [
+72.622,
+47.815,
+24.25
+],
+"yaw": 133.94,
+"statue": "jupiter_lens"
+},
+{
+"bay": 9,
+"storey": 2,
+"position": [
+67.802,
+52.428,
+12.75
+],
+"yaw": 138.54,
+"statue": "apollo_lykeios"
+},
+{
+"bay": 9,
+"storey": 3,
+"position": [
+67.802,
+52.428,
+24.25
+],
+"yaw": 138.54,
+"statue": "attic_ceres"
+},
+{
+"bay": 10,
+"storey": 2,
+"position": [
+62.633,
+56.652,
+12.75
+],
+"yaw": 142.93,
+"statue": "ceres_louvre"
+},
+{
+"bay": 10,
+"storey": 3,
+"position": [
+62.633,
+56.652,
+24.25
+],
+"yaw": 142.93,
+"statue": "ares_borghese"
+},
+{
+"bay": 11,
+"storey": 2,
+"position": [
+57.157,
+60.479,
+12.75
+],
+"yaw": 147.14,
+"statue": "apollo_belvedere"
+},
+{
+"bay": 11,
+"storey": 3,
+"position": [
+57.157,
+60.479,
+24.25
+],
+"yaw": 147.14,
+"statue": "athena_mattei"
+},
+{
+"bay": 12,
+"storey": 2,
+"position": [
+51.417,
+63.903,
+12.75
+],
+"yaw": 151.19,
+"statue": "athena_velletri"
+},
+{
+"bay": 12,
+"storey": 3,
+"position": [
+51.417,
+63.903,
+24.25
+],
+"yaw": 151.19,
+"statue": "ares_ludovisi"
+},
+{
+"bay": 13,
+"storey": 2,
+"position": [
+45.451,
+66.922,
+12.75
+],
+"yaw": 155.1,
+"statue": "diana_gabii"
+},
+{
+"bay": 13,
+"storey": 3,
+"position": [
+45.451,
+66.922,
+24.25
+],
+"yaw": 155.1,
+"statue": "dionysus"
+},
+{
+"bay": 14,
+"storey": 2,
+"position": [
+39.293,
+69.536,
+12.75
+],
+"yaw": 158.88,
+"statue": "herakles_lansdowne"
+},
+{
+"bay": 14,
+"storey": 3,
+"position": [
+39.293,
+69.536,
+24.25
+],
+"yaw": 158.88,
+"statue": "hercules_farnese"
+},
+{
+"bay": 15,
+"storey": 2,
+"position": [
+32.977,
+71.744,
+12.75
+],
+"yaw": 162.56,
+"statue": "attic_aesculapius"
+},
+{
+"bay": 15,
+"storey": 3,
+"position": [
+32.977,
+71.744,
+24.25
+],
+"yaw": 162.56,
+"statue": "hermes_farnese"
+},
+{
+"bay": 16,
+"storey": 2,
+"position": [
+26.531,
+73.549,
+12.75
+],
+"yaw": 166.15,
+"statue": "isis"
+},
+{
+"bay": 16,
+"storey": 3,
+"position": [
+26.531,
+73.549,
+24.25
+],
+"yaw": 166.15,
+"statue": "ganymede"
+},
+{
+"bay": 17,
+"storey": 2,
+"position": [
+19.985,
+74.95,
+12.75
+],
+"yaw": 169.67,
+"statue": "jupiter_lens"
+},
+{
+"bay": 17,
+"storey": 3,
+"position": [
+19.985,
+74.95,
+24.25
+],
+"yaw": 169.67,
+"statue": "hercules_telephus"
+},
+{
+"bay": 18,
+"storey": 2,
+"position": [
+13.364,
+75.951,
+12.75
+],
+"yaw": 173.14,
+"statue": "attic_vulcan"
+},
+{
+"bay": 18,
+"storey": 3,
+"position": [
+13.364,
+75.951,
+24.25
+],
+"yaw": 173.14,
+"statue": "pollux"
+},
+{
+"bay": 19,
+"storey": 2,
+"position": [
+6.694,
+76.55,
+12.75
+],
+"yaw": 176.58,
+"statue": "venus_genetrix"
+},
+{
+"bay": 19,
+"storey": 3,
+"position": [
+6.694,
+76.55,
+24.25
+],
+"yaw": 176.58,
+"statue": "apollo_belvedere"
+},
+{
+"bay": 20,
+"storey": 3,
+"position": [
+-0.0,
+76.75,
+24.25
+],
+"yaw": 180.0,
+"statue": "ares_borghese"
+},
+{
+"bay": 21,
+"storey": 2,
+"position": [
+-6.694,
+76.55,
+12.75
+],
+"yaw": 183.42,
+"statue": "attic_juno"
+},
+{
+"bay": 21,
+"storey": 3,
+"position": [
+-6.694,
+76.55,
+24.25
+],
+"yaw": 183.42,
+"statue": "diana_gabii"
+},
+{
+"bay": 22,
+"storey": 2,
+"position": [
+-13.364,
+75.951,
+12.75
+],
+"yaw": 186.86,
+"statue": "athena_cesarini"
+},
+{
+"bay": 22,
+"storey": 3,
+"position": [
+-13.364,
+75.951,
+24.25
+],
+"yaw": 186.86,
+"statue": "hercules_farnese"
+},
+{
+"bay": 23,
+"storey": 2,
+"position": [
+-19.985,
+74.95,
+12.75
+],
+"yaw": 190.33,
+"statue": "hermes_farnese"
+},
+{
+"bay": 23,
+"storey": 3,
+"position": [
+-19.985,
+74.95,
+24.25
+],
+"yaw": 190.33,
+"statue": "athena_mattei"
+},
+{
+"bay": 24,
+"storey": 2,
+"position": [
+-26.531,
+73.549,
+12.75
+],
+"yaw": 193.85,
+"statue": "hermes_logios"
+},
+{
+"bay": 24,
+"storey": 3,
+"position": [
+-26.531,
+73.549,
+24.25
+],
+"yaw": 193.85,
+"statue": "meleager"
+},
+{
+"bay": 25,
+"storey": 2,
+"position": [
+-32.977,
+71.744,
+12.75
+],
+"yaw": 197.44,
+"statue": "apollo_lykeios"
+},
+{
+"bay": 25,
+"storey": 3,
+"position": [
+-32.977,
+71.744,
+24.25
+],
+"yaw": 197.44,
+"statue": "neptune_nimes"
+},
+{
+"bay": 26,
+"storey": 2,
+"position": [
+-39.293,
+69.536,
+12.75
+],
+"yaw": 201.12,
+"statue": "isis"
+},
+{
+"bay": 26,
+"storey": 3,
+"position": [
+-39.293,
+69.536,
+24.25
+],
+"yaw": 201.12,
+"statue": "attic_ceres"
+},
+{
+"bay": 27,
+"storey": 2,
+"position": [
+-45.451,
+66.922,
+12.75
+],
+"yaw": 204.9,
+"statue": "venus_capitoline"
+},
+{
+"bay": 27,
+"storey": 3,
+"position": [
+-45.451,
+66.922,
+24.25
+],
+"yaw": 204.9,
+"statue": "jupiter_smyrna"
+},
+{
+"bay": 28,
+"storey": 2,
+"position": [
+-51.417,
+63.903,
+12.75
+],
+"yaw": 208.81,
+"statue": "athena_giustiniani"
+},
+{
+"bay": 28,
+"storey": 3,
+"position": [
+-51.417,
+63.903,
+24.25
+],
+"yaw": 208.81,
+"statue": "ceres_louvre"
+},
+{
+"bay": 29,
+"storey": 2,
+"position": [
+-57.157,
+60.479,
+12.75
+],
+"yaw": 212.86,
+"statue": "ares_ludovisi"
+},
+{
+"bay": 29,
+"storey": 3,
+"position": [
+-57.157,
+60.479,
+24.25
+],
+"yaw": 212.86,
+"statue": "thalia"
+},
+{
+"bay": 30,
+"storey": 2,
+"position": [
+-62.633,
+56.652,
+12.75
+],
+"yaw": 217.07,
+"statue": "herakles_lansdowne"
+},
+{
+"bay": 30,
+"storey": 3,
+"position": [
+-62.633,
+56.652,
+24.25
+],
+"yaw": 217.07,
+"statue": "athena_velletri"
+},
+{
+"bay": 31,
+"storey": 2,
+"position": [
+-67.802,
+52.428,
+12.75
+],
+"yaw": 221.46,
+"statue": "silenus_bacchus"
+},
+{
+"bay": 31,
+"storey": 3,
+"position": [
+-67.802,
+52.428,
+24.25
+],
+"yaw": 221.46,
+"statue": "dionysus"
+},
+{
+"bay": 32,
+"storey": 2,
+"position": [
+-72.622,
+47.815,
+12.75
+],
+"yaw": 226.06,
+"statue": "urania"
+},
+{
+"bay": 32,
+"storey": 3,
+"position": [
+-72.622,
+47.815,
+24.25
+],
+"yaw": 226.06,
+"statue": "attic_aesculapius"
+},
+{
+"bay": 33,
+"storey": 2,
+"position": [
+-77.045,
+42.826,
+12.75
+],
+"yaw": 230.87,
+"statue": "attic_juno"
+},
+{
+"bay": 33,
+"storey": 3,
+"position": [
+-77.045,
+42.826,
+24.25
+],
+"yaw": 230.87,
+"statue": "hercules_telephus"
+},
+{
+"bay": 34,
+"storey": 2,
+"position": [
+-81.02,
+37.481,
+12.75
+],
+"yaw": 235.89,
+"statue": "hercules_farnese"
+},
+{
+"bay": 34,
+"storey": 3,
+"position": [
+-81.02,
+37.481,
+24.25
+],
+"yaw": 235.89,
+"statue": "ares_borghese"
+},
+{
+"bay": 35,
+"storey": 2,
+"position": [
+-84.498,
+31.805,
+12.75
+],
+"yaw": 241.14,
+"statue": "attic_ceres"
+},
+{
+"bay": 35,
+"storey": 3,
+"position": [
+-84.498,
+31.805,
+24.25
+],
+"yaw": 241.14,
+"statue": "hermes_logios"
+},
+{
+"bay": 36,
+"storey": 2,
+"position": [
+-87.429,
+25.834,
+12.75
+],
+"yaw": 246.61,
+"statue": "athena_giustiniani"
+},
+{
+"bay": 36,
+"storey": 3,
+"position": [
+-87.429,
+25.834,
+24.25
+],
+"yaw": 246.61,
+"statue": "neptune_nimes"
+},
+{
+"bay": 37,
+"storey": 2,
+"position": [
+-89.766,
+19.611,
+12.75
+],
+"yaw": 252.26,
+"statue": "venus_genetrix"
+},
+{
+"bay": 37,
+"storey": 3,
+"position": [
+-89.766,
+19.611,
+24.25
+],
+"yaw": 252.26,
+"statue": "athena_cesarini"
+},
+{
+"bay": 38,
+"storey": 2,
+"position": [
+-91.468,
+13.19,
+12.75
+],
+"yaw": 258.08,
+"statue": "hermes_farnese"
+},
+{
+"bay": 38,
+"storey": 3,
+"position": [
+-91.468,
+13.19,
+24.25
+],
+"yaw": 258.08,
+"statue": "ceres_louvre"
+},
+{
+"bay": 39,
+"storey": 2,
+"position": [
+-92.503,
+6.63,
+12.75
+],
+"yaw": 264.01,
+"statue": "dionysus"
+},
+{
+"bay": 39,
+"storey": 3,
+"position": [
+-92.503,
+6.63,
+24.25
+],
+"yaw": 264.01,
+"statue": "jupiter_lens"
+},
+{
+"bay": 40,
+"storey": 3,
+"position": [
+-92.85,
+-0.0,
+24.25
+],
+"yaw": -90.0,
+"statue": "isis"
+},
+{
+"bay": 41,
+"storey": 2,
+"position": [
+-92.503,
+-6.63,
+12.75
+],
+"yaw": -84.01,
+"statue": "silenus_bacchus"
+},
+{
+"bay": 41,
+"storey": 3,
+"position": [
+-92.503,
+-6.63,
+24.25
+],
+"yaw": -84.01,
+"statue": "attic_vulcan"
+},
+{
+"bay": 42,
+"storey": 2,
+"position": [
+-91.468,
+-13.19,
+12.75
+],
+"yaw": -78.08,
+"statue": "diana_gabii"
+},
+{
+"bay": 42,
+"storey": 3,
+"position": [
+-91.468,
+-13.19,
+24.25
+],
+"yaw": -78.08,
+"statue": "herakles_lansdowne"
+},
+{
+"bay": 43,
+"storey": 2,
+"position": [
+-89.766,
+-19.611,
+12.75
+],
+"yaw": -72.26,
+"statue": "pollux"
+},
+{
+"bay": 43,
+"storey": 3,
+"position": [
+-89.766,
+-19.611,
+24.25
+],
+"yaw": -72.26,
+"statue": "meleager"
+},
+{
+"bay": 44,
+"storey": 2,
+"position": [
+-87.429,
+-25.834,
+12.75
+],
+"yaw": -66.61,
+"statue": "jupiter_smyrna"
+},
+{
+"bay": 44,
+"storey": 3,
+"position": [
+-87.429,
+-25.834,
+24.25
+],
+"yaw": -66.61,
+"statue": "ganymede"
+},
+{
+"bay": 45,
+"storey": 2,
+"position": [
+-84.498,
+-31.805,
+12.75
+],
+"yaw": -61.14,
+"statue": "ares_ludovisi"
+},
+{
+"bay": 45,
+"storey": 3,
+"position": [
+-84.498,
+-31.805,
+24.25
+],
+"yaw": -61.14,
+"statue": "venus_capitoline"
+},
+{
+"bay": 46,
+"storey": 2,
+"position": [
+-81.02,
+-37.481,
+12.75
+],
+"yaw": -55.89,
+"statue": "apollo_belvedere"
+},
+{
+"bay": 46,
+"storey": 3,
+"position": [
+-81.02,
+-37.481,
+24.25
+],
+"yaw": -55.89,
+"statue": "attic_aesculapius"
+},
+{
+"bay": 47,
+"storey": 2,
+"position": [
+-77.045,
+-42.826,
+12.75
+],
+"yaw": -50.87,
+"statue": "urania"
+},
+{
+"bay": 47,
+"storey": 3,
+"position": [
+-77.045,
+-42.826,
+24.25
+],
+"yaw": -50.87,
+"statue": "apollo_lykeios"
+},
+{
+"bay": 48,
+"storey": 2,
+"position": [
+-72.622,
+-47.815,
+12.75
+],
+"yaw": -46.06,
+"statue": "athena_mattei"
+},
+{
+"bay": 48,
+"storey": 3,
+"position": [
+-72.622,
+-47.815,
+24.25
+],
+"yaw": -46.06,
+"statue": "thalia"
+},
+{
+"bay": 49,
+"storey": 2,
+"position": [
+-67.802,
+-52.428,
+12.75
+],
+"yaw": -41.46,
+"statue": "athena_velletri"
+},
+{
+"bay": 49,
+"storey": 3,
+"position": [
+-67.802,
+-52.428,
+24.25
+],
+"yaw": -41.46,
+"statue": "neptune_nimes"
+},
+{
+"bay": 50,
+"storey": 2,
+"position": [
+-62.633,
+-56.652,
+12.75
+],
+"yaw": -37.07,
+"statue": "diana_gabii"
+},
+{
+"bay": 50,
+"storey": 3,
+"position": [
+-62.633,
+-56.652,
+24.25
+],
+"yaw": -37.07,
+"statue": "attic_vulcan"
+},
+{
+"bay": 51,
+"storey": 2,
+"position": [
+-57.157,
+-60.479,
+12.75
+],
+"yaw": -32.86,
+"statue": "dionysus"
+},
+{
+"bay": 51,
+"storey": 3,
+"position": [
+-57.157,
+-60.479,
+24.25
+],
+"yaw": -32.86,
+"statue": "athena_cesarini"
+},
+{
+"bay": 52,
+"storey": 2,
+"position": [
+-51.417,
+-63.903,
+12.75
+],
+"yaw": -28.81,
+"statue": "isis"
+},
+{
+"bay": 52,
+"storey": 3,
+"position": [
+-51.417,
+-63.903,
+24.25
+],
+"yaw": -28.81,
+"statue": "hercules_farnese"
+},
+{
+"bay": 53,
+"storey": 2,
+"position": [
+-45.451,
+-66.922,
+12.75
+],
+"yaw": -24.9,
+"statue": "pollux"
+},
+{
+"bay": 53,
+"storey": 3,
+"position": [
+-45.451,
+-66.922,
+24.25
+],
+"yaw": -24.9,
+"statue": "hermes_logios"
+},
+{
+"bay": 54,
+"storey": 2,
+"position": [
+-39.293,
+-69.536,
+12.75
+],
+"yaw": -21.12,
+"statue": "silenus_bacchus"
+},
+{
+"bay": 54,
+"storey": 3,
+"position": [
+-39.293,
+-69.536,
+24.25
+],
+"yaw": -21.12,
+"statue": "ares_ludovisi"
+},
+{
+"bay": 55,
+"storey": 2,
+"position": [
+-32.977,
+-71.744,
+12.75
+],
+"yaw": -17.44,
+"statue": "hermes_farnese"
+},
+{
+"bay": 55,
+"storey": 3,
+"position": [
+-32.977,
+-71.744,
+24.25
+],
+"yaw": -17.44,
+"statue": "athena_giustiniani"
+},
+{
+"bay": 56,
+"storey": 2,
+"position": [
+-26.531,
+-73.549,
+12.75
+],
+"yaw": -13.85,
+"statue": "venus_genetrix"
+},
+{
+"bay": 56,
+"storey": 3,
+"position": [
+-26.531,
+-73.549,
+24.25
+],
+"yaw": -13.85,
+"statue": "attic_aesculapius"
+},
+{
+"bay": 57,
+"storey": 2,
+"position": [
+-19.985,
+-74.95,
+12.75
+],
+"yaw": -10.33,
+"statue": "urania"
+},
+{
+"bay": 57,
+"storey": 3,
+"position": [
+-19.985,
+-74.95,
+24.25
+],
+"yaw": -10.33,
+"statue": "meleager"
+},
+{
+"bay": 58,
+"storey": 2,
+"position": [
+-13.364,
+-75.951,
+12.75
+],
+"yaw": -6.86,
+"statue": "athena_velletri"
+},
+{
+"bay": 58,
+"storey": 3,
+"position": [
+-13.364,
+-75.951,
+24.25
+],
+"yaw": -6.86,
+"statue": "thalia"
+},
+{
+"bay": 59,
+"storey": 2,
+"position": [
+-6.694,
+-76.55,
+12.75
+],
+"yaw": -3.42,
+"statue": "athena_mattei"
+},
+{
+"bay": 59,
+"storey": 3,
+"position": [
+-6.694,
+-76.55,
+24.25
+],
+"yaw": -3.42,
+"statue": "attic_juno"
+},
+{
+"bay": 60,
+"storey": 3,
+"position": [
+-0.0,
+-76.75,
+24.25
+],
+"yaw": -0.0,
+"statue": "jupiter_smyrna"
+},
+{
+"bay": 61,
+"storey": 2,
+"position": [
+6.694,
+-76.55,
+12.75
+],
+"yaw": 3.42,
+"statue": "jupiter_lens"
+},
+{
+"bay": 61,
+"storey": 3,
+"position": [
+6.694,
+-76.55,
+24.25
+],
+"yaw": 3.42,
+"statue": "ceres_louvre"
+},
+{
+"bay": 62,
+"storey": 2,
+"position": [
+13.364,
+-75.951,
+12.75
+],
+"yaw": 6.86,
+"statue": "apollo_lykeios"
+},
+{
+"bay": 62,
+"storey": 3,
+"position": [
+13.364,
+-75.951,
+24.25
+],
+"yaw": 6.86,
+"statue": "hercules_telephus"
+},
+{
+"bay": 63,
+"storey": 2,
+"position": [
+19.985,
+-74.95,
+12.75
+],
+"yaw": 10.33,
+"statue": "venus_capitoline"
+},
+{
+"bay": 63,
+"storey": 3,
+"position": [
+19.985,
+-74.95,
+24.25
+],
+"yaw": 10.33,
+"statue": "herakles_lansdowne"
+},
+{
+"bay": 64,
+"storey": 2,
+"position": [
+26.531,
+-73.549,
+12.75
+],
+"yaw": 13.85,
+"statue": "apollo_belvedere"
+},
+{
+"bay": 64,
+"storey": 3,
+"position": [
+26.531,
+-73.549,
+24.25
+],
+"yaw": 13.85,
+"statue": "attic_ceres"
+},
+{
+"bay": 65,
+"storey": 2,
+"position": [
+32.977,
+-71.744,
+12.75
+],
+"yaw": 17.44,
+"statue": "ganymede"
+},
+{
+"bay": 65,
+"storey": 3,
+"position": [
+32.977,
+-71.744,
+24.25
+],
+"yaw": 17.44,
+"statue": "ares_borghese"
+},
+{
+"bay": 66,
+"storey": 2,
+"position": [
+39.293,
+-69.536,
+12.75
+],
+"yaw": 21.12,
+"statue": "neptune_nimes"
+},
+{
+"bay": 66,
+"storey": 3,
+"position": [
+39.293,
+-69.536,
+24.25
+],
+"yaw": 21.12,
+"statue": "diana_gabii"
+},
+{
+"bay": 67,
+"storey": 2,
+"position": [
+45.451,
+-66.922,
+12.75
+],
+"yaw": 24.9,
+"statue": "pollux"
+},
+{
+"bay": 67,
+"storey": 3,
+"position": [
+45.451,
+-66.922,
+24.25
+],
+"yaw": 24.9,
+"statue": "ares_ludovisi"
+},
+{
+"bay": 68,
+"storey": 2,
+"position": [
+51.417,
+-63.903,
+12.75
+],
+"yaw": 28.81,
+"statue": "isis"
+},
+{
+"bay": 68,
+"storey": 3,
+"position": [
+51.417,
+-63.903,
+24.25
+],
+"yaw": 28.81,
+"statue": "attic_vulcan"
+},
+{
+"bay": 69,
+"storey": 2,
+"position": [
+57.157,
+-60.479,
+12.75
+],
+"yaw": 32.86,
+"statue": "urania"
+},
+{
+"bay": 69,
+"storey": 3,
+"position": [
+57.157,
+-60.479,
+24.25
+],
+"yaw": 32.86,
+"statue": "athena_velletri"
+},
+{
+"bay": 70,
+"storey": 2,
+"position": [
+62.633,
+-56.652,
+12.75
+],
+"yaw": 37.07,
+"statue": "attic_aesculapius"
+},
+{
+"bay": 70,
+"storey": 3,
+"position": [
+62.633,
+-56.652,
+24.25
+],
+"yaw": 37.07,
+"statue": "athena_giustiniani"
+},
+{
+"bay": 71,
+"storey": 2,
+"position": [
+67.802,
+-52.428,
+12.75
+],
+"yaw": 41.46,
+"statue": "hermes_logios"
+},
+{
+"bay": 71,
+"storey": 3,
+"position": [
+67.802,
+-52.428,
+24.25
+],
+"yaw": 41.46,
+"statue": "venus_capitoline"
+},
+{
+"bay": 72,
+"storey": 2,
+"position": [
+72.622,
+-47.815,
+12.75
+],
+"yaw": 46.06,
+"statue": "venus_genetrix"
+},
+{
+"bay": 72,
+"storey": 3,
+"position": [
+72.622,
+-47.815,
+24.25
+],
+"yaw": 46.06,
+"statue": "athena_mattei"
+},
+{
+"bay": 73,
+"storey": 2,
+"position": [
+77.045,
+-42.826,
+12.75
+],
+"yaw": 50.87,
+"statue": "attic_juno"
+},
+{
+"bay": 73,
+"storey": 3,
+"position": [
+77.045,
+-42.826,
+24.25
+],
+"yaw": 50.87,
+"statue": "attic_ceres"
+},
+{
+"bay": 74,
+"storey": 2,
+"position": [
+81.02,
+-37.481,
+12.75
+],
+"yaw": 55.89,
+"statue": "hercules_farnese"
+},
+{
+"bay": 74,
+"storey": 3,
+"position": [
+81.02,
+-37.481,
+24.25
+],
+"yaw": 55.89,
+"statue": "jupiter_lens"
+},
+{
+"bay": 75,
+"storey": 2,
+"position": [
+84.498,
+-31.805,
+12.75
+],
+"yaw": 61.14,
+"statue": "thalia"
+},
+{
+"bay": 75,
+"storey": 3,
+"position": [
+84.498,
+-31.805,
+24.25
+],
+"yaw": 61.14,
+"statue": "hermes_farnese"
+},
+{
+"bay": 76,
+"storey": 2,
+"position": [
+87.429,
+-25.834,
+12.75
+],
+"yaw": 66.61,
+"statue": "athena_cesarini"
+},
+{
+"bay": 76,
+"storey": 3,
+"position": [
+87.429,
+-25.834,
+24.25
+],
+"yaw": 66.61,
+"statue": "ares_borghese"
+},
+{
+"bay": 77,
+"storey": 2,
+"position": [
+89.766,
+-19.611,
+12.75
+],
+"yaw": 72.26,
+"statue": "apollo_lykeios"
+},
+{
+"bay": 77,
+"storey": 3,
+"position": [
+89.766,
+-19.611,
+24.25
+],
+"yaw": 72.26,
+"statue": "dionysus"
+},
+{
+"bay": 78,
+"storey": 2,
+"position": [
+91.468,
+-13.19,
+12.75
+],
+"yaw": 78.08,
+"statue": "herakles_lansdowne"
+},
+{
+"bay": 78,
+"storey": 3,
+"position": [
+91.468,
+-13.19,
+24.25
+],
+"yaw": 78.08,
+"statue": "ceres_louvre"
+},
+{
+"bay": 79,
+"storey": 2,
+"position": [
+92.503,
+-6.63,
+12.75
+],
+"yaw": 84.01,
+"statue": "apollo_belvedere"
+},
+{
+"bay": 79,
+"storey": 3,
+"position": [
+92.503,
+-6.63,
+24.25
+],
+"yaw": 84.01,
+"statue": "pollux"
+}
+]

@@ -21,7 +21,7 @@ ue/Colosseum/Binaries/
 
 # Python environments, model caches, Blender backups
 tools/venv-gen3d/
-tools/polychromy_venv/
+tools/polychromy_venv
 tools/polychromy_cache/
 __pycache__/
 *.pyc
@@ -51,3 +51,4 @@ reference/papers/
 assets/crowd/*.png
 assets/crowd/*.bin
 assets/architecture/fbx_dense/
+assets/statues/arches/

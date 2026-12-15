@@ -1029,116 +1029,6 @@ def build_flicker(path, low=0.68, high=1.12):
     return finish(mat)
 
 
-STATUE_EYES_HLSL = r"""
-struct FStatueEye
-{
-	float Arc(float s, float Peak, float Height, float Power)
-	{
-		float x = s < Peak ? s / Peak * 0.5 : 0.5 + (s - Peak) / (1.0 - Peak) * 0.5;
-		return Height * pow(max(sin(3.14159265 * saturate(x)), 0.0), Power);
-	}
-	float4 Draw(float4 Old, float3 P, float3 Cam, float3 C, float W, float3 U, float3 V, float TOff, float3 Iris)
-	{
-		float3 d = P - C;
-		if (W < 0.01 || dot(d, d) > 0.5625 * W * W)
-		{
-			return Old;
-		}
-		// the painted eye's own template (tools/polychromy/face.py, eye_layers): s from the inner
-		// to the outer corner, t up the face, both in eye widths
-		float s = 0.5 + dot(d, U) / W;
-		float t = dot(d, V) / W;
-		float sc = saturate(s);
-		float Up = Arc(sc, 0.45, 0.20, 0.75) + TOff;
-		float Lo = -Arc(sc, 0.55, 0.14, 0.9) + TOff;
-		float Open = saturate(0.5 - (max(max(t - Up, Lo - t), max(-s, s - 1.0)) + 0.008) / 0.02);
-		if (Open <= 0.0)
-		{
-			return Old;
-		}
-		float2 Centre = float2(0.5, TOff + 0.02);
-		// the eyeball turned towards the camera: the iris slides in the opening, more sideways than up
-		float3 Gaze = normalize(Cam - C);
-		float2 Shift = float2(clamp(dot(Gaze, U) * 0.45, -0.2, 0.2), clamp(dot(Gaze, V) * 0.3, -0.06, 0.07));
-		float Was = saturate(0.5 - (length(float2(s, t) - Centre) - 0.2) / 0.02) * Open;
-		float Dist = length(float2(s, t) - Centre - Shift);
-		float IrisF = saturate(0.5 - (Dist - 0.18) / 0.02) * Open;
-		float RingF = IrisF * saturate((Dist - 0.1404) / 0.02 + 0.5) * 0.9;
-		float PupilF = saturate(0.5 - (Dist - 0.0756) / 0.02) * Open;
-		// eye white where the painted iris was, then the iris, its darker ring and the pupil
-		float4 New = lerp(Old, float4(0.8388, 0.7767, 0.6790, 0.25), Was);
-		New = lerp(New, float4(Iris, 1.0), IrisF);
-		New.rgb = lerp(New.rgb, float3(0.0232, 0.0091, 0.0037), RingF);
-		New.rgb = lerp(New.rgb, float3(0.0037, 0.0022, 0.0020), PupilF);
-		return New;
-	}
-};
-float4 Paint = float4(PaintIn, CovIn);
-if (Follow < 0.5)
-{
-	return Paint;
-}
-FStatueEye Eye;
-Paint = Eye.Draw(Paint, P, Cam, EyeAC, EyeAW, EyeAU, EyeAV, EyeAT, Iris);
-Paint = Eye.Draw(Paint, P, Cam, EyeBC, EyeBW, EyeBU, EyeBV, EyeBT, Iris);
-return Paint;
-"""
-
-
-def statue_eyes(g, paint_rgb, cov):
-    """F3 ghost mode: the statue's eyes follow the visitor. Returns the paint colour and coverage
-    with the painted iris moved towards the camera.
-
-    The eyes are painted (vertex colour) from a template fitted to the eye corners; the app's ghost
-    driver hands each statue the template's frame (tools/statue_eyes.py -> F3StatueEyes.inl) through
-    a dynamic instance: EyeAC / EyeBC centre and width (alpha), EyeAU / EyeBU the axis from the inner
-    to the outer corner and the template's vertical offset (alpha), EyeAV / EyeBV the axis up the
-    face, all in the mesh's own space (cm), and EyeIris. The shader redraws the template's opening
-    there: eye white over the painted iris, and the iris, ring and pupil shifted towards the camera.
-    With EyesFollow 0 (the default: the films, and the app outside ghost mode) nothing changes.
-    """
-    wp = g.expr(unreal.MaterialExpressionWorldPosition, -1500, 900)
-    cam = g.expr(unreal.MaterialExpressionCameraPositionWS, -1500, 1000)
-    local = []
-    for src, y in ((wp, 900), (cam, 1000)):
-        t = g.expr(unreal.MaterialExpressionTransformPosition, -1250, y,
-                   transform_source_type=unreal.MaterialPositionTransformSource.TRANSFORMPOSSOURCE_WORLD,
-                   transform_type=unreal.MaterialPositionTransformSource.TRANSFORMPOSSOURCE_LOCAL)
-        g.connect(src, "", t, "")
-        local.append(t)
-    custom = g.expr(unreal.MaterialExpressionCustom, -850, 900, code=STATUE_EYES_HLSL,
-                    output_type=unreal.CustomMaterialOutputType.CMOT_FLOAT4, description="StatueEyes")
-    names = ("PaintIn", "CovIn", "P", "Cam", "Follow", "Iris", "EyeAC", "EyeAW", "EyeAU", "EyeAT", "EyeAV",
-             "EyeBC", "EyeBW", "EyeBU", "EyeBT", "EyeBV")
-    inputs = []
-    for name in names:
-        ci = unreal.CustomInput()
-        ci.set_editor_property("input_name", name)
-        inputs.append(ci)
-    custom.set_editor_property("inputs", inputs)
-    g.connect(paint_rgb, "", custom, "PaintIn")
-    g.connect(cov, "", custom, "CovIn")
-    g.connect(local[0], "", custom, "P")
-    g.connect(local[1], "", custom, "Cam")
-    g.connect(g.scalar("EyesFollow", 0.0, -1250, 1100), "", custom, "Follow")
-    g.connect(g.vector("EyeIris", (0.1, 0.04, 0.013), -1250, 1160), "", custom, "Iris")
-    y = 1360
-    for eye in ("A", "B"):
-        c = g.vector("Eye%sC" % eye, (0.0, 0.0, 0.0), -1250, y)
-        u = g.vector("Eye%sU" % eye, (1.0, 0.0, 0.0), -1250, y + 200)
-        v = g.vector("Eye%sV" % eye, (0.0, 0.0, 1.0), -1250, y + 400)
-        g.connect(c, "", custom, "Eye%sC" % eye)
-        g.connect(c, "A", custom, "Eye%sW" % eye)
-        g.connect(u, "", custom, "Eye%sU" % eye)
-        g.connect(u, "A", custom, "Eye%sT" % eye)
-        g.connect(v, "", custom, "Eye%sV" % eye)
-        y += 600
-    rgb = g.mask(custom, -550, 880, r=True, g=True, b=True)
-    a = g.expr(unreal.MaterialExpressionComponentMask, -550, 960, r=False, g=False, b=False, a=True)
-    g.connect(custom, "", a, "")
-    return rgb, a
-
-
 def build_statue_master(path, marble_tex):
     mat = fresh_material(path)
     mat.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_SUBSURFACE)
@@ -1146,7 +1036,7 @@ def build_statue_master(path, marble_tex):
     wat_fn = unreal.load_asset(WAT)
     tile = g.scalar("TileSize", 120.0, -1500, 0)
     call = world_tex(g, "Albedo", marble_tex, wat_fn, -1500, -250, tile)
-    marble = g.mul(call, g.vector("MarbleTint", (1.0, 0.97, 0.92), -1100, -400), -850, -250, a_out="XYZ Texture")
+    marble = g.mul(call, g.vector("MarbleTint", (0.74, 0.70, 0.63), -1100, -400), -850, -250, a_out="XYZ Texture")
     vc = g.expr(unreal.MaterialExpressionVertexColor, -1100, 100)
     # the painted FBX stores sRGB colours and Unreal hands them to the material unconverted, which made
     # every paint read too pale (Jupiter's violet mantle came out pink); approximate sRGB -> linear
@@ -1154,14 +1044,20 @@ def build_statue_master(path, marble_tex):
     paint_rgb = g.expr(unreal.MaterialExpressionPower, -880, 80)
     g.connect(paint_srgb, "", paint_rgb, "Base")
     g.connect(g.const(2.2, -1000, 160), "", paint_rgb, "Exponent")
-    cov = g.mul(vc, g.scalar("PaintStrength", 1.0, -900, 250), -750, 200, a_out="A")
-    paint_rgb, cov = statue_eyes(g, paint_rgb, cov)
+    # cloth, hair and metal cover the marble fully, or it shines through in the sun and bleaches them;
+    # skin stays the thin glaze it was painted as
+    cov = g.expr(unreal.MaterialExpressionCustom, -750, 200, output_type=unreal.CustomMaterialOutputType.CMOT_FLOAT1,
+                 code="return lerp(C, 1.0, 0.92 * smoothstep(0.50, 0.78, C));")
+    pin = unreal.CustomInput()
+    pin.set_editor_property("input_name", "C")
+    cov.set_editor_property("inputs", [pin])
+    g.connect(vc, "A", cov, "C")
     g.out(g.lerp(marble, paint_rgb, cov, -550, -50), unreal.MaterialProperty.MP_BASE_COLOR)
-    rough = g.lerp(g.scalar("MarbleRoughness", 0.32, -750, 350), g.scalar("PaintRoughness", 0.6, -750, 420), cov, -550, 380)
+    rough = g.lerp(g.scalar("MarbleRoughness", 0.45, -750, 350), g.scalar("PaintRoughness", 0.6, -750, 420), cov, -550, 380)
     g.out(rough, unreal.MaterialProperty.MP_ROUGHNESS)
-    sss = g.mul(g.vector("SubsurfaceColor", (0.9, 0.78, 0.62), -750, 550),
+    sss = g.mul(g.vector("SubsurfaceColor", (0.45, 0.37, 0.28), -750, 550),
                 g.unary(unreal.MaterialExpressionOneMinus, cov, -750, 650), -550, 600)
     g.out(sss, unreal.MaterialProperty.MP_SUBSURFACE_COLOR)
-    g.out(g.scalar("Opacity", 0.35, -550, 720), unreal.MaterialProperty.MP_OPACITY)
+    g.out(g.scalar("Opacity", 0.7, -550, 720), unreal.MaterialProperty.MP_OPACITY)
     mat.set_editor_property("used_with_nanite", True)
     return finish(mat)

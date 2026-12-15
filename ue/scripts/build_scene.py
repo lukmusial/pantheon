@@ -1,10 +1,13 @@
 """The level: materials, meshes and the three maps.
 
-    ue/build.sh [past] [ruin] [shared] [runtime]        (nothing named: all)
+    ue/build.sh [past] [ruin] [shared] [runtime] [statues]        (nothing named: all)
+
+"statues" imports the figures again; "past" alone places those already imported.
 
 /Game/Maps/Colosseum holds sky, sun and post-process; /Game/Maps/Past and /Game/Maps/Ruin hold one state each
 (AColosseumTime loads both and shows one). Geometry: blender/build_colosseum.py, assets/architecture/fbx.
 """
+import glob
 import json
 import math
 import os
@@ -18,7 +21,7 @@ sys.path.insert(0, HERE)
 import material_lib as ml  # noqa: E402
 
 assets, tools, mel = ml.assets, ml.tools, ml.mel
-WHAT = os.environ.get("COLOSSEUM_BUILD", "").split() or ["runtime", "past", "ruin", "shared"]
+WHAT = os.environ.get("COLOSSEUM_BUILD", "").split() or ["runtime", "statues", "past", "ruin", "shared"]
 
 # CC0 texture set (ambientCG, assets/textures), tint, brightness, tile in cm, roughness, relief, further parameters
 STONES = {
@@ -124,7 +127,7 @@ def linen_material():
     return ml.finish(mat)
 
 
-def import_files(files, dest, texture=False):
+def import_files(files, dest, texture=False, paint=False):
     tasks = []
     for f in files:
         t = unreal.AssetImportTask()
@@ -137,6 +140,10 @@ def import_files(files, dest, texture=False):
             sm = o.get_editor_property("static_mesh_import_data")
             for k, v in (("combine_meshes", True), ("auto_generate_collision", False), ("generate_lightmap_u_vs", False)):
                 sm.set_editor_property(k, v)
+            if paint:
+                o.set_editor_property("mesh_type_to_import", unreal.FBXImportType.FBXIT_STATIC_MESH)
+                for k, v in (("vertex_color_import_option", unreal.VertexColorImportOption.REPLACE), ("convert_scene", True), ("convert_scene_unit", True)):
+                    sm.set_editor_property(k, v)
             t.set_editor_property("options", o)
         tasks.append(t)
     tools.import_asset_tasks(tasks)
@@ -225,6 +232,42 @@ def wave_material():
     return ml.finish(mat)
 
 
+def statue_material():
+    return ml.build_statue_master("/Game/Materials/M_Statue", unreal.load_asset("/Game/Textures/Marble021_4K-JPG_Color"))
+
+
+def statue_meshes():
+    """Figures for the arches (blender/process_statues.py). Each stands a few times; what counts is the distance,
+    so every copy is an actor with its own level of detail."""
+    files = sorted(glob.glob(os.path.join(ROOT, "assets", "statues", "arches", "*.fbx")))
+    unreal.SystemLibrary.execute_console_command(None, "Interchange.FeatureFlags.Import.FBX 0")     # Interchange drops the paint
+    meshes = import_files(files, "/Game/Statues", paint=True)
+    unreal.SystemLibrary.execute_console_command(None, "Interchange.FeatureFlags.Import.FBX 1")
+    mat = statue_material()
+    for name, mesh in meshes.items():
+        if not mesh:
+            raise RuntimeError("not imported: " + name)
+        unreal.ColosseumParts.prepare_mesh(mesh, 16)
+        unreal.ColosseumParts.set_detail_levels(mesh, [unreal.Vector2D(p, size) for p, size in ((1.0, 1.0), (.30, .35), (.08, .14), (.02, .05))])
+        mesh.set_material(0, mat)
+        assets.save_loaded_asset(mesh)
+        size = mesh.get_bounding_box()
+        log("statue %s: triangles %s, %.0f cm high from %.0f" % (name, [mesh.get_num_triangles(i) for i in range(mesh.get_num_lods())],
+                                                                 size.max.z - size.min.z, size.min.z))
+
+
+def place_statues(actors):
+    slots = json.load(open(os.path.join(ROOT, "reference", "statue_slots.json")))
+    for s in slots:
+        x, y, z = s["position"]
+        a = spawn(actors, unreal.StaticMeshActor, "Statue_%d_%02d_%s" % (s["storey"], s["bay"], s["statue"]), (x * 100, -y * 100, z * 100), (0, 0, -s["yaw"]))
+        c = a.get_component_by_class(unreal.StaticMeshComponent)
+        c.set_editor_property("mobility", unreal.ComponentMobility.STATIC)
+        c.set_static_mesh(unreal.load_asset("/Game/Statues/" + s["statue"]))
+        c.set_collision_enabled(unreal.CollisionEnabled.NO_COLLISION)
+    log("%d statues placed, %d figures" % (len(slots), len({s["statue"] for s in slots})))
+
+
 def spawn(actors, cls, label, loc=(0, 0, 0), rot=(0, 0, 0)):
     a = actors.spawn_actor_from_class(cls, unreal.Vector(*loc), unreal.Rotator(*rot))
     a.set_actor_label(label)
@@ -273,6 +316,8 @@ def state_map(actors, state, mats):
         c.set_static_mesh(mesh)
         if not solid:
             c.set_collision_enabled(unreal.CollisionEnabled.NO_COLLISION)
+    if state == "past":
+        place_statues(actors)
     if not unreal.EditorLoadingAndSavingUtils.save_map(world, "/Game/Maps/" + state.capitalize()):
         raise RuntimeError("map not saved")
     log("%s: %d meshes, %d copies" % (state, len(meshes), sum(len(v) for v in manifest["instances"].values())))
@@ -327,6 +372,8 @@ def main():
     actors = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
     if "runtime" in WHAT:
         runtime_assets()
+    if "statues" in WHAT:
+        statue_meshes()
     if "past" in WHAT or "ruin" in WHAT:
         mats = stone_materials()
         for state in ("past", "ruin"):
@@ -334,6 +381,7 @@ def main():
                 state_map(actors, state, mats)
     elif "materials" in WHAT:
         stone_materials()
+        statue_material()
     if "shared" in WHAT:
         shared_map(actors)
     log("done: " + " ".join(WHAT))

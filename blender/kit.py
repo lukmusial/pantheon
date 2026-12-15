@@ -171,7 +171,7 @@ def column(name, order, h, d, material="Travertine", shaft_material=None):
             a = TAU * (i + .5 * row) / 8
             ca, sa = math.cos(a), math.sin(a)
             rings = []
-            for q, tip in ((0, 0), (.35, 0), (.65, 0), (.85, 0), (1.0, .05), (.93, .10)):
+            for q, tip in ((0, 0), (.35, 0), (.65, 0), (.85, 0), (1.0, .05), (1.03, .10)):
                 out = r * (1.0 + lean * max(0, q - .3) ** 1.6 * 2.1) + tip * d
                 w = .34 * d * (1 - .55 * max(0, q - .45) ** 1.3) * (.7 if tip > .06 else 1)
                 z, th = z0 + .05 * ch + (top - .05) * ch * q, .05 * d
@@ -211,6 +211,17 @@ def _ring_uv(co, normal, scale):
     return np.stack([s if along > .6 else r, co[:, 2]], 1)
 
 
+TURNED = {}
+
+
+def _volume(faces):
+    total = 0.0
+    for f in faces:
+        c = [v.co for v in f.verts]
+        total += sum(c[0].dot(c[i].cross(c[i + 1])) for i in range(1, len(c) - 1))
+    return total / 6
+
+
 def _islands(bm):
     done = set()
     for start in bm.verts:
@@ -248,6 +259,11 @@ def build_object(m, rng):
     bm = bmesh.new()
     bm.from_mesh(data)
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])      # every solid is still a closed island
+    for island in _islands(bm):                               # the guess above turned curled leaves inside out
+        faces = {f for v in island for f in v.link_faces}
+        if all(e.is_manifold for f in faces for e in f.edges) and _volume(faces) < 0:
+            bmesh.ops.reverse_faces(bm, faces=list(faces))
+            TURNED[m.name] = TURNED.get(m.name, 0) + 1
     seen = {}                                                 # faces shared by two touching solids
     for f in bm.faces:
         key = tuple(sorted((round(v.co.x, 3), round(v.co.y, 3), round(v.co.z, 3)) for v in f.verts))
@@ -309,7 +325,9 @@ def build_object(m, rng):
 
 def finish():
     rng = random.Random(80)
-    return [build_object(m, rng) for _, m in sorted(OBJECTS.items()) if m.f]
+    built = [build_object(m, rng) for _, m in sorted(OBJECTS.items()) if m.f]
+    print("turned right side out:", TURNED)
+    return built
 
 
 def export(objects, folder, state, only=None):
