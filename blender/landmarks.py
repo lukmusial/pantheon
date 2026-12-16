@@ -109,13 +109,27 @@ def colossus_base(f, d, state):
             box(m, f, u0, u1, v0, v1, -.2, .35)
         box(mesh("ColossusLawn", "GrassDry", joints=False), f, -w / 2 + .5, w / 2 - .5, -dp / 2 + .5, dp / 2 - .5, -.2, .25)
         return
+    # A pedestal in the usual Roman order (all sizes but the footprint: estimate): two steps, a moulded foot, the
+    # die, a crowning cornice and a low attic block that the bronze's own round plinth stands on. The figure
+    # stands square on it, looking along +u, east down the valley towards the Colosseum; build_scene.py sinks the
+    # arch statue's small pedestal into the top, so only its round plinth shows.
     m = mesh("ColossusBase", "Marble", joints=False, bevel=.03)
     hb = d["base_height"]
-    box(m, f, -w / 2, w / 2, -dp / 2, dp / 2, -.3, hb)
-    box(m, f, -w / 2 - .4, w / 2 + .4, -dp / 2 - .4, dp / 2 + .4, -.3, .6)
-    box(m, f, -w / 2 - .3, w / 2 + .3, -dp / 2 - .3, dp / 2 + .3, hb - .5, hb)
+    hw, hd = w / 2, dp / 2
+    for out, z0, z1 in ((1.3, -.3, .45), (.85, .45, .9)):                               # the steps
+        box(m, f, -hw - out, hw + out, -hd - out, hd + out, z0, z1)
+    for out, z0, z1 in ((.55, .9, 1.35), (.35, 1.35, 1.6), (.18, 1.6, 1.8)):           # the foot moulding
+        box(m, f, -hw - out, hw + out, -hd - out, hd + out, z0, z1)
+    box(m, f, -hw, hw, -hd, hd, 1.8, hb - 1.6)                                          # the die
+    for out, z0, z1 in ((.15, hb - 1.6, hb - 1.35), (.4, hb - 1.35, hb - 1.05), (.75, hb - 1.05, hb - .55)):   # cornice
+        box(m, f, -hw - out, hw + out, -hd - out, hd + out, z0, z1)
+    box(m, f, -hw + .1, hw - .1, -hd + .1, hd - .1, hb - .55, hb)                       # the block under the plinth
+    panel = mesh("ColossusBasePanel", "Marble", joints=False)
+    for su in (-1, 1):                                                                  # inscription panels, both ends
+        u0, u1 = sorted((su * hw, su * (hw + .12)))
+        box(panel, f, u0, u1, -hd + 2.2, hd - 2.2, 3.4, hb - 3.0)
     x, y, z = f(0, 0, hb)
-    LANDMARKS.append(["Colossus", round(x, 3), round(y, 3), round(z, 3), round(f.yaw + d.get("statue_turn", 0.0), 2)])
+    LANDMARKS.append(["Colossus", round(x, 3), round(y, 3), round(z, 3), round(f.yaw + d.get("statue_turn", 90.0), 2)])
 
 
 def temple(f, d, state):
@@ -248,6 +262,15 @@ def retaining_wall(f, d, state):
 
 BUILDERS = {"arch": arch, "meta_sudans": meta_sudans, "colossus_base": colossus_base, "temple": temple, "ludus": ludus,
             "massing": massing, "retaining_wall": retaining_wall}
+# landmarks modelled in detail, each in its own module, by name: they replace the generic builder of their type
+DETAILED = {"VenusRoma": "temple_venus_roma", "ArchConstantine": "arch_constantine"}
+
+
+def builder(d):
+    module = DETAILED.get(d["name"])
+    if module:
+        return __import__(module).build
+    return BUILDERS[d["type"]]
 
 
 def build(state, h, frame, frame_yaw, data):
@@ -256,4 +279,4 @@ def build(state, h, frame, frame_yaw, data):
             continue
         x, y = frame(*d["centre"])
         z = d["z"] if "z" in d else h(x, y)
-        BUILDERS[d["type"]](Local(x, y, z, frame_yaw(d.get("bearing", 90.0))), d, state)
+        builder(d)(Local(x, y, z, frame_yaw(d.get("bearing", 90.0))), d, state)

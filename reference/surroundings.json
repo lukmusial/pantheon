@@ -155,9 +155,10 @@
    "depth": 13.8,
    "base_height": 11.0,
    "statue": "apollo_belvedere",
-   "statue_height": 35.0,
-   "statue_turn": 20.0,
-   "note": "facing not recorded: turned to face the Colosseum (choice)"
+   "statue_height": 30.0,
+   "statue_turn": 90.0,
+   "statue_pedestal": 0.55,
+   "note": "facing not recorded: square on its base, looking east along the valley towards the Colosseum (choice); statue_pedestal: the arch figure's own pedestal, sunk into the base; figure 30 m with its round plinth (estimate within the 30-35 m usually given), so the sunk pedestal (13.3 m square) stays inside the 13.8 m base"
   },
   {
    "type": "colossus_base",
@@ -196,14 +197,14 @@
    ],
    "unfinished": true,
    "bell_tower": [
-    -60.0,
-    -30.0
+    -71.0,
+    24.8
    ],
    "church": [
-    -52.0,
-    -12.0
+    -88.7,
+    8.6
    ],
-   "note": "c. 130 AD the temple was still being built: shown without its roof"
+   "note": "dedicated 135, finished about 141: shown complete in the past view at the user's choice (temple_venus_roma.py)"
   },
   {
    "type": "arch",
@@ -535,11 +536,25 @@
    {
     "name": "Fori Imperiali",
     "material": "Asphalt",
-    "width": 30.0,
+    "width": 21.0,
+    "walk": [
+     5.0,
+     5.0
+    ],
+    "kerb": "travertine",
+    "lanes": 6,
     "line": [
      [
-      -114.0,
-      119
+      -73.0,
+      99.0
+     ],
+     [
+      -118.0,
+      121
+     ],
+     [
+      -200.0,
+      161
      ],
      [
       -339.0,
@@ -553,66 +568,119 @@
       -909.0,
       500
      ]
-    ]
+    ],
+    "note": "straight, as built in 1932; route from OSM, curves drawn through its bends; widths estimates; runs into the piazza (first point)"
    },
    {
     "name": "San Gregorio",
     "material": "Asphalt",
-    "width": 25.0,
+    "width": 17.0,
+    "walk": [
+     3.0,
+     3.0
+    ],
+    "kerb": "travertine",
+    "lanes": 5,
     "line": [
      [
-      -149.0,
+      -150.0,
       -70
      ],
      [
-      -159.0,
-      -190
+      -152.0,
+      -125
      ],
      [
-      -219.0,
+      -160.0,
+      -200
+     ],
+     [
+      -188.0,
+      -400
+     ],
+     [
+      -221.0,
       -590
      ],
      [
       -269.0,
       -900
      ]
-    ]
+    ],
+    "note": "route from OSM, curves drawn through its bends; widths estimates"
    },
    {
     "name": "Celio Vibenna",
     "material": "Asphalt",
-    "width": 12.0,
+    "width": 10.0,
+    "walk": [
+     2.5,
+     2.5
+    ],
+    "kerb": "travertine",
+    "lanes": 3,
     "line": [
      [
-      -189.0,
-      -125
+      -152.0,
+      -124
+     ],
+     [
+      -120.0,
+      -131
      ],
      [
       -69.0,
-      -128
+      -132
      ],
      [
-      101.0,
-      -100
+      0.0,
+      -126
      ],
      [
-      161.0,
-      -40
+      60.0,
+      -114
+     ],
+     [
+      106.0,
+      -92
+     ],
+     [
+      140.0,
+      -58
+     ],
+     [
+      160.0,
+      -22
      ]
-    ]
+    ],
+    "note": "curves round the south of the piazza; route from OSM, curves drawn through its bends; widths estimates"
    },
    {
     "name": "Labicana",
     "material": "Asphalt",
-    "width": 20.0,
+    "width": 14.0,
+    "walk": [
+     3.0,
+     3.0
+    ],
+    "kerb": "travertine",
+    "lanes": 4,
     "line": [
      [
-      121.0,
-      30
+      118.0,
+      38
      ],
      [
-      161.0,
-      20
+      152.0,
+      27
+     ],
+     [
+      205.0,
+      14
+     ],
+     [
+      300.0,
+      -5
      ],
      [
       471.0,
@@ -622,106 +690,485 @@
       891.0,
       -140
      ]
-    ]
+    ],
+    "note": "route from OSM, curves drawn through its bends; widths estimates"
    },
    {
     "name": "San Giovanni in Laterano",
     "material": "Cobbles",
-    "width": 10.0,
+    "width": 8.0,
+    "walk": [
+     2.0,
+     2.0
+    ],
+    "kerb": "travertine",
+    "lanes": 2,
     "line": [
      [
-      162.0,
-      -10
+      160.0,
+      -22
+     ],
+     [
+      222.0,
+      -44
+     ],
+     [
+      330.0,
+      -88
      ],
      [
       491.0,
-      -150
+      -152
      ],
      [
       891.0,
       -320
      ]
-    ]
+    ],
+    "note": "sampietrini; route from OSM, curves drawn through its bends; widths estimates"
    },
    {
     "name": "Nicola Salvi",
     "material": "Asphalt",
-    "width": 10.0,
+    "width": 8.0,
+    "walk": [
+     2.5,
+     0.0
+    ],
+    "kerb": "travertine",
+    "lanes": 2,
     "line": [
+     [
+      -101.0,
+      117.0
+     ],
      [
       -74.0,
       139
      ],
      [
+      -22.0,
+      132
+     ],
+     [
       21.0,
-      120
+      121
      ],
      [
-      103.0,
-      95
+      70.0,
+      106
      ],
      [
-      141.0,
-      60
+      104.0,
+      90
+     ],
+     [
+      128.0,
+      68
+     ],
+     [
+      138.0,
+      44
+     ],
+     [
+      133.0,
+      35.0
      ]
-    ]
+    ],
+    "note": "climbs round the north side; route from OSM, curves drawn through its bends; widths estimates; starts on Via dei Fori Imperiali, ends on Via Labicana"
    },
    {
-    "name": "Via Sacra (footpath)",
-    "material": "Cobbles",
-    "width": 8.0,
+    "name": "Via Sacra",
+    "material": "Basalt",
+    "width": 7.0,
+    "style": "ancient",
     "line": [
+     [
+      -400.0,
+      104.0
+     ],
+     [
+      -352.0,
+      74.0
+     ],
      [
       -311.0,
       51
+     ],
+     [
+      -280.0,
+      38
      ],
      [
       -239.0,
       20
      ],
      [
+      -200.0,
+      7
+     ],
+     [
       -167.0,
       -3
      ]
-    ]
+    ],
+    "note": "the Roman basalt paving, worn, grass in its joints; on through the Arch of Titus down to the Forum, where the Forum path takes over"
+   },
+   {
+    "name": "Colle Oppio avenue",
+    "material": "Gravel",
+    "width": 6.0,
+    "style": "path",
+    "line": [
+     [
+      128.0,
+      104
+     ],
+     [
+      180.0,
+      150
+     ],
+     [
+      250.0,
+      210
+     ],
+     [
+      330.0,
+      290
+     ],
+     [
+      380.0,
+      350
+     ]
+    ],
+    "note": "the park's central avenue down to the Colosseum (research); line estimate"
+   },
+   {
+    "name": "Colle Oppio round",
+    "material": "Gravel",
+    "width": 4.0,
+    "style": "path",
+    "line": [
+     [
+      200.0,
+      180
+     ],
+     [
+      230.0,
+      280
+     ],
+     [
+      300.0,
+      335
+     ],
+     [
+      400.0,
+      320
+     ],
+     [
+      430.0,
+      230
+     ],
+     [
+      380.0,
+      160
+     ],
+     [
+      290.0,
+      140
+     ],
+     [
+      200.0,
+      180
+     ]
+    ],
+    "note": "estimate"
+   },
+   {
+    "name": "Colle Oppio cross",
+    "material": "Earth",
+    "width": 3.0,
+    "style": "path",
+    "line": [
+     [
+      230.0,
+      250
+     ],
+     [
+      300.0,
+      236
+     ],
+     [
+      390.0,
+      240
+     ]
+    ],
+    "note": "estimate"
+   },
+   {
+    "name": "Largo Gaetana Agnesi",
+    "material": "Earth",
+    "width": 2.5,
+    "style": "path",
+    "line": [
+     [
+      -46.0,
+      152
+     ],
+     [
+      0.0,
+      170
+     ],
+     [
+      40.0,
+      168
+     ],
+     [
+      84.0,
+      146
+     ]
+    ],
+    "note": "a trodden way across the terrace above the Metro (estimate)"
+   },
+   {
+    "name": "Palatine walk",
+    "material": "Gravel",
+    "width": 4.0,
+    "style": "path",
+    "line": [
+     [
+      -196.0,
+      -262
+     ],
+     [
+      -262.0,
+      -240
+     ],
+     [
+      -330.0,
+      -205
+     ],
+     [
+      -400.0,
+      -160
+     ],
+     [
+      -470.0,
+      -110
+     ]
+    ],
+    "note": "from the entrance on Via di San Gregorio (estimate)"
+   },
+   {
+    "name": "Palatine track",
+    "material": "Earth",
+    "width": 3.0,
+    "style": "path",
+    "line": [
+     [
+      -330.0,
+      -205
+     ],
+     [
+      -380.0,
+      -260
+     ],
+     [
+      -440.0,
+      -300
+     ],
+     [
+      -520.0,
+      -290
+     ]
+    ],
+    "note": "estimate"
+   },
+   {
+    "name": "Velia path",
+    "material": "Earth",
+    "width": 3.0,
+    "style": "path",
+    "line": [
+     [
+      -240.0,
+      22
+     ],
+     [
+      -262.0,
+      70
+     ],
+     [
+      -250.0,
+      108
+     ],
+     [
+      -212.0,
+      126
+     ]
+    ],
+    "note": "estimate"
+   },
+   {
+    "name": "Celimontana round",
+    "material": "Gravel",
+    "width": 4.0,
+    "style": "path",
+    "line": [
+     [
+      180.0,
+      -400
+     ],
+     [
+      240.0,
+      -385
+     ],
+     [
+      305.0,
+      -400
+     ],
+     [
+      322.0,
+      -470
+     ],
+     [
+      280.0,
+      -515
+     ],
+     [
+      205.0,
+      -505
+     ],
+     [
+      178.0,
+      -455
+     ],
+     [
+      180.0,
+      -400
+     ]
+    ],
+    "note": "estimate"
+   },
+   {
+    "name": "Forum path",
+    "material": "Gravel",
+    "width": 4.0,
+    "style": "path",
+    "line": [
+     [
+      -400.0,
+      104.0
+     ],
+     [
+      -440.0,
+      140.0
+     ],
+     [
+      -478.0,
+      200.0
+     ],
+     [
+      -500.0,
+      262.0
+     ],
+     [
+      -514.0,
+      300.0
+     ]
+    ],
+    "note": "the visitors' way through the Forum from the Via Sacra to the entrance on Via dei Fori Imperiali (Largo della Salara Vecchia): estimate"
    }
   ],
   "past": [
    {
     "name": "Via Sacra",
     "material": "Basalt",
-    "width": 10.0,
+    "width": 7.0,
+    "walk": [
+     2.5,
+     2.5
+    ],
+    "kerb": "basalt",
+    "style": "roman",
     "line": [
+     [
+      -900.0,
+      330.0
+     ],
+     [
+      -640.0,
+      232.0
+     ],
+     [
+      -520.0,
+      175.0
+     ],
+     [
+      -440.0,
+      132.0
+     ],
+     [
+      -380.0,
+      94.0
+     ],
+     [
+      -340.0,
+      66.0
+     ],
      [
       -311.0,
       51
+     ],
+     [
+      -280.0,
+      38
      ],
      [
       -239.0,
       20
      ],
      [
+      -200.0,
+      6
+     ],
+     [
       -167.0,
-      -3
+      -6
      ],
      [
       -149.0,
       -20
      ]
-    ]
+    ],
+    "note": "crepidines: estimate, as at Pompeii; on through the Arch of Titus, the Forum and towards the Capitol (route: estimate)"
    },
    {
     "name": "to the Circus",
     "material": "Basalt",
-    "width": 10.0,
+    "width": 7.0,
+    "walk": [
+     2.5,
+     2.5
+    ],
+    "kerb": "basalt",
+    "style": "roman",
     "line": [
      [
       -149.0,
       -40
      ],
      [
-      -159.0,
+      -152.0,
+      -110
+     ],
+     [
+      -160.0,
       -190
+     ],
+     [
+      -189.0,
+      -400
      ],
      [
       -219.0,
@@ -732,11 +1179,25 @@
    {
     "name": "Labicana",
     "material": "Basalt",
-    "width": 8.0,
+    "width": 6.0,
+    "walk": [
+     2.0,
+     2.0
+    ],
+    "kerb": "basalt",
+    "style": "roman",
     "line": [
      [
       131.0,
       25
+     ],
+     [
+      200.0,
+      11
+     ],
+     [
+      300.0,
+      -7
      ],
      [
       471.0,
@@ -751,11 +1212,25 @@
    {
     "name": "to the Lateran",
     "material": "Basalt",
-    "width": 8.0,
+    "width": 6.0,
+    "walk": [
+     2.0,
+     2.0
+    ],
+    "kerb": "basalt",
+    "style": "roman",
     "line": [
      [
       151.0,
       -40
+     ],
+     [
+      230.0,
+      -74
+     ],
+     [
+      330.0,
+      -118
      ],
      [
       491.0,
@@ -770,21 +1245,136 @@
    {
     "name": "up the Oppian",
     "material": "Basalt",
-    "width": 7.0,
+    "width": 5.0,
+    "walk": [
+     1.5,
+     1.5
+    ],
+    "kerb": "basalt",
+    "style": "roman",
     "line": [
      [
       51.0,
       120
      ],
      [
+      92.0,
+      152
+     ],
+     [
       141.0,
       200
      ],
      [
-      241.0,
-      260
+      190.0,
+      236
+     ],
+     [
+      219.0,
+      272.7
+     ],
+     [
+      294.0,
+      402.6
+     ],
+     [
+      340.0,
+      520.0
+     ],
+     [
+      420.0,
+      700.0
      ]
-    ]
+    ],
+    "note": "past the west wall of Trajan's baths and on up the hill (route: estimate)"
+   },
+   {
+    "name": "Esquiline garden walks",
+    "material": "Gravel",
+    "width": 3.0,
+    "style": "path",
+    "line": [
+     [
+      600.0,
+      500
+     ],
+     [
+      740.0,
+      600
+     ],
+     [
+      880.0,
+      700
+     ]
+    ],
+    "note": "estimate"
+   },
+   {
+    "name": "Esquiline cross walk",
+    "material": "Gravel",
+    "width": 3.0,
+    "style": "path",
+    "line": [
+     [
+      620.0,
+      700
+     ],
+     [
+      740.0,
+      600
+     ],
+     [
+      860.0,
+      500
+     ]
+    ],
+    "note": "estimate"
+   },
+   {
+    "name": "Caelian track",
+    "material": "Earth",
+    "width": 3.0,
+    "style": "path",
+    "line": [
+     [
+      60.0,
+      -330
+     ],
+     [
+      140.0,
+      -350
+     ],
+     [
+      220.0,
+      -380
+     ],
+     [
+      300.0,
+      -500
+     ]
+    ],
+    "note": "estimate"
+   },
+   {
+    "name": "Palatine garden walk",
+    "material": "Gravel",
+    "width": 3.0,
+    "style": "path",
+    "line": [
+     [
+      -330.0,
+      -140
+     ],
+     [
+      -400.0,
+      -185
+     ],
+     [
+      -470.0,
+      -230
+     ]
+    ],
+    "note": "estimate"
    }
   ]
  },
@@ -792,37 +1382,56 @@
   "ruin": [
    {
     "name": "Colle Oppio park",
-    "kind": "mixed",
+    "mix": {
+     "pine": 5,
+     "holm": 3,
+     "plane": 1,
+     "cypress": 1,
+     "young": 1,
+     "oleander": 1
+    },
     "centre": [
      291.0,
      240
     ],
     "radius": 210,
-    "count": 380
+    "count": 360
    },
    {
     "name": "Palatine",
-    "kind": "mixed",
+    "mix": {
+     "pine": 5,
+     "holm": 3,
+     "cypress": 2,
+     "young": 1,
+     "laurel": 1
+    },
     "centre": [
      -399.0,
      -185
     ],
     "radius": 230,
-    "count": 420
+    "count": 400
    },
    {
     "name": "Villa Celimontana",
-    "kind": "mixed",
+    "mix": {
+     "pine": 3,
+     "holm": 3,
+     "plane": 2,
+     "young": 1,
+     "laurel": 1
+    },
     "centre": [
      241.0,
      -450
     ],
     "radius": 150,
-    "count": 240
+    "count": 230
    },
    {
     "name": "Caelian slope",
-    "kind": "oak",
+    "kind": "holm",
     "line": [
      [
       -179.0,
@@ -838,6 +1447,30 @@
      ]
     ],
     "spacing": 9
+   },
+   {
+    "name": "Celio Vibenna oleanders",
+    "kind": "oleander",
+    "line": [
+     [
+      -130.0,
+      -146
+     ],
+     [
+      -69.0,
+      -147
+     ],
+     [
+      0.0,
+      -141
+     ],
+     [
+      55.0,
+      -130
+     ]
+    ],
+    "spacing": 6,
+    "note": "a shrub border on the slope above the road (estimate)"
    },
    {
     "name": "Fori Imperiali pines",
@@ -861,23 +1494,22 @@
    {
     "name": "Venus and Roma cypresses",
     "kind": "cypress",
-    "lift": 8.0,
     "line": [
      [
-      -287.5,
-      41.5
+      -289.5,
+      35.9
      ],
      [
-      -174.7,
-      0.5
+      -176.8,
+      -5.1
      ]
     ],
     "spacing": 10,
-    "note": "13 cypresses along the platform's south edge"
+    "note": "13 cypresses on the ground along the foot of the platform's south side (OSM, v about -56 in the temple's frame)"
    },
    {
     "name": "Colossus square",
-    "kind": "oak",
+    "kind": "holm",
     "centre": [
      -112.0,
      73
@@ -899,61 +1531,105 @@
      ]
     ],
     "spacing": 15
+   },
+   {
+    "name": "Largo Gaetana Agnesi",
+    "mix": {
+     "pine": 2,
+     "holm": 2,
+     "young": 2,
+     "oleander": 2
+    },
+    "centre": [
+     10.0,
+     175
+    ],
+    "radius": 55,
+    "count": 26,
+    "note": "trees on the terrace above the Metro (estimate)"
    }
   ],
   "past": [
    {
     "name": "Palatine gardens",
-    "kind": "mixed",
+    "mix": {
+     "cypress": 3,
+     "laurel": 3,
+     "pine": 2,
+     "plane": 2,
+     "holm": 1
+    },
+    "cultivated": true,
     "centre": [
      -399.0,
      -185
     ],
     "radius": 220,
-    "count": 90
+    "count": 110
    },
    {
     "name": "Caelian villas",
-    "kind": "mixed",
+    "mix": {
+     "pine": 2,
+     "plane": 2,
+     "cypress": 2,
+     "holm": 2,
+     "laurel": 2,
+     "young": 1
+    },
+    "cultivated": true,
     "centre": [
      141.0,
      -420
     ],
     "radius": 260,
-    "count": 130
+    "count": 140
    },
    {
     "name": "Oppian gardens",
-    "kind": "mixed",
+    "mix": {
+     "plane": 3,
+     "cypress": 2,
+     "laurel": 2,
+     "pine": 2,
+     "young": 1
+    },
+    "cultivated": true,
     "centre": [
      321.0,
      320
     ],
     "radius": 220,
-    "count": 70
+    "count": 80
    },
    {
     "name": "Horti on the Esquiline",
-    "kind": "mixed",
+    "mix": {
+     "pine": 3,
+     "cypress": 3,
+     "plane": 2,
+     "laurel": 2,
+     "holm": 1
+    },
+    "cultivated": true,
     "centre": [
      741.0,
      600
     ],
     "radius": 280,
-    "count": 160
+    "count": 170
    },
    {
     "name": "Venus and Roma precinct",
     "kind": "cypress",
-    "lift": 8.0,
     "line": [
      [
-      -278.1,
-      38.1
+      -280.1,
+      32.5
      ],
      [
-      -184.1,
-      3.9
+      -186.2,
+      -1.7
      ]
     ],
     "spacing": 14
@@ -1133,6 +1809,7 @@
    {
     "name": "the valley's streets",
     "material": "Basalt",
+    "kerb": "basalt",
     "outline": [
      [
       -159.0,
@@ -1181,6 +1858,7 @@
    {
     "name": "Piazza del Colosseo and the way to the arch",
     "material": "Cobbles",
+    "kerb": "travertine",
     "outline": [
      [
       -169.0,

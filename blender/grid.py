@@ -33,6 +33,10 @@ GALLERY_ROWS, GALLERY_D, GALLERY_H = 11, 40.20, 0.40     # wooden seats behind t
 ROOF_Z, ROOF_ROWS = 39.50, 4  # the colonnade's roof with standing room (estimate)
 AISLE = 1.0                   # stairs between wedges, at every second pier (estimate)
 DOORS = range(2, 80, 4)       # bays with a doorway from the second floor to the first walkway (estimate)
+# No spectators in the imperial boxes (build_colosseum.imperial_box, 3.8 m wide, to 5.15 m from the arena) or on the
+# four rows right behind them: |x| and d (row front) below these. A cheering ghost there stood through the box's
+# back curtain, behind Hadrian's head (film 2, frames 3195-3250).
+BOX_CLEAR = (3.0, 7.7)
 
 
 # Arch numbers rise counter-clockwise from the south entrance (bay 60): I-XIX, east entrance (bay 0),
@@ -130,7 +134,10 @@ def seats(seed=80):
                 t = t0 + (t1 - t0) * u
                 nx, ny = normal(*ARENA, t)
                 x, y, _ = cavea(t, d + 0.3)
-                out.append((x, y, z, math.degrees(math.atan2(-ny, -nx)), tier, rng.random()))
+                r = rng.random()                         # drawn for every seat, so the others keep theirs
+                if d < BOX_CLEAR[1] and abs(x) < BOX_CLEAR[0]:
+                    continue                             # in and behind the imperial boxes, either end of the short axis
+                out.append((x, y, z, math.degrees(math.atan2(-ny, -nx)), tier, r))
     return out
 
 

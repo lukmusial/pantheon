@@ -94,6 +94,7 @@ def outer_bay(bay, stone="Travertine", storeys=3, attic=True, fill=None):
         below = top
         if fill:
             wall(part("Infill", bay, fill), f, .25, G.PIER_D - .2, base, crown + .05)
+    import arch_numbers; arch_numbers.carve(bay, stone)       # the entrance number over the ground-floor arch
     # two steps all round, on the piazza's paving
     for k in range(2):
         band(part("Steps" + new, bay, stone, bevel=0.02), G.at, bay, -2.0 + .45 * k, 0.4, -.50 + .25 * k, -.25 + .25 * k)
@@ -265,9 +266,13 @@ def substructure(bay):
     for d0, d1 in ((G.RING5 + .6, 19.0), (G.RING4 + .7, end)):
         n = max(3, round((d1 - d0) / 1.2))
         line = [(d0 + (d1 - d0) * i / n) for i in range(n + 1)]
-        tops = [under(d) for d in line]
-        for (a, za), (b, zb) in zip(zip(line, tops), zip(line[1:], tops[1:])):
-            m.prism([p(-half, a, 0), p(-half, b, 0), p(-half, b, zb), p(-half, a, za)], [p(half, a, 0), p(half, b, 0), p(half, b, zb), p(half, a, za)])
+        # One solid per run of wall, with no top: the top lies against the seating's underside. As 1.2 m blocks,
+        # their hidden tops and ends caught sunlight in Lumen's coarse cards and lit the passage ceilings
+        # (film 2, 14-23 s: a bright strip over the west gate passage)
+        side = [(d0, 0.0), (d1, 0.0)] + [(d, under(d)) for d in reversed(line)]
+        k = len(side)
+        a, b = [p(-half, d, z) for d, z in side], [p(half, d, z) for d, z in side]
+        m.solid(a + b, [tuple(range(k - 1, -1, -1)), tuple(range(k, 2 * k)), (0, 1, k + 1, k), (1, 2, k + 2, k + 1), (k - 1, 0, k, 2 * k - 1)])
     axial = bay in AXIAL
     wall(m, f, G.RING5, G.RING5 + .6, 0.0, under(G.RING5), 2.6 if not axial else 3.6, 0.0, 3.0 if not axial else 3.4, arch=not axial)
     wall(m, f, G.RING4, G.RING4 + .7, 0.0, 11.35, 0.0 if bay in STAIRS else 3.2, 0.0, 5.5)
@@ -346,6 +351,10 @@ def podium(bay):
         place("NetPole_Tip", q)
 
 
+# the south box, where the emperor sits in the past view
+EMPEROR_BAY = 60
+
+
 def imperial_box(f, bay):
     """The emperor's place on the short axis (north) and the one facing it: an estimate, after the general
     descriptions of a raised box there."""
@@ -372,6 +381,8 @@ def imperial_box(f, bay):
         for i in range(n):
             q = [pts[i], pts[i + 1], (pts[i + 1][0], pts[i + 1][1] + .03), (pts[i][0], pts[i][1] + .03)]
             c.prism([f(u, v, z + .82) for u, v in q], [f(u, v, top) for u, v in q])
+    if bay == EMPEROR_BAY:
+        return t                 # Hadrian's statue brings its own seat (ue/scripts/build_scene.py place_emperor)
     s = mesh("Throne_%d" % bay, "Gilded", bevel=0.01, joints=False)
     s.box(f, -.42, .42, 2.2, 2.95, z + 1.10, z + 1.22)
     s.box(f, -.42, .42, 2.85, 2.97, z + 1.22, z + 2.15)
@@ -499,7 +510,9 @@ def awning():
     r.sweep([[(x * (1 + .0012 * math.cos(TAU * j / 6)), y * (1 + .0018 * math.cos(TAU * j / 6)), z + .07 * math.sin(TAU * j / 6)) for j in range(6)] for x, y, z in ring_pts], closed=True)
     for n in range(len(ropes)):
         a, b = ropes[n], ropes[(n + 1) % len(ropes)]
-        m = mesh("Awning_%d" % (n * SECTORS // len(ropes)), "Linen", joints=False, smooth=80.0)
+        # games-day colour (reference/festive.md): every fourth strip dyed, saffron, red and purple in turn
+        dye = ("Saffron", "Red", "Saffron", "Purple")[n // 4 % 4] if n % 4 == 2 else ""
+        m = mesh("Awning%s_%d" % (dye, n * SECTORS // len(ropes)), "Linen" + dye, joints=False, smooth=80.0)
         verts, cols = [], 6
         rows = range(2, 17)
         for i in rows:
@@ -575,6 +588,10 @@ def build_past():
         boundary_stones(bay)
     awning()
     arena_past()
+    import festive                   # a day of games: festoons, hangings, banners (reference/festive.md)
+    festive.build()
+    import torches                   # iron cressets in the gate passages and corridors (flames and lights in Unreal)
+    torches.build()
     S.build("past")
 
 
@@ -662,6 +679,8 @@ def main():
         data = json.load(open(path))
         data["statue_slots"] = STATUE_SLOTS if state == "past" else []
         data["landmarks"] = L.LANDMARKS
+        import torches
+        data["torches"] = torches.SLOTS if state == "past" else []
         with open(path, "w") as fh:
             json.dump(data, fh, indent=1)
     if opt("--preview"):

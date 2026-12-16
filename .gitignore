@@ -52,3 +52,10 @@ assets/crowd/*.png
 assets/crowd/*.bin
 assets/architecture/fbx_dense/
 assets/statues/arches/
+
+# the imperial box figures (ue/scripts/emperor.py), exported from the EmperorMH test project: 460 MB
+assets/emperor/
+
+# secrets
+.env
+.env.*

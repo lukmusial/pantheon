@@ -1,8 +1,8 @@
 """The level: materials, meshes and the three maps.
 
-    ue/build.sh [past] [ruin] [shared] [runtime] [statues]        (nothing named: all)
+    ue/build.sh [past] [ruin] [shared] [runtime] [statues] [emperor] [sound]        (nothing named: all)
 
-"statues" imports the figures again; "past" alone places those already imported.
+"statues" imports the figures again, "emperor" Hadrian and his guards (emperor.py), "sound" the recordings (sound.py); "past" alone places those already imported.
 
 /Game/Maps/Colosseum holds sky, sun and post-process; /Game/Maps/Past and /Game/Maps/Ruin hold one state each
 (AColosseumTime loads both and shows one). Geometry: blender/build_colosseum.py, assets/architecture/fbx.
@@ -19,9 +19,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
 sys.path.insert(0, HERE)
 import material_lib as ml  # noqa: E402
+import emperor  # noqa: E402
+import sound  # noqa: E402
 
 assets, tools, mel = ml.assets, ml.tools, ml.mel
-WHAT = os.environ.get("COLOSSEUM_BUILD", "").split() or ["runtime", "statues", "past", "ruin", "shared"]
+WHAT = os.environ.get("COLOSSEUM_BUILD", "").split() or ["runtime", "statues", "emperor", "sound", "past", "ruin", "shared"]
 
 # CC0 texture set (ambientCG, assets/textures), tint, brightness, tile in cm, roughness, relief, further parameters
 STONES = {
@@ -34,6 +36,11 @@ STONES = {
     "Pavonazzetto": ("Marble012", (1.0, .96, 1.0), 1.6, 350, .45, .25, {}),
     "Cipollino": ("Marble012", (.70, .86, .72), 1.2, 250, .40, .25, {}),
     "Granite": ("Granite004A", (.95, .85, .80), .85, 80, .45, .3, {}),
+    # the Arch of Constantine today: weathered, greyed Proconnesian marble, streaked and grimed (blender/arch_constantine.py)
+    "MarbleOld": ("Marble021", (.93, .88, .80), .72, 300, .85, .6, dict(StreakAmount=.40, StreakWidth=120.0, StreakLength=700.0,
+                                                                          GrimeAmount=.35, GrimeHeight=400.0)),
+    # red porphyry, polished: the arch's tondo fields, the temple's cella columns and inlay (temple_venus_roma.py)
+    "Porphyry": ("Granite004A", (.80, .30, .34), .55, 60, .35, .3, {}),
     "Stucco": ("Plaster001", (1.0, .96, .88), .95, 400, .88, .7, {}),
     "Tufa": ("Plaster001", (.62, .52, .40), .80, 250, .95, 1.2, {}),
     # the ruin. Roman bricks are long and thin, unlike any brick texture: drawn as ashlar, 28 x 5.5 cm, pale mortar
@@ -50,6 +57,9 @@ STONES = {
     "Cobbles": ("PavingStones070", (.85, .82, .78), .80, 200, .85, 1.0, {}),
     "DeckBoards": ("Ground054", (1.0, .98, .95), 1.25, 300, .90, .3, {}),
     "Steel": ("Metal008", (.35, .35, .36), .6, 100, .55, .2, dict(Metallic=.7)),
+    # the torches (blender/torches.py): sooty forged iron, and pitch-soaked wood in the baskets
+    "Iron": ("Metal008", (.16, .15, .14), .55, 60, .62, .35, dict(Metallic=.75)),
+    "Pitch": ("Planks039", (.12, .08, .05), .45, 40, .85, .8, {}),
     "Wood": ("Planks039", (.72, .55, .40), .62, 160, .78, .8, {}),
     "Sand": ("Ground054", (1.15, 1.0, .78), 1.15, 260, .95, 1.0, {}),
     "Ground": ("Ground103", (1.0, .95, .85), 1.0, 400, .95, 1.0, {}),
@@ -62,7 +72,6 @@ STONES = {
     "StuccoRed": ("Plaster001", (.92, .60, .45), .78, 400, .9, .6, {}),
     "StuccoPale": ("Plaster001", (1.0, .93, .80), .92, 400, .9, .6, {}),
     "Window": ("Plaster001", (.30, .28, .27), .12, 400, .5, .2, {}),
-    "Bark": ("Rock062", (.62, .50, .42), .55, 120, .95, 1.5, {}),
     # crowns: the grass texture, small and dark, gives a leafy speckle at a distance
     "Foliage": ("Grass004", (.55, .62, .38), .55, 90, .95, 2.0, {}),
     "Basalt": ("PavingStones070", (.42, .42, .44), .45, 160, .8, 1.0, {}),     # Roman roads: polygonal basalt
@@ -72,6 +81,20 @@ STONES = {
     "Gilded": ("Metal048C", (1.0, .80, .42), 1.0, 60, .38, .2, dict(Metallic=.9)),
     "Purple": ("Fabric061", (.36, .05, .20), .9, 12, .85, .6, {}),
     "Rope": ("Fabric061", (.75, .62, .42), .9, 10, .9, .6, {}),
+    # games-day dressing (blender/festive.py, reference/festive.md): madder-red wool, saffron yellow, roses
+    "WoolRed": ("Fabric061", (.62, .06, .05), .9, 12, .88, .6, {}),
+    "Saffron": ("Fabric061", (1.0, .62, .10), .9, 12, .88, .6, {}),
+    "Roses": ("Fabric061", (.85, .20, .32), .9, 8, .75, .4, {}),
+    # entrance numbers over the ground-floor arches (blender/arch_numbers.py): red paint in the cuts; today worn and grimed
+    "NumeralRed": ("Travertine009", (.80, .12, .07), .78, 300, .85, .5, {}),
+    "NumeralWorn": ("Travertine009", (.80, .72, .62), .40, 300, .95, 2.0, dict(HoleAmount=.42, StreakAmount=.60, StreakWidth=170.0, StreakLength=1100.0,
+                                                                            GrimeAmount=.40, GrimeHeight=350.0)),
+    # the temple of Venus and Roma today (blender/temple_venus_roma.py): its brick facing drawn as a texture of thin
+    # Roman bricks (tools/latericium_texture.py), runs and grime from the broken tops; the re-erected grey granite shafts
+    "Latericium": ("Latericium", (1.0, .80, .70), .86, 300, .92, 1.1, dict(StreakAmount=.65, StreakWidth=140.0, StreakLength=900.0, StreakCover=.45,
+                                                                           GrimeAmount=.30, GrimeHeight=260.0)),
+    "GraniteGrey": ("Granite002A", (.84, .85, .86), .74, 90, .58, .45, dict(StreakAmount=.40, StreakWidth=45.0, StreakLength=380.0,
+                                                                            GrimeAmount=.35, GrimeHeight=110.0)),
 }
 # ground colour, vein colour, threshold, contrast, invert, median, from the Pantheon's measurements of these textures
 VEINS = {"Marble": ("#DDD8CF", "#A39C94", .935, 12.0, 0.0, .957), "Giallo": ("#DDB46A", "#8C4A28", .74, 8.0, 0.0, .788),
@@ -122,19 +145,177 @@ def stone_materials():
             mel.set_material_instance_scalar_parameter_value(mi, k, float(v))
         assets.save_loaded_asset(mi)
         out[name] = mi
-    out["Linen"] = linen_material()
+    out.update({name: linen_material(name) for name in LINENS})
+    out.update(surround_materials())
+    out.update(garland_materials())
     return out
 
 
-def linen_material():
-    """The awning: thin undyed cloth that glows when the sun is behind it; strips differ a little."""
-    mat = ml.fresh_material("/Game/Materials/M_Linen")
+# The festoons' leaves, fruit and roses (blender/festive.py): M_Garland instances on the atlas that
+# tools/garland_atlas.py draws from ambientCG leaf sets (CC0, reference/sources.md). Greens from a dark glossy
+# bay laurel (TintA) to a yellower one (TintB), a garland each
+GARLANDS = {"FestiveGarland": dict(TintA=(.72, .86, .74), TintB=(1.0, 1.0, .74), InnerShade=.35, Yellowing=.06, Brightness=.88, Specular=.6,
+                                   RoughnessScale=.85)}
+
+
+def garland_materials():
+    files = [os.path.join(ROOT, "assets", "textures", "Festive", n + ".png") for n in ("GarlandAtlas", "GarlandData")]
+    made = import_files(files, "/Game/Textures/Festive", texture=True)
+    atlas, data = made["GarlandAtlas"], made["GarlandData"]
+    # the leaves keep their outline in the smaller mips (as the trees' atlas); the data map is not colour
+    for k, v in (("do_scale_mips_for_alpha_coverage", True), ("alpha_coverage_thresholds", unreal.Vector4(0.0, 0.0, 0.0, 0.4))):
+        try:
+            atlas.set_editor_property(k, v)
+        except Exception as e:
+            log("garland atlas: %s not set (%s)" % (k, e))
+    data.set_editor_property("srgb", False)
+    data.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_BC7)
+    for t in (atlas, data):
+        assets.save_loaded_asset(t)
+    master = ml.build_garland_master("/Game/Materials/M_Garland", atlas, data)
+    return {name: set_params(instance(name, master), dict(Atlas=atlas, Data=data, **more)) for name, more in GARLANDS.items()}
+
+
+# The surroundings (blender/surroundings.py, blender/trees.py). Texture sets: ambientCG, CC0 (reference/sources.md),
+# at the resolution downloaded; the ground maps and the foliage atlas are written by the Blender build.
+SURROUND_SETS = {"Grass002": "2K", "Grass003": "2K", "Grass004": "4K", "Ground037": "2K", "Gravel040": "2K", "Asphalt026C": "2K",
+                 "Asphalt031": "4K", "PavingStones127": "2K", "Travertine009": "4K", "Rock062": "4K", "Bark001": "2K", "Bark011": "2K",
+                 "Bark014": "2K"}
+# Bark: M_Stone instances, world-aligned like the stone (texture set, tint, brightness, tile in cm, roughness, relief)
+BARKS = {"Bark": ("Bark001", (.80, .72, .64), .70, 140, .95, 1.2), "BarkPine": ("Bark014", (.92, .80, .72), .80, 160, .95, 1.4),
+         "BarkPlane": ("Bark011", (1.0, 1.0, .95), .95, 220, .85, .8)}
+# Streets and squares: M_Road instances. Main texture set, its tile in m, tint, second texture (asphalt repairs),
+# parameters (material_lib ROAD_COMMON). Kerbs 22 cm wide and 14 high (travertine) or 40 by 30 (basalt).
+ROADS = {
+    "RoadAsphalt": ("Asphalt026C", 3.0, (.85, .85, .87), "Asphalt031", dict(Mode=0, LaneDark=.78, Marking=.7, Cracks=.8, Patches=.18, Grime=.6, Polish=.8)),
+    "RoadSetts": ("PavingStones127", 2.0, (.92, .88, .82), None, dict(Mode=1, Uneven=.6, JointGrass=.6, GrassEdge=1.2, Polish=.75, Grime=.5, NormalStrength=.8)),
+    "AreaSetts": ("PavingStones127", 2.0, (.95, .90, .84), None, dict(Mode=1, EdgeFromUV1=1, Uneven=.35, JointGrass=.9, GrassEdge=2.5, Polish=.85, Grime=.5,
+                                                                       NormalStrength=.8)),
+    "Sidewalk": ("PavingStones127", 1.6, (.82, .80, .78), None, dict(Mode=1, Uneven=.3, JointGrass=.25, GrassEdge=.6, Polish=.9, Grime=.4)),
+    "RoadBasalt": ("Rock062", 1.5, (.30, .30, .32), None, dict(Mode=2, CellSize=.75, Dish=.15, Ruts=.5, Polish=.7, NormalStrength=.4)),
+    "RoadBasaltOld": ("Rock062", 1.5, (.40, .40, .41), None, dict(Mode=2, CellSize=.8, Dish=.45, Ruts=.9, Missing=.06, JointGrass=.9, Polish=.65,
+                                                                   NormalStrength=.5)),
+    "AreaBasalt": ("Rock062", 1.5, (.31, .31, .33), None, dict(Mode=2, EdgeFromUV1=1, CellSize=.8, Dish=.12, Polish=.75, NormalStrength=.4)),
+    "Kerb": ("Travertine009", 1.2, (.95, .91, .84), None, dict(Mode=3, BlockLength=1.0, SlabWidth=100, Grime=.35, JointGrass=.3, NormalStrength=.6)),
+    "KerbBasalt": ("Rock062", 1.2, (.30, .30, .32), None, dict(Mode=3, BlockLength=1.3, SlabWidth=100, Grime=.2, NormalStrength=.5)),
+    "Crepido": ("Travertine009", 1.2, (.90, .86, .78), None, dict(Mode=3, BlockLength=1.2, SlabWidth=.9, Grime=.1, JointGrass=.2, NormalStrength=.6)),
+}
+# The ground of each state: the grass greener in the past (watered gardens, no summer of traffic dust)
+GROUNDS = {"TerrainRuin": ("Ruin", dict(DryTint=(.95, .82, .50), GreenTint=(.85, .95, .78))),
+           "TerrainPast": ("Past", dict(DryTint=(.92, .84, .55), GreenTint=(.80, .95, .72)))}
+# Leaf and needle cards: M_Foliage instances (material_lib build_foliage_master)
+LEAVES = {"Leaves": dict(TintA=(.95, 1.0, .90), TintB=(1.05, .98, .85), InnerShade=.45, Yellowing=.08, Wind=3.0),
+          "Needles": dict(TintA=(.90, .95, .90), TintB=(1.0, 1.0, .92), InnerShade=.40, Yellowing=0.0, Wind=2.0)}
+
+
+def surround_textures():
+    """Import the surroundings' textures that are not in /Game yet; returns tex(set, kind) and the maps."""
+    files = [os.path.join(ROOT, "assets", "textures", "%s_%s" % (t, r), "%s_%s-JPG_%s.jpg" % (t, r, k))
+             for t, r in SURROUND_SETS.items() for k in ("Color", "Roughness", "NormalDX")]
+    files = [f for f in files if not assets.does_asset_exist("/Game/Textures/" + os.path.basename(f)[:-4])]
+    if files:
+        for f, tex in zip(files, import_files(files, "/Game/Textures", texture=True).values()):
+            if "_Color" not in f:
+                tex.set_editor_property("srgb", False)
+                tex.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_NORMALMAP if "Normal" in f
+                                        else unreal.TextureCompressionSettings.TC_GRAYSCALE)
+                assets.save_loaded_asset(tex)
+    # written by the Blender build, so imported every time: the ground maps (data, not colour) and the atlas
+    pics = [os.path.join(ROOT, "assets", "textures", "Ground", "GroundMap_%s.png" % s) for s in ("Ruin", "Past")]
+    pics = [f for f in pics if os.path.exists(f)] + [os.path.join(ROOT, "assets", "textures", "Foliage", "FoliageAtlas.png")]
+    made = import_files(pics, "/Game/Textures/Surroundings", texture=True)
+    for name, tex in made.items():
+        if name.startswith("GroundMap"):
+            tex.set_editor_property("srgb", False)
+            tex.set_editor_property("address_x", unreal.TextureAddress.TA_CLAMP)
+            tex.set_editor_property("address_y", unreal.TextureAddress.TA_CLAMP)
+        else:
+            # the leaves keep their outline in the smaller mips: each mip's alpha is scaled to cover as
+            # much as the full picture does at the material's clip value
+            for k, v in (("do_scale_mips_for_alpha_coverage", True), ("alpha_coverage_thresholds", unreal.Vector4(0.0, 0.0, 0.0, 0.4))):
+                try:
+                    tex.set_editor_property(k, v)
+                except Exception as e:
+                    log("atlas: %s not set (%s)" % (k, e))
+        assets.save_loaded_asset(tex)
+
+    def tex(t, kind):
+        return unreal.load_asset("/Game/Textures/%s_%s-JPG_%s" % (t, SURROUND_SETS[t], kind))
+    return tex, made
+
+
+def instance(name, master):
+    path = "/Game/Materials/MI_" + name
+    mi = unreal.load_asset(path) if assets.does_asset_exist(path) else tools.create_asset(
+        "MI_" + name, "/Game/Materials", unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
+    mel.clear_all_material_instance_parameters(mi)
+    mel.set_material_instance_parent(mi, master)
+    return mi
+
+
+def set_params(mi, values):
+    for k, v in values.items():
+        if isinstance(v, tuple):
+            mel.set_material_instance_vector_parameter_value(mi, k, unreal.LinearColor(*v, 1.0))
+        elif isinstance(v, unreal.Texture):
+            mel.set_material_instance_texture_parameter_value(mi, k, v)
+        else:
+            mel.set_material_instance_scalar_parameter_value(mi, k, float(v))
+    assets.save_loaded_asset(mi)
+    return mi
+
+
+def surround_materials():
+    """Ground, streets, bark, leaves and grass of the surroundings: their masters (material_lib) and instances."""
+    tex, made = surround_textures()
+    white = unreal.load_asset("/Engine/EngineResources/WhiteSquareTexture")
+    flat = unreal.load_asset("/Engine/EngineMaterials/DefaultNormal")
+    black = unreal.load_asset("/Engine/EngineResources/Black")
+    out = {}
+    stone = unreal.load_asset("/Game/Materials/M_Stone")
+    for name, (t, tint, bright, tile, rough, relief) in BARKS.items():
+        out[name] = set_params(instance(name, stone), dict(Albedo=tex(t, "Color"), RoughnessMap=tex(t, "Roughness"), NormalMap=tex(t, "NormalDX"),
+                                                           BaseColor=tint, Brightness=bright, TileSize=tile, Roughness=rough, NormalStrength=relief,
+                                                           JointRadius=8600.0))
+    ground = ml.build_ground_master("/Game/Materials/M_Ground", white, flat, black)
+    for name, (state, more) in GROUNDS.items():
+        if "GroundMap_" + state not in made:
+            continue
+        out[name] = set_params(instance(name, ground), dict(GroundMap=made["GroundMap_" + state], GrassA=tex("Grass002", "Color"),
+                                                            GrassB=tex("Grass003", "Color"), GrassNormal=tex("Grass002", "NormalDX"),
+                                                            Earth=tex("Ground037", "Color"), EarthNormal=tex("Ground037", "NormalDX"),
+                                                            Gravel=tex("Gravel040", "Color"), GravelNormal=tex("Gravel040", "NormalDX"), **more))
+    road = ml.build_road_master("/Game/Materials/M_Road", white, flat)
+    for name, (t, tile, tint, second, more) in ROADS.items():
+        out[name] = set_params(instance(name, road), dict(Albedo=tex(t, "Color"), NormalMap=tex(t, "NormalDX"), RoughnessMap=tex(t, "Roughness"),
+                                                          Second=tex(second or t, "Color"), Grass=tex("Grass004", "Color"), TileSize=tile,
+                                                          BaseColor=tint, **more))
+    leaves = ml.build_foliage_master("/Game/Materials/M_Foliage", made["FoliageAtlas"])
+    for name, more in LEAVES.items():
+        out[name] = set_params(instance(name, leaves), dict(Atlas=made["FoliageAtlas"], **more))
+    tuft = ml.build_tuft_master("/Game/Materials/M_GrassTuft", black)
+    for state in ("Ruin", "Past"):
+        if "GroundMap_" + state in made:
+            out["GrassTuft" + state] = set_params(instance("GrassTuft" + state, tuft), dict(GroundMap=made["GroundMap_" + state]))
+    return out
+
+
+# the awning's cloths: undyed linen, and the dyed strips Lucretius saw in the theatres (4.75-83: "lutea russaque
+# vela et ferrugina", yellow, red and dark purple), darker and low and high ends of each strip's variation
+LINENS = {"Linen": ((0.66, 0.58, 0.44), (0.80, 0.74, 0.62)), "LinenSaffron": ((0.78, 0.46, 0.08), (0.90, 0.60, 0.16)),
+          "LinenRed": ((0.52, 0.10, 0.06), (0.64, 0.16, 0.09)), "LinenPurple": ((0.30, 0.07, 0.17), (0.38, 0.11, 0.22))}
+
+
+def linen_material(name="Linen"):
+    """The awning: thin cloth that glows when the sun is behind it; strips differ a little."""
+    lo, hi = LINENS[name]
+    mat = ml.fresh_material("/Game/Materials/M_" + name)
     mat.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_TWO_SIDED_FOLIAGE)
     mat.set_editor_property("two_sided", True)
     g = ml.Graph(mat)
     f3 = unreal.CustomMaterialOutputType.CMOT_FLOAT3
     wp, vc = g.expr(unreal.MaterialExpressionWorldPosition, -900, 0), g.expr(unreal.MaterialExpressionVertexColor, -900, 150)
-    col = custom(g, "float w = 0.94 + 0.06 * sin(P.x * 0.9) * sin(P.y * 0.9); return lerp(float3(0.66,0.58,0.44), float3(0.80,0.74,0.62), V) * w;", f3,
+    col = custom(g, "float w = 0.94 + 0.06 * sin(P.x * 0.9) * sin(P.y * 0.9); return lerp(float3(%g,%g,%g), float3(%g,%g,%g), V) * w;" % (lo + hi), f3,
                  {"P": (wp, ""), "V": (vc, "R")}, -500, 0)
     g.out(col, unreal.MaterialProperty.MP_BASE_COLOR)
     g.out(g.mul(col, g.const(.55, -500, 220), -250, 160), unreal.MaterialProperty.MP_SUBSURFACE_COLOR)
@@ -242,10 +423,11 @@ def crowd_material(atlas):
     # a glowing edge (green, the surface's fresnel) that outlines each figure against sunlit marble.
     # A white mist alone made a white wall of the crowd at any brightness (renders/crowd1, tune_g*).
     look = custom(g, "float a = saturate(lerp(A.r, B.r, Ch) * 1.6); float r = lerp(A.g, B.g, Ch);"
-                     "return float2(a * (0.25 + 0.75 * r) * Op * saturate((length(C) - Near) / 500.0), r);",
+                     "return float2(a * (0.25 + 0.75 * r) * Op * saturate((length(C) - Near) / max(Wd, 1.0)), r);",
                   unreal.CustomMaterialOutputType.CMOT_FLOAT2,
                   {"A": (samples[0], "RGB"), "B": (samples[1], "RGB"), "Ch": (cheer, ""), "Op": (g.scalar("Opacity", 0.6, -550, 560), ""),
-                   "C": (to_cam, ""), "Near": (g.scalar("NearFade", 250.0, -550, 620), "")}, -250, 250)
+                   "C": (to_cam, ""), "Near": (g.scalar("NearFade", 250.0, -550, 620), ""),
+                   "Wd": (g.scalar("NearWidth", 500.0, -550, 680), "")}, -250, 250)
     alpha = g.mask(look, -50, 250, r=True)
     rim = g.mask(look, -50, 330, r=False, g=True)
     g.out(alpha, unreal.MaterialProperty.MP_OPACITY)
@@ -278,9 +460,10 @@ def near_ghost_material():
     to_cam = g.op(unreal.MaterialExpressionSubtract, g.expr(unreal.MaterialExpressionCameraPositionWS, -1400, 300),
                   g.expr(unreal.MaterialExpressionObjectPositionWS, -1400, 400), -1150, 320)
     fres = g.expr(unreal.MaterialExpressionFresnel, -1150, 500, exponent=2.2, base_reflect_fraction=0.0)
-    alpha = custom(g, "return (0.10 + 0.75 * F) * Op * (1.0 - saturate((length(C) - Near) / 500.0));", f1,
-                   {"F": (fres, ""), "Op": (g.scalar("Opacity", 0.6, -900, 560), ""), "C": (to_cam, ""),
-                    "Near": (g.scalar("NearFade", 250.0, -900, 620), "")}, -600, 400)
+    weight = g.expr(unreal.MaterialExpressionPerInstanceCustomData, -1200, 240, data_index=2, const_default_value=1.0)
+    alpha = custom(g, "return (0.10 + 0.75 * F) * Op * Wt * (1.0 - saturate((length(C) - Near) / max(Wd, 1.0)));", f1,
+                   {"F": (fres, ""), "Op": (g.scalar("Opacity", 0.6, -900, 560), ""), "C": (to_cam, ""), "Wt": (weight, ""),
+                    "Near": (g.scalar("NearFade", 250.0, -900, 620), ""), "Wd": (g.scalar("NearWidth", 500.0, -900, 680), "")}, -600, 400)
     g.out(alpha, unreal.MaterialProperty.MP_OPACITY)
     tone = custom(g, """
 float3 c = Kind < 0.5 ? float3(0.66, 0.80, 1.0) : Kind < 2.5 ? float3(0.52, 0.63, 0.80) :
@@ -351,6 +534,13 @@ def place_statues(actors):
     log("%d statues placed, %d figures" % (len(slots), len({s["statue"] for s in slots})))
 
 
+def place_emperor(actors):
+    """Hadrian at the games, seated in the imperial box (south, bay 60; blender/build_colosseum.py imperial_box, which
+    leaves out its throne there), on a gilded throne of his own, with two praetorians behind him: animated figures
+    (emperor.py, AColosseumFigure). They replace the painted statue that sat there (assets/statues/painted/hadrian_emperor)."""
+    emperor.place_emperor(actors)
+
+
 def place_landmarks(actors, rows):
     """The Colossus: one of the arch statues, scaled to the height recorded in reference/surroundings.json, in bronze."""
     data = {d["name"]: d for d in json.load(open(os.path.join(ROOT, "reference", "surroundings.json")))["landmarks"]}
@@ -358,8 +548,11 @@ def place_landmarks(actors, rows):
         d = data[name]
         mesh = unreal.load_asset("/Game/Statues/" + d["statue"])
         size = mesh.get_bounding_box()
-        scale = d["statue_height"] * 100 / max(1.0, size.max.z - size.min.z)
-        a = spawn(actors, unreal.StaticMeshActor, name, (x * 100, -y * 100, z * 100 - size.min.z * scale), (0, 0, -yaw))
+        # the arch figure's own pedestal (statue_pedestal metres) is sunk into the landmark's base: the figure and
+        # its round plinth make up statue_height, standing on the base's top
+        foot = size.min.z + d.get("statue_pedestal", 0.0) * 100
+        scale = d["statue_height"] * 100 / max(1.0, size.max.z - foot)
+        a = spawn(actors, unreal.StaticMeshActor, name, (x * 100, -y * 100, z * 100 - foot * scale), (0, 0, -yaw))
         a.set_actor_scale3d(unreal.Vector(scale, scale, scale))
         c = a.get_component_by_class(unreal.StaticMeshComponent)
         c.set_editor_property("mobility", unreal.ComponentMobility.STATIC)
@@ -367,6 +560,66 @@ def place_landmarks(actors, rows):
         for i in range(c.get_num_materials()):
             c.set_material(i, unreal.load_asset("/Game/Materials/MI_Bronze"))
         log("%s: %s, %.1f m, scale %.1f" % (name, d["statue"], d["statue_height"], scale))
+
+
+# The torches (blender/torches.py SLOTS): the Pantheon's fire flipbook (assets/fire/flipbooks, CC0 JangaFX EmberGen
+# simulation rendered by blender/render_fire_flipbook.py, sheet by tools/assemble_flipbook.py) on a camera-facing
+# card, and a warm point light with a flicker light function. Flame size in cm; light in candelas, radius in cm.
+TORCH_SHEET = os.path.join(ROOT, "assets", "fire", "flipbooks", "campfire_2x128_16x16.png")
+TORCH_FLAME = dict(Width=24.0, Height=40.0, USpan=0.62, EmissiveStrength=8.0, FramesPerSecond=30.0)
+# candela, radius (cm), shadows. Daylight is 4 lux here and the passages are dark, so the auto exposure opens
+# up on them: a torch is a small fraction of a candela, or the walls go orange. No shadows: ray-traced ones cost
+# 4-5 ms in the gate passage (bench gate_a, 2026-12); the radius keeps the light within a bay or two.
+TORCH_LIGHT = {"passage": (0.025, 300.0, False), "corridor": (0.025, 300.0, False), "gate": (0.025, 260.0, False)}
+TORCH_TILT = (45.0, 45.0, 0.0)      # the card's bounds as a box, not a slab (the Pantheon's CARD_TILT): roll, pitch, yaw
+
+
+def torch_materials():
+    folder = "/Game/Runtime/Fire"
+    sheet = "%s/%s" % (folder, os.path.splitext(os.path.basename(TORCH_SHEET))[0])
+    tex = unreal.load_asset(sheet) if assets.does_asset_exist(sheet) else import_files([TORCH_SHEET], folder, texture=True)[sheet.split("/")[-1]]
+    tex.set_editor_property("srgb", True)
+    tex.set_editor_property("address_x", unreal.TextureAddress.TA_CLAMP)
+    tex.set_editor_property("address_y", unreal.TextureAddress.TA_CLAMP)
+    tex.set_editor_property("never_stream", True)
+    assets.save_loaded_asset(tex)
+    flame = ml.build_flame(folder + "/M_Flame", tex)
+    path = folder + "/MI_Flame_Torch"
+    mi = unreal.load_asset(path) if assets.does_asset_exist(path) else tools.create_asset(
+        "MI_Flame_Torch", folder, unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
+    mel.set_material_instance_parent(mi, flame)
+    set_params(mi, TORCH_FLAME)
+    # an open torch flame swings more than a lamp's, less than a bonfire's; the flipbook carries the licking
+    flicker = ml.build_flicker(folder + "/M_TorchFlicker", 0.80, 1.10)
+    return mi, flicker
+
+
+def place_torches(actors, slots):
+    if not slots:
+        return
+    flame, flicker = torch_materials()
+    plane = unreal.load_asset("/Engine/BasicShapes/Plane")
+    k = max(TORCH_FLAME["Width"], TORCH_FLAME["Height"]) / 100.0
+    for s in slots:
+        x, y, z = s["position"]
+        a = spawn(actors, unreal.StaticMeshActor, "TorchFlame_" + s["name"], (x * 100, -y * 100, z * 100), TORCH_TILT)
+        c = a.get_component_by_class(unreal.StaticMeshComponent)
+        c.set_editor_property("mobility", unreal.ComponentMobility.MOVABLE)
+        c.set_static_mesh(plane)
+        c.set_material(0, flame)
+        c.set_collision_enabled(unreal.CollisionEnabled.NO_COLLISION)
+        for p, v in (("cast_shadow", False), ("bounds_scale", 6.0), ("affect_dynamic_indirect_lighting", False), ("visible_in_ray_tracing", False)):
+            c.set_editor_property(p, v)
+        a.set_actor_scale3d(unreal.Vector(k, k, k))
+        candela, radius, shadows = TORCH_LIGHT[s["kind"]]
+        light = spawn(actors, unreal.PointLight, "TorchLight_" + s["name"], (x * 100, -y * 100, z * 100 + 15))
+        lc = light.get_component_by_class(unreal.PointLightComponent)
+        for p, v in (("mobility", unreal.ComponentMobility.MOVABLE), ("intensity_units", unreal.LightUnits.CANDELAS), ("intensity", candela),
+                     ("use_temperature", True), ("temperature", 2700.0), ("attenuation_radius", radius), ("source_radius", 6.0),
+                     ("soft_source_radius", 12.0), ("cast_shadows", shadows), ("volumetric_scattering_intensity", 0.0),
+                     ("light_function_material", flicker), ("max_draw_distance", 4500.0), ("max_distance_fade_range", 1500.0)):
+            lc.set_editor_property(p, v)
+    log("torches: %d flames and lights" % len(slots))
 
 
 def spawn(actors, cls, label, loc=(0, 0, 0), rot=(0, 0, 0)):
@@ -381,7 +634,9 @@ def to_unreal(row):
 
 
 # no collision where nobody walks or where it would only catch the visitor
-NO_COLLISION = ("Ropes", "Awning", "OuterTrim", "MarbleTrim", "Curtain", "Mast", "Console", "Corbel", "Pilaster", "Shield", "Bench", "NetPole_Tip", "Stubs", "AtticTop")
+NO_COLLISION = ("Ropes", "Awning", "OuterTrim", "MarbleTrim", "Curtain", "Mast", "Console", "Corbel", "Pilaster", "Shield", "Bench", "NetPole_Tip", "Stubs", "AtticTop",
+                "Foliage", "Tuft", "FestiveFestoon", "FestivePendant", "FestivePodium", "FestiveDrape", "FestivePetals",
+                "FestiveStreamer", "FestiveArchHanging", "FestiveVexillumFringe", "FestiveVexillumRed", "FestiveVexillumPurple", "ArchNumeral")
 
 
 def state_map(actors, state, mats):
@@ -419,6 +674,8 @@ def state_map(actors, state, mats):
             c.set_collision_enabled(unreal.CollisionEnabled.NO_COLLISION)
     if state == "past":
         place_statues(actors)
+        place_emperor(actors)
+        place_torches(actors, manifest.get("torches", []))
     place_landmarks(actors, manifest.get("landmarks", []))
     if not unreal.EditorLoadingAndSavingUtils.save_map(world, "/Game/Maps/" + state.capitalize()):
         raise RuntimeError("map not saved")
@@ -486,12 +743,49 @@ def runtime_assets():
     ml.build_ghost_mist("/Game/Runtime/M_GhostMist", unreal.load_asset("/Engine/EngineResources/Black"))
 
 
+def gladiator_assets():
+    """The arena's gladiators (AColosseumArena::SpawnBodies): the MetaHuman body as a plain skeletal mesh (exported
+    from the GhostMH test project, so no MetaHuman plugin is needed here), the six types' kit (assets/gladiators/kit,
+    attachment table in its README) and the ghost skin they are drawn in."""
+    src = os.path.join(ROOT, "assets", "gladiators")
+    dest = "/Game/Runtime/Gladiators"
+    t = unreal.AssetImportTask()
+    for k, v in (("filename", os.path.join(src, "Gladiator_FullBody.fbx")), ("destination_path", dest), ("automated", True),
+                 ("replace_existing", True), ("save", True)):
+        t.set_editor_property(k, v)
+    o = unreal.FbxImportUI()
+    for k, v in (("import_mesh", True), ("import_as_skeletal", True), ("mesh_type_to_import", unreal.FBXImportType.FBXIT_SKELETAL_MESH),
+                 ("import_materials", False), ("import_textures", False), ("import_animations", False), ("create_physics_asset", False)):
+        o.set_editor_property(k, v)
+
+    t.set_editor_property("options", o)
+    tools.import_asset_tasks([t])
+    body = unreal.load_asset(dest + "/Gladiator_FullBody")
+    if not body:
+        raise RuntimeError("gladiator body not imported")
+    log("gladiator body: %s" % body.get_path_name())
+    kit = sorted(glob.glob(os.path.join(src, "kit", "*.fbx")))
+    for name, mesh in import_files(kit, dest + "/Kit").items():
+        ns = mesh.get_editor_property("nanite_settings")
+        ns.set_editor_property("enabled", False)
+        mesh.set_editor_property("nanite_settings", ns)
+        assets.save_loaded_asset(mesh)
+    log("gladiator kit: %d pieces" % len(kit))
+    ml.build_ghost_skin(dest + "/M_GhostSkin")
+
+
 def main():
     actors = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
     if "runtime" in WHAT:
         runtime_assets()
+    if "runtime" in WHAT or "gladiators" in WHAT:
+        gladiator_assets()
     if "statues" in WHAT:
         statue_meshes()
+    if "emperor" in WHAT:
+        emperor.emperor_assets()
+    if "sound" in WHAT:
+        sound.sound_assets()
     if "past" in WHAT or "ruin" in WHAT:
         mats = stone_materials()
         for state in ("past", "ruin"):

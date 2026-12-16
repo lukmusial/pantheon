@@ -1609,6 +1609,105 @@
      "width_rel": 0.025
     }
    }
+  },
+  "hadrian_seated": {
+   "_note": "Hadrian at the games (2026-12-15): a living figure, not a statue, so the paint is opaque. White tunic, a purple mantle with a gold border, red shoes, an ivory-and-gold throne, greying dark hair and beard.",
+   "wear": 0.05,
+   "wash_noise": 0.05,
+   "skin": {
+    "color": "skin_tanned",
+    "alpha": 0.9
+   },
+   "hair": {
+    "color": "#4A3B30",
+    "alpha": 0.97,
+    "recess": {
+     "color": "#1E1611",
+     "mix": 0.5
+    },
+    "crest": {
+     "color": "#8A7B6E",
+     "mix": 0.35
+    }
+   },
+   "beard": {
+    "color": "#4A3B30",
+    "alpha": 0.97,
+    "recess": {
+     "color": "#1E1611",
+     "mix": 0.5
+    },
+    "crest": {
+     "color": "#8A7B6E",
+     "mix": 0.4
+    }
+   },
+   "eye_white": {
+    "color": "#E8E2D6",
+    "alpha": 0.9
+   },
+   "lips": {
+    "color": "lips_male",
+    "alpha": 0.85
+   },
+   "tunic": {
+    "color": "#ECE6D8",
+    "alpha": 0.97,
+    "recess": {
+     "color": "#BDB4A2",
+     "mix": 0.45
+    }
+   },
+   "mantle": {
+    "color": "tyrian_purple",
+    "alpha": 0.98,
+    "recess": {
+     "color": "#3E1529",
+     "mix": 0.5
+    },
+    "crest": {
+     "color": "#7E3A5C",
+     "mix": 0.4
+    },
+    "border": {
+     "color": "gold",
+     "alpha": 1.0,
+     "width_rel": 0.02,
+     "lines": [
+      {
+       "color": "#3A1528",
+       "pos": 0.5,
+       "width": 0.15
+      }
+     ]
+    }
+   },
+   "garment": {
+    "color": "#ECE6D8",
+    "alpha": 0.97
+   },
+   "throne": {
+    "color": "ivory",
+    "alpha": 0.95,
+    "crest": {
+     "color": "gold",
+     "mix": 0.6
+    }
+   },
+   "sceptre": {
+    "color": "gold",
+    "alpha": 1.0
+   },
+   "sandals": {
+    "color": "madder_red",
+    "alpha": 0.95
+   },
+   "plinth": {
+    "mode": "band",
+    "color": "#6A5038",
+    "alpha": 0.9,
+    "band_rel": 0.03
+   }
   }
  }
 }

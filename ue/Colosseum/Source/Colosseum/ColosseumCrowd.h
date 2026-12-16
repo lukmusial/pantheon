@@ -8,8 +8,8 @@
 // show 50, 75 and 100 % of it by hiding whole groups. One material instance serves every group: the
 // arena sets the excitement and the wave on it.
 //
-// Near the visitor a card looks flat, so the cards fade out from 7.5 to 2.5 m (in their material) and
-// the nearest seats, up to MaxNear of them within 8 m, get the same figure as a mesh instead
+// Near the visitor a card looks flat, so the nearest seats, up to MaxNear of them within 7.5 m, get the
+// same figure as a mesh instead, cross-faded with their cards up to the farthest seat given a mesh
 // (/Game/Runtime/Ghost<kind>, blender/crowd_meshes.py): see-through, glowing at its edges. Whether
 // such a spectator sits or cheers follows the cards' rule, worked out here for those few.
 
@@ -65,9 +65,9 @@ private:
 	TArray<TObjectPtr<UInstancedStaticMeshComponent>> NearKinds;   // one per kind of figure
 	UPROPERTY()
 	TObjectPtr<UMaterialInstanceDynamic> NearMaterial;
-	TArray<int32> NearShown;                     // seat * 8 + kind of each near ghost, as last placed
+	TArray<TPair<int32, float>> NearShown;       // seat * 8 + kind of each near ghost and its weight, as last placed
 	float MoodExcitement = 0.1f, MoodWaveAngle = 0.0f, MoodWaveStrength = 0.0f;
-	static constexpr int32 MaxNear = 48;
+	static constexpr int32 MaxNear = 160;
 
 	UPROPERTY()
 	TArray<TObjectPtr<UInstancedStaticMeshComponent>> Groups;

@@ -21,6 +21,18 @@
 			"Enabled": true
 		},
 		{
+			"Name": "HairStrands",
+			"Enabled": true
+		},
+		{
+			"Name": "AlembicHairImporter",
+			"Enabled": true
+		},
+		{
+			"Name": "MetaHumanCharacter",
+			"Enabled": true
+		},
+		{
 			"Name": "NNEDenoiser",
 			"Enabled": false
 		},

@@ -1,5 +1,5 @@
 # name state ghosts eye(x y z) target(x y z) fov   (Blender metres; read by -ColosseumViews=)
-north past 0 40 165 1.3 0 60 20 70
+north past 0 35 104 1.7 0 60 20 75
 facade past 0 18 112 1.3 6 78 17 75
 attic past 0 14 130 42 4 77 40 45
 air past 0 130 -190 130 0 0 8 50

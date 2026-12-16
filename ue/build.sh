@@ -1,5 +1,5 @@
 #!/bin/bash
-# Build the Unreal content: ue/build.sh [runtime] [materials] [past] [ruin] [shared]   (nothing named: all)
+# Build the Unreal content: ue/build.sh [runtime] [gladiators] [materials] [statues] [emperor] [sound] [past] [ruin] [shared]   (nothing named: all)
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 export COLOSSEUM_BUILD="$*"
 "/Users/Shared/Epic Games/UE_5.9/Engine/Binaries/Mac/UnrealEditor-Cmd" "$ROOT/ue/Colosseum/Colosseum.uproject" -run=pythonscript \

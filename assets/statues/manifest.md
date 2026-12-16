@@ -42,6 +42,17 @@ Most scans allow only non-commercial use, and adaptations must be shared under t
 | hercules_telephus | Hercules with Telephus | Hercules and Telephus at The Louvre, Paris | Scan the World | CC BY-NC-SA 4.0 | https://zenodo.org/records/21689289 |
 | hercules_farnese | Hercules resting | The Farnese Hercules at The Jardin des Tuileries, Paris | Scan the World | CC BY-NC-SA 4.0 | https://zenodo.org/records/21689305 |
 
+## The emperor in his box
+
+Hadrian, seated, is the only solid figure in the building. He is made from two scans: the body of a seated emperor
+and the head of a Hadrian bust. The joined figure is painted as a living man (`blender/paint_statues.py`) and
+crowned with a gilded laurel wreath (`blender/emperor_wreath.py`). The wreath is ours.
+
+| Key | Figure | Title of the scan | Author | Licence | Source |
+|---|---|---|---|---|---|
+| hadrian_emperor (body) | Hadrian, seated | Emperor Seated On The Throne As Augustus (Herculaneum) | Scan the World | CC BY-NC-SA 4.0 | https://zenodo.org/records/21164633 |
+| hadrian_emperor (head) | Hadrian | Hadrian | Scan the World | CC BY-NC-SA 4.0 | https://zenodo.org/records/21247757 |
+
 ## Looked at and left out
 Arms missing, a museum's rod left in, or the same statue as another:
 - castor: zenodo.org/records/21167771

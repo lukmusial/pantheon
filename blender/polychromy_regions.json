@@ -1670,6 +1670,83 @@
      "threshold": 0.3
     }
    ]
+  },
+  "hadrian_seated": {
+   "inherit": true,
+   "regions": [
+    {
+     "name": "beard",
+     "kind": "beard",
+     "prompts": [
+      "beard"
+     ],
+     "views": "both",
+     "threshold": 0.3
+    },
+    {
+     "name": "garment",
+     "kind": "garment",
+     "prompts": [],
+     "views": "body"
+    },
+    {
+     "name": "tunic",
+     "kind": "garment",
+     "prompts": [
+      "chest",
+      "torso",
+      "belly"
+     ],
+     "views": "body",
+     "threshold": 0.3
+    },
+    {
+     "name": "mantle",
+     "kind": "garment",
+     "prompts": [
+      "cloak",
+      "drapery",
+      "robe"
+     ],
+     "views": "body",
+     "threshold": 0.25
+    },
+    {
+     "name": "throne",
+     "kind": "support",
+     "prompts": [
+      "throne",
+      "chair",
+      "seat"
+     ],
+     "views": "body",
+     "threshold": 0.3
+    },
+    {
+     "name": "sceptre",
+     "kind": "attribute",
+     "prompts": [
+      "staff",
+      "sceptre",
+      "rod",
+      "pole",
+      "stick"
+     ],
+     "views": "body",
+     "threshold": 0.18,
+     "zmin_rel": 0.45,
+     "vote": 0.2
+    },
+    {
+     "name": "arm",
+     "kind": "skin",
+     "prompts": [
+      "arm"
+     ],
+     "views": "body",
+     "threshold": 0.3
+    }
+   ]
   }
  }
 }

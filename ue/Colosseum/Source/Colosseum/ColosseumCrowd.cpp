@@ -155,7 +155,7 @@ void AColosseumCrowd::BeginPlay()
 		C->SetMobility(EComponentMobility::Movable);
 		C->SetStaticMesh(Mesh);
 		C->SetMaterial(0, NearMaterial);
-		C->NumCustomDataFloats = 2;   // random, kind
+		C->NumCustomDataFloats = 3;   // random, kind, weight (the seated and the cheering mesh cross-fade)
 		C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		C->SetCastShadow(false);
 		C->bAffectDynamicIndirectLighting = false;
@@ -257,32 +257,70 @@ void AColosseumCrowd::UpdateNear()
 		}
 	}
 	Found.Sort([](const TPair<float, int32>& A, const TPair<float, int32>& B) { return A.Key < B.Key; });
+	// The hand-over follows the farthest seat that gets a mesh: at that distance (Cut) a card is whole and
+	// its mesh clear, over the Width before it the card fades out as the mesh fades in. The distance of the
+	// n-th nearest seat changes smoothly as the camera moves, so a seat joins or leaves the meshes only
+	// where its mesh is invisible (film1 frame 4231: a fixed fade with a capped set made them pop).
+	float Cut = NearReach - 50.0f;
 	if (Found.Num() > MaxNear)
 	{
+		Cut = FMath::Min(Cut, Found[MaxNear].Key);
 		Found.SetNum(MaxNear);
 	}
-	TArray<int32> Shown;
+	const float Width = FMath::Clamp(Cut * 0.6f, 60.0f, 500.0f);
+	for (UMaterialInstanceDynamic* M : {Material.Get(), NearMaterial.Get()})
+	{
+		if (M)
+		{
+			M->SetScalarParameterValue(TEXT("NearFade"), Cut - Width);
+			M->SetScalarParameterValue(TEXT("NearWidth"), Width);
+		}
+	}
+	// a spectator rising to cheer is the seated mesh fading into the cheering one, as the cards blend two cells
+	TArray<TPair<int32, float>> Shown;
 	for (const TPair<float, int32>& F : Found)
 	{
 		const FNearSeat& S = AllSeats[F.Value];
-		const bool bCheer = CheerOf(S.Random, S.Azimuth, MoodExcitement, MoodWaveAngle, MoodWaveStrength) > 0.5f;
-		Shown.Add(F.Value * Kinds + (bCheer ? CheeringKind(S.Kind) : S.Kind));
+		const float Cheer = CheerOf(S.Random, S.Azimuth, MoodExcitement, MoodWaveAngle, MoodWaveStrength);
+		if (Cheer < 0.99f)
+		{
+			Shown.Emplace(F.Value * Kinds + S.Kind, 1.0f - Cheer);
+		}
+		if (Cheer > 0.01f)
+		{
+			Shown.Emplace(F.Value * Kinds + CheeringKind(S.Kind), Cheer);
+		}
 	}
-	Shown.Sort();
+	Shown.Sort([](const TPair<int32, float>& A, const TPair<int32, float>& B) { return A.Key < B.Key; });
 	if (Shown == NearShown)
 	{
 		return;
 	}
 	NearShown = Shown;
-	for (UInstancedStaticMeshComponent* C : NearKinds)
+	TArray<TArray<FTransform>> Places;
+	TArray<TArray<float>> Data;
+	Places.SetNum(Kinds);
+	Data.SetNum(Kinds);
+	for (const TPair<int32, float>& Code : Shown)
 	{
-		C->ClearInstances();
+		const FNearSeat& S = AllSeats[Code.Key / Kinds];
+		const int32 K = Code.Key % Kinds;
+		Places[K].Emplace(FRotator(0.0f, S.Yaw, 0.0f), S.Pos, FVector(S.Size));
+		Data[K].Append({S.Random, static_cast<float>(S.Kind), Code.Value});
 	}
-	for (int32 Code : Shown)
+	for (int32 K = 0; K < Kinds; ++K)
 	{
-		const FNearSeat& S = AllSeats[Code / Kinds];
-		UInstancedStaticMeshComponent* C = NearKinds[Code % Kinds];
-		const int32 Index = C->AddInstance(FTransform(FRotator(0.0f, S.Yaw, 0.0f), S.Pos, FVector(S.Size)), true);
-		C->SetCustomData(Index, {S.Random, static_cast<float>(S.Kind)}, true);
+		UInstancedStaticMeshComponent* C = NearKinds[K];
+		C->ClearInstances();
+		if (Places[K].IsEmpty())
+		{
+			continue;
+		}
+		C->AddInstances(Places[K], false, true);
+		for (int32 i = 0; i < Places[K].Num(); ++i)
+		{
+			C->SetCustomData(i, MakeArrayView(&Data[K][i * 3], 3), false);
+		}
+		C->MarkRenderStateDirty();
 	}
 }

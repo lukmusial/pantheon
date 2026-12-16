@@ -9,6 +9,7 @@
 #include "GameFramework/GameModeBase.h"
 #include "ColosseumGameMode.generated.h"
 
+class AColosseumSound;
 class AColosseumTime;
 
 UCLASS()
@@ -36,6 +37,7 @@ private:
 		bool bSwitch = false;
 		float Fov = 90.0f;
 		int32 Quality = 3;
+		float Roll = 0.0f;  // degrees, the film's banking into turns
 	};
 
 	void Place(const FStep& Step) const;
@@ -53,6 +55,7 @@ private:
 		FVector Eye;
 		FVector LookAt;
 		float Fov = 70.0f;
+		float Roll = 0.0f;  // degrees, optional ninth column
 	};
 	bool LoadFilm(const FString& File);
 	void TickFilm();
@@ -67,6 +70,7 @@ private:
 		float T1 = 0.0f;
 		bool bEye = false;
 		FVector From = FVector::ZeroVector;
+		int32 Bout = 0;
 	};
 	TArray<FFilmFollow> FilmFollows;
 	int32 NextEvent = 0;
@@ -81,6 +85,9 @@ private:
 
 	UPROPERTY()
 	TObjectPtr<AColosseumTime> Time;
+	UPROPERTY()
+	TObjectPtr<AColosseumSound> Sound;
+	bool bFilmRecording = false;
 
 	FString BenchDir;
 	TArray<FStep> Steps;

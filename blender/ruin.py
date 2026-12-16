@@ -224,7 +224,9 @@ def inside(bay):
     if axial:                                    # brick pilasters on both sides of the passage
         for u in (-3.0, 3.0):
             m.box(f, f.true(u - .4, r4), f.true(u + .4, r4), r4 - .55, r4 + .05, 0.0, TERRACE + 1.6)
-    across(floor, f, [(r4, 11.35), (24.95 if stairs else END + .3, 11.35), (24.95 if stairs else END + .3, TERRACE), (r4, TERRACE)])
+    # the terrace starts 5 cm inside the wall: level with its face, the two fought (z-fighting) in the film's view
+    # from the emperor's box after the switch (film 2, 133-135 s)
+    across(floor, f, [(r4 + .05, 11.35), (24.95 if stairs else END + .3, 11.35), (24.95 if stairs else END + .3, TERRACE), (r4 + .05, TERRACE)])
     if stairs:
         flights(bay, "FloorOld", "Brick")
     # outer ring of radial walls, standing on the terrace level but built from the ground

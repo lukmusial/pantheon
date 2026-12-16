@@ -26,8 +26,8 @@ import numpy as np
 
 RATE = 48000
 FPS = 30
-ANNOUNCER_AT = 62.0
-SALUTE_AT = 86.0
+ANNOUNCER_AT = 20.0      # heard down the gate passage, ending before the salute (its take is 17 s)
+SALUTE_AT = 38.0
 OUTER = (94.0, 77.9)        # outer face, metres (blender/grid.py)
 ARENA = (41.5, 24.0)
 HEIGHT = 48.5
@@ -158,7 +158,7 @@ def main():
     track += looped(loops["city_ancient"], n) * 0.25 * outside * at(past_s)
     ruin = at(1 - past_s)
     track += looped(loops["wind"], n, RATE * 3) * 0.35 * ruin
-    track += looped(loops["birds"], n) * 0.18 * ruin
+    track += looped(loops["birds"], n) * 0.06 * ruin     # a few birds, not a garden of sparrows
     track += looped(loops["city_modern"], n) * 0.15 * ruin
     track += looped(loops["wind"], n) * 0.10 * at(past_s) * at(np.clip(z / 120, 0, 1))   # height: a little wind
 
