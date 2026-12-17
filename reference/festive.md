@@ -92,7 +92,8 @@ AD 80); as far as we know neither describes how the building was dressed, but th
 | Cloths over the podium parapet | the imperial boxes (bays 20, 60) and three bays either side | purple at the boxes, red beside them, saffron border | inferred | 10, 4 |
 | Festoon on the imperial boxes | under the entablature, between the front columns, z about 8.0-8.6 (the emperor's head is near 6.1) | as above | inferred | 10, 11 |
 | Rose petals | strewn on the podium walk | rose | invented-for-film | nearest: 7, 13 (saffron, liquid or strewn) |
-| Banners (vexillum-like, square cloth on a crossbar, gilded point) | two before each axial entrance | purple (N, S), red (E, W) | invented-for-film | vexilla are military standards; none is recorded at the amphitheatre |
+| Banners (vexillum-like, square cloth on a crossbar, gilded point), lettered S·P·Q·R in gold | two before each axial entrance, the cloth on the outward side of the pole | purple (N, S), red (E, W); gold lettering, border, laurel wreath | invented-for-film (the banners); reconstruction (the lettering) | vexilla are military standards; none is recorded at the amphitheatre; see "SPQR on the banners" |
+| S·P·Q·R between two laurel wreaths, in a gold border, on the cloth over the 2nd-storey axial arches | the four axial arches | as the cloth | reconstruction | see "SPQR on the banners" |
 | Streamers | from the middle mast of every bay | red and saffron, alternating | invented-for-film | masts: 2 (malos); streamers on them: none |
 
 How the garlands are made (blender/festive.py, tools/garland_atlas.py): the carved festoons (15) are bundles of
@@ -124,3 +125,32 @@ best-attested games-day colour of all. The model keeps undyed linen for most of 
 saffron, red, saffron and purple in turn (`blender/build_colosseum.py` awning(); materials M_LinenSaffron, M_LinenRed,
 M_LinenPurple in `ue/scripts/build_scene.py`). The colours are attested; the striped layout is inferred, since no
 source gives one.
+
+## SPQR on the banners (added 2026-12-17)
+
+User: "We should have flags featuring SPQR." The vexilla before the axial entrances and the cloths over the
+second-storey axial arches now carry S·P·Q·R in gold on the dyed wool, in a gold border, with a laurel wreath
+(the banners) or a wreath either side (the cloths); `tools/banner_texture.py` draws the design, `festive.lettered()`
+maps it, the material is M_Banner (`ue/scripts/material_lib.py` build_banner_master).
+
+What the sources give:
+- **The vexillum's form.** A square cloth hung from a crossbar on a pole, fringed; the military standard of
+  detachments and cavalry, shown so on Trajan's Column. The only cloth that survives (Pushkin Museum of Fine Arts,
+  Moscow; found in Egypt before 1911, dated to the first half of the 3rd century): coarse linen dyed scarlet, about
+  50 cm square, with a Victory on a globe and corner pieces painted in gold, no lettering (M. Rostovtzeff,
+  "Vexillum and Victory", JRS 32, 1942; https://en.wikipedia.org/wiki/Vexillum). So red cloth with gold is
+  attested for a vexillum; our banners are about 1.4 x 1.8 m, larger, for the film.
+- **The formula.** *Senatus Populusque Romanus* is the Roman state's own name for itself on public monuments:
+  SENATVS POPVLVSQVE ROMANVS spelled out on the Arch of Titus (CIL VI 945, after 81) and on the base of Trajan's
+  Column (CIL VI 960, 113); abbreviated S P Q R on Augustan coins and on the Arch of Constantine (CIL VI 1139, 315).
+- **The letters.** Capitals as cut in those inscriptions (*capitalis monumentalis*: thick and thin strokes, serifs,
+  Q with a long tail), with triangular stops between the letters, as inscriptions use. Drawn from Big Caslon, the
+  nearest face on this machine, thickened a little to hold at the film's distance: an approximation, not a copy
+  of a Roman alphabet.
+
+Reconstruction, not settled by any source read: SPQR on a vexillum (it is a modern convention: no ancient vexillum
+or picture of one is known to us with SPQR on it), any banner or
+lettered cloth at the amphitheatre, the gold embroidery or paint, the border, the wreaths and the sizes. The
+cloths are lettered on both faces, each reading the right way round, as a banner sewn of two lettered cloths
+would; from the piazza only the front is seen.
+

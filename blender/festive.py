@@ -115,6 +115,86 @@ def fringe(m, x0, x1, y, z, h, folds, depth, seed):
     cloth(m, x0, x1, [(y, z), (y, z - h / 2), (y, z - h)], depth, folds, seed, thick=.03, ease=0)
 
 
+def lettered(x0, x1, profile, depth, folds, seed, thick=.02, ease=2, sub=4):
+    """The same cloth as cloth(), with the same folds (so its fringe still follows them), as a mesh of its own
+    with UVs for a lettered design (tools/banner_texture.py): UV0 runs 0..1 across X and from the top of the
+    profile (v 1) along it to its foot (v 0); UV1 is metres across and along, for the wool's weave. Both faces
+    carry the design the right way round, as on a banner lettered on both sides: the back's U is turned over.
+    The two faces stand thick/2 either side of the profile, along its normal (towards -Y where it hangs). `sub`
+    columns between each of cloth()'s, so the folds read smooth under the letters. Data for trees.own()."""
+    n = max(8, int(folds * 4))
+    rng = random.Random(seed)
+    phase = [rng.random() * .6 for _ in range(n + 1)]
+    cols = n * sub
+    prof = np.asarray(profile, float)
+    seg = np.r_[0.0, np.cumsum(np.hypot(*np.diff(prof, axis=0).T))]
+    total = seg[-1]
+    rows = []
+    for j, (y, z) in enumerate(prof):
+        a, b = prof[max(j - 1, 0)], prof[min(j + 1, len(prof) - 1)]
+        t = (b - a) / np.linalg.norm(b - a)
+        nrm = np.array((t[1], -t[0]))                          # the profile's normal: -Y where it hangs down
+        grow = min(1.0, j / ease) if ease else 1.0
+        row = []
+        for i in range(cols + 1):
+            s = i / cols
+            k = s * n
+            ph = np.interp(k, np.arange(n + 1), phase)
+            dy = -depth * grow * (.5 + .5 * math.cos(TAU * folds * s + ph * grow)) * (.6 + .4 * math.sin(math.pi * s))
+            row.append((x0 + (x1 - x0) * s, y + dy, z, nrm))
+        rows.append(row)
+    verts, tris, uv0, uv1, nrms = [], [], [], [], []
+
+    def grid(side):
+        """One face: its vertices, then normals from the grid's own slopes, turned to the face's side."""
+        base = len(verts)
+        R, C = len(rows), cols + 1
+        P = np.array([[(x, y + side * thick / 2 * nr[0], z + side * thick / 2 * nr[1]) for x, y, z, nr in row] for row in rows])
+        du = np.gradient(P, axis=1)
+        dv = np.gradient(P, axis=0)
+        N = np.cross(du, dv)
+        for j in range(R):
+            want = np.array((0.0, rows[j][0][3][0], rows[j][0][3][1])) * side
+            for i in range(C):
+                nn = N[j, i] / max(np.linalg.norm(N[j, i]), 1e-9)
+                if nn.dot(want) < 0:
+                    nn = -nn
+                verts.append(tuple(P[j, i]))
+                nrms.append(tuple(nn))
+                u = i / cols
+                uv0.append((u if side > 0 else 1.0 - u, 1.0 - seg[j] / total))
+                uv1.append(((x1 - x0) * u, seg[j]))
+        for j in range(R - 1):
+            for i in range(C - 1):
+                q = [base + j * C + i, base + j * C + i + 1, base + (j + 1) * C + i + 1, base + (j + 1) * C + i]
+                want = np.array(nrms[q[0]])
+                for tri in ((q[0], q[1], q[2]), (q[0], q[2], q[3])):
+                    a, b, c = (np.array(verts[k]) for k in tri)
+                    tris.append(tri if np.cross(b - a, c - a).dot(want) >= 0 else (tri[0], tri[2], tri[1]))
+        return base
+    front, back = grid(1), grid(-1)
+    R, C = len(rows), cols + 1
+
+    def rim(pairs, out):
+        """Close the cloth along an edge: a strip of its own vertices (front, back), normals `out`."""
+        for (fa, ba), (fb, bb), o in zip(pairs, pairs[1:], out):
+            k = len(verts)
+            for idx in (fa, fb, bb, ba):
+                verts.append(verts[idx])
+                nrms.append(tuple(o))
+                uv0.append(uv0[idx])
+                uv1.append(uv1[idx])
+            for tri in ((k, k + 1, k + 2), (k, k + 2, k + 3)):
+                a, b, c = (np.array(verts[q]) for q in tri)
+                tris.append(tri if np.cross(b - a, c - a).dot(o) >= 0 else (tri[0], tri[2], tri[1]))
+    tangents = [np.r_[0.0, (prof[min(j + 1, R - 1)] - prof[max(j - 1, 0)]) / np.linalg.norm(prof[min(j + 1, R - 1)] - prof[max(j - 1, 0)])] for j in range(R)]
+    rim([(front + j * C, back + j * C) for j in range(R)], [(-1.0, 0.0, 0.0)] * R)
+    rim([(front + j * C + C - 1, back + j * C + C - 1) for j in range(R)], [(1.0, 0.0, 0.0)] * R)
+    rim([(front + i, back + i) for i in range(C)], [tuple(-tangents[0])] * C)
+    rim([(front + (R - 1) * C + i, back + (R - 1) * C + i) for i in range(C)], [tuple(tangents[-1])] * C)
+    return verts, tris, uv0, uv1, nrms
+
+
 # --------------------------------------------------------------------------
 # Festoons
 # --------------------------------------------------------------------------
@@ -441,9 +521,9 @@ def arch_hanging(name, material):
     frame of an outer bay (X along it, +Y inwards), z from the arch's floor."""
     if name in K.OBJECTS:
         return
-    m = mesh(name, material, joints=False, shared=True, smooth=80.0)
     prof = [(.40, .03), (-.20, .03), (-.30, -.08), (-.32, -.35)] + [(-.32, -.35 - .25 * k) for k in range(1, 7)]
-    cloth(m, -1.95, 1.95, prof, .06, 9, 7)
+    # lettered S P Q R between two wreaths on the part that hangs in front (tools/banner_texture.py HANGING_*)
+    T.own(name, material, lettered(-1.95, 1.95, prof, .06, 9, 7))
     fr = mesh(name + "_Fringe", "Saffron", joints=False, shared=True, smooth=80.0)
     fringe(fr, -1.95, 1.95, -.32, -1.85, .16, 9, .06, 7)
 
@@ -461,25 +541,34 @@ def drape(name, material, width):
     fringe(fr, -width / 2, width / 2, -.44, z - 1.25, .12, width * 2.2, .035, 11)
 
 
+# The vexillum's cloth hangs from the front of its crossbar, on the side the visitor comes from (the bay frame's
+# -Y, out from the building), well clear of the pole: from the front it hides the pole between the crossbar and
+# the fringe. Cloth 1.44 m across; its profile starts behind the bar's top and comes over it (BAR_Y, BAR_Z).
+BAR_Y, BAR_Z = (-.13, -.05), (5.40, 5.48)
+VEXILLUM_CLOTH = [(-.085, 5.495), (-.135, 5.49), (-.158, 5.462), (-.165, 5.40), (-.165, 5.36)] + [(-.165, 5.36 - .218 * k) for k in range(1, 9)]
+
+
 def vexillum(colour, material):
-    """A square banner on a crossbar, on a pole with a gilded point and a stone foot (invented for the film)."""
+    """A square banner on a crossbar, on a pole with a gilded point and a stone foot (invented for the film), the
+    cloth lettered S P Q R in gold in a border, with a laurel wreath (tools/banner_texture.py; reference/festive.md)."""
     if "FestiveVexillumPole" not in K.OBJECTS:
         p = mesh("FestiveVexillumPole", "Wood", joints=False, shared=True)
         p.lathe([(0, .35), (.065, .35), (.055, 5.9), (0, 5.9)], 10)
-        p.box(K.local, -.80, .80, -.04, .04, 5.40, 5.48)
+        p.box(K.local, -.80, .80, BAR_Y[0], BAR_Y[1], BAR_Z[0], BAR_Z[1])      # the crossbar, lashed to the pole's front
+        p.box(K.local, -.05, .05, BAR_Y[1] - .03, BAR_Y[1] + .01, BAR_Z[0] - .06, BAR_Z[1] + .02)   # and its lashing
         g = mesh("FestiveVexillumTip", "Gilded", joints=False, shared=True)
         g.lathe([(0, 5.85), (.09, 5.88), (.10, 5.98), (.07, 6.05), (.045, 6.10), (.06, 6.30), (0, 6.55)], 12)
         for x in (-.80, .80):
-            g.lathe([(0, 5.38), (.055, 5.40), (.055, 5.50), (0, 5.52)], 8, x=x)
+            g.lathe([(0, 5.38), (.055, 5.40), (.055, 5.50), (0, 5.52)], 8, x=x, y=sum(BAR_Y) / 2)
         s = mesh("FestiveVexillumBase", "Travertine", bevel=.01, joints=False, shared=True)
         s.box(K.local, -.32, .32, -.32, .32, 0, .35)
         s.box(K.local, -.24, .24, -.24, .24, .35, .45)
         fr = mesh("FestiveVexillumFringe", "Saffron", joints=False, shared=True, smooth=80.0)
-        fringe(fr, -.72, .72, 0.0, 3.62, .14, 3, .05, 3)
+        y, z = VEXILLUM_CLOTH[-1]
+        fringe(fr, -.72, .72, y, z, .14, 3, .05, 3)
     name = "FestiveVexillum" + colour
-    if name not in K.OBJECTS:
-        m = mesh(name, material, joints=False, shared=True, smooth=80.0)
-        cloth(m, -.72, .72, [(-.05, 5.40), (-.05, 5.36), (0.0, 5.30)] + [(0.0, 5.30 - .21 * k) for k in range(1, 9)], .05, 3, 3)
+    if name not in T.OWN:
+        T.own(name, material, lettered(-.72, .72, VEXILLUM_CLOTH, .05, 3, 3, ease=5))
     return name
 
 
@@ -525,8 +614,8 @@ def outside():
     for name, seed in OUTER_FESTOONS:            # two, alternating, so neighbours differ
         festoon(name, OUTER_SPAN, 1.35, .21, seed, flowers=11, ribbon=1.1)
     pendant("FestivePendant", 4.6, .16, 2)
-    for material, colour in (("Purple", "Purple"), ("WoolRed", "Red")):
-        arch_hanging("FestiveArchHanging" + colour, material)
+    for colour in ("Purple", "Red"):
+        arch_hanging("FestiveArchHanging" + colour, "Hanging" + colour)
     for k, material in enumerate(("WoolRed", "Saffron")):
         streamer("FestiveStreamer%d" % k, material)
     for bay in range(G.BAYS):
@@ -545,7 +634,7 @@ def outside():
         colour = "Purple" if bay in IMPERIAL else "Red"
         for n in ("FestiveArchHanging" + colour, "FestiveArchHanging%s_Fringe" % colour):
             place(n, f(0, 0, G.ARCH_BASE[1]), out_yaw(bay))
-        flag = vexillum(colour, "Purple" if bay in IMPERIAL else "WoolRed")
+        flag = vexillum(colour, "Banner" + colour)
         for u in (-f.w / 2, f.w / 2):
             q = f(u, -3.0, -.5)
             for n in ("FestiveVexillumBase", "FestiveVexillumPole", "FestiveVexillumTip", flag, "FestiveVexillumFringe"):

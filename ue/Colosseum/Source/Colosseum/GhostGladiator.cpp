@@ -131,6 +131,22 @@ bool AGhostGladiator::Init(AColosseumArena* InArena, int32 InIndex, USkeletalMes
 	{
 		return false;
 	}
+	// the forearms' twist bones, each with how far along the forearm it lies (elbow 0, wrist 1)
+	for (int32 s = 0; s < 2; ++s)
+	{
+		ForeTwist[s].Reset();
+		const FVector E = RefCS[Arm[s].B].GetLocation(), W = RefCS[Arm[s].C].GetLocation();
+		const double Len2 = FVector::DistSquared(E, W);
+		for (int32 i = 0; i < N; ++i)
+		{
+			const FString Name = Ref.GetBoneName(i).ToString();
+			if (Name.StartsWith(TEXT("lowerarm_twist")) && Name.EndsWith(FString::Printf(TEXT("_%s"), Sfx[s])) && Parent[i] == Arm[s].B && Len2 > 1.0)
+			{
+				const float F = FMath::Clamp(float(FVector::DotProduct(RefCS[i].GetLocation() - E, W - E) / Len2), 0.0f, 1.0f);
+				ForeTwist[s].Add(TPair<int32, float>(i, F));
+			}
+		}
+	}
 	Role[Pelvis] = RPelvis;
 	for (int32 i = 0; i < 5; ++i) Role[Spine[i]] = RSpine;
 	Role[Neck[0]] = Role[Neck[1]] = RNeck;
@@ -854,7 +870,52 @@ void AGhostGladiator::PhysPost(float DeltaSeconds)
 	// every bone carried by its body, straight: a bone of a body moved as the body has moved off its target, the rest
 	// (fingers, twist and face bones) kept where they were on their parents; so what is drawn is where the bodies are,
 	// the fists on the grips they are locked to
-	const TArray<FTransform>& Dl = PhysRig->GetDelta();
+	const TArray<FTransform>& DlBody = PhysRig->GetDelta();
+	// (each arm's upper arm and forearm drawn without their bodies' roll about their own length: a capsule rolls freely
+	// about its axis, rubbed round by his own board or carried round by the fist locked to it, and the bone carried with
+	// it wrung the elbow by up to 180 degrees and the wrist back against it (the shield arms, up to 1000 frames past 30
+	// degrees); and a fist that holds nothing drawn with its forearm, as the pose has it, not with its own body, which
+	// nothing holds and which flopped up to 110 degrees off at the wrist)
+	TArray<FTransform> Dl = DlBody;
+	{
+		using R = UGladiatorPhysRig;
+		const TArray<FTransform>& Tg0 = PhysRig->GetTarget();
+		for (int32 s = 0; s < 2; ++s)
+		{
+			const int32 Lim[2] = {R::BUpper0 + s, R::BFore0 + s};
+			// (the bones' own lines, as the target has them: shoulder to elbow, elbow to wrist)
+			if (PhysCS.Num() != RefCS.Num() || !PhysCS.IsValidIndex(Arm[s].C))
+			{
+				continue;
+			}
+			auto At = [&](int32 i) { return PhysC2W.TransformPosition(PhysCS[i].GetLocation()); };
+			const FVector Ends[2][2] = {{At(Arm[s].A), At(Arm[s].B)}, {At(Arm[s].B), At(Arm[s].C)}};
+			for (int32 k = 0; k < 2; ++k)
+			{
+				const int32 B = Lim[k];
+				if (!Dl.IsValidIndex(B) || !Tg0.IsValidIndex(B))
+				{
+					continue;
+				}
+				const FVector Axis = (Ends[k][1] - Ends[k][0]).GetSafeNormal();
+				if (Axis.IsNearlyZero())
+				{
+					continue;
+				}
+				FQuat Sw, Tw;
+				Dl[B].GetRotation().ToSwingTwist(Axis, Sw, Tw);
+				// (turned about the body's own root, where it is jointed to the bone above, which stays where it was)
+				const FVector Root = Ends[k][0];
+				const FVector Was = Dl[B].TransformPosition(Root);
+				Dl[B].SetRotation(Sw.GetNormalized());
+				Dl[B].SetTranslation(Dl[B].GetTranslation() + (Was - Dl[B].TransformPosition(Root)));
+			}
+			if (EmptyFist(LastSkel, s) && Dl.IsValidIndex(R::BFist0 + s))
+			{
+				Dl[R::BFist0 + s] = Dl[R::BFore0 + s];
+			}
+		}
+	}
 	const int32 NB = RefCS.Num();
 	float JointGap = 0.0f, JointGap2 = 0.0f;
 	int32 GapBodies = 0;
@@ -911,6 +972,24 @@ void AGhostGladiator::PhysPost(float DeltaSeconds)
 				}
 				const FTransform D = Drawn(W * Dl[B], DownRel[i], B);
 				CS[i] = D.GetRelativeTransform(PhysC2W);
+				// (a forearm turned about its own line to sit on the drawn upper arm as the pose has it on the pose's: the
+				// elbow is a hinge, but the two bodies, each swung its own way off its target, put the forearm up to 120
+				// degrees round off the upper arm's hinge)
+				for (int32 s = 0; s < 2; ++s)
+				{
+					if (i == Arm[s].B && CS.IsValidIndex(Arm[s].A) && PhysCS.IsValidIndex(i))
+					{
+						const float Dg = FMath::UnwindDegrees(ElbowTwist(PhysCS, s) - ElbowTwist(CS, s));
+						const FVector Fore = RefCS[i].GetRotation().Inverse().RotateVector(RefCS[Arm[s].C].GetLocation() - RefCS[i].GetLocation()).GetSafeNormal();
+						const FVector Axis = CS[i].GetRotation().RotateVector(Fore);
+						CS[i].SetRotation((FQuat(Axis, FMath::DegreesToRadians(Dg)) * CS[i].GetRotation()).GetNormalized());
+					}
+					// (a fist that holds no grip on the drawn forearm exactly as the pose has it on the pose's)
+					if (i == Arm[s].C && EmptyFist(LastSkel, s) && CS.IsValidIndex(Arm[s].B) && PhysCS.IsValidIndex(i))
+					{
+						CS[i] = PhysCS[i].GetRelativeTransform(PhysCS[Arm[s].B]) * CS[Arm[s].B];
+					}
+				}
 				LiveT[i] = W * Dl[B];
 				DrawnT[i] = D;
 				// (how far the joints have let a bone come off the body it hangs from, for the log)
@@ -1074,6 +1153,16 @@ void AGhostGladiator::DrawnJoints(const AColosseumArena::FSkel& S, AColosseumAre
 	}
 }
 
+bool AGhostGladiator::EmptyFist(const AColosseumArena::FSkel& S, int32 s)
+{
+	if (S.Kind == AColosseumArena::EKind::Retiarius)
+	{
+		return s == 1 && S.Net < 0.5f;
+	}
+	float BW, BH, BSag, BTh;
+	return s == 0 && S.bShieldDropped && AColosseumArena::GetBoard(S.Kind, BW, BH, BSag, BTh);
+}
+
 int32 AGhostGladiator::BodyOfBone(int32 i) const
 {
 	using R = UGladiatorPhysRig;
@@ -1213,11 +1302,115 @@ void AGhostGladiator::LogBody()
 			Line += FString::Printf(TEXT(" dsc %.3f %.3f %.3f dsf %.4f %.4f %.4f dsu %.4f %.4f %.4f"), C.X, C.Y, C.Z, F.X, F.Y, F.Z, U.X, U.Y, U.Z);
 		}
 		UE_LOG(LogTemp, Display, TEXT("%s"), *Line);
+		// (and the elbows and wrists as drawn, and as the pose had them before the physics: each joint's turn off the
+		// bind pose, split into its twist about the forearm's line and its bend off it, degrees (HandLog))
+		auto Joint = [&](const TArray<FTransform>& X, int32 P, int32 C, float& Twist, float& Bend)
+		{
+			Twist = Bend = 0.0f;
+			if (!X.IsValidIndex(P) || !X.IsValidIndex(C) || !RefCS.IsValidIndex(P) || !RefCS.IsValidIndex(C))
+			{
+				return;
+			}
+			const FQuat Ref = RefCS[P].GetRotation().Inverse() * RefCS[C].GetRotation();
+			const FQuat Now = X[P].GetRotation().Inverse() * X[C].GetRotation();
+			const FQuat Dq = (Ref.Inverse() * Now).GetNormalized();
+			// (the forearm's line, elbow to wrist, in the child bone's bind frame)
+			const int32 Lo = (Arm[0].B == C || Arm[1].B == C) ? C : P;
+			const int32 Hi = Lo == C ? (Arm[0].B == C ? Arm[0].C : Arm[1].C) : C;
+			const FVector Axis = RefCS[C].GetRotation().Inverse().RotateVector(RefCS[Hi].GetLocation() - RefCS[Lo].GetLocation()).GetSafeNormal();
+			FQuat Sw, Tw;
+			Dq.ToSwingTwist(Axis, Sw, Tw);
+			Twist = FMath::RadiansToDegrees(FMath::UnwindRadians(Tw.GetTwistAngle(Axis)));
+			Bend = FMath::RadiansToDegrees(Sw.GetAngle());
+		};
+		FString H = FString::Printf(TEXT("HandLog t=%.3f fig %d"), Arena->GetClock(), Index);
+		for (int32 s = 0; s < 2; ++s)
+		{
+			float ET, EB, WT, WB, TET = 0.0f, TEB = 0.0f, TWT = 0.0f, TWB = 0.0f;
+			Joint(CS, Arm[s].A, Arm[s].B, ET, EB);
+			Joint(CS, Arm[s].B, Arm[s].C, WT, WB);
+			if (PhysRig)
+			{
+				Joint(PhysCS, Arm[s].A, Arm[s].B, TET, TEB);
+				Joint(PhysCS, Arm[s].B, Arm[s].C, TWT, TWB);
+			}
+			// (and what is left of it at the wrist, past the twist bone nearest the hand)
+			float Left = WT;
+			for (const TPair<int32, float>& Tb : ForeTwist[s])
+			{
+				Left = FMath::Min(FMath::Abs(Left), FMath::Abs(WT * (1.0f - Tb.Value))) * FMath::Sign(WT);
+			}
+			H += FString::Printf(TEXT(" s%d et %.1f eb %.1f wt %.1f wb %.1f tet %.1f teb %.1f twt %.1f twb %.1f rw %.1f"), s, ET, EB, WT, WB, TET, TEB, TWT, TWB, Left);
+		}
+		UE_LOG(LogTemp, Display, TEXT("%s"), *H);
 	}
+}
+
+void AGhostGladiator::TwistForearms()
+{
+	// the hand's turn about the forearm's line, off the bind pose, shared out along the forearm: each twist bone turned
+	// by as much of it as it lies along the forearm, as the forearm's two bones turn about each other. Left all at the
+	// wrist (the twist bones carried with the forearm unturned), it wrung the skin there by up to 180 degrees.
+	for (int32 s = 0; s < 2; ++s)
+	{
+		const int32 Lo = Arm[s].B, Ha = Arm[s].C;
+		if (ForeTwist[s].IsEmpty() || !CS.IsValidIndex(Lo) || !CS.IsValidIndex(Ha))
+		{
+			continue;
+		}
+		const float Th = WristTwist(CS, s);
+		const FVector Axis = (CS[Ha].GetLocation() - CS[Lo].GetLocation()).GetSafeNormal();
+		if (Axis.IsNearlyZero())
+		{
+			continue;
+		}
+		for (const TPair<int32, float>& Tb : ForeTwist[s])
+		{
+			// (from where the bind pose has it on the forearm, so it is never turned twice: the target's bones, as the
+			// physics men's are drawn from, have had theirs)
+			CS[Tb.Key] = RefLocal[Tb.Key] * CS[Lo];
+			CS[Tb.Key].SetRotation((FQuat(Axis, FMath::DegreesToRadians(Th * Tb.Value)) * CS[Tb.Key].GetRotation()).GetNormalized());
+		}
+	}
+}
+
+float AGhostGladiator::ElbowTwist(const TArray<FTransform>& X, int32 s) const
+{
+	// the forearm's turn about its own line on the upper arm, off the bind pose, degrees (-180..180)
+	const int32 Ua = Arm[s].A, Lo = Arm[s].B, Ha = Arm[s].C;
+	if (!X.IsValidIndex(Ua) || !X.IsValidIndex(Lo) || !RefCS.IsValidIndex(Ha))
+	{
+		return 0.0f;
+	}
+	const FQuat Ref = RefCS[Ua].GetRotation().Inverse() * RefCS[Lo].GetRotation();
+	const FQuat Now = X[Ua].GetRotation().Inverse() * X[Lo].GetRotation();
+	const FQuat Dq = (Ref.Inverse() * Now).GetNormalized();
+	const FVector Axis = RefCS[Lo].GetRotation().Inverse().RotateVector(RefCS[Ha].GetLocation() - RefCS[Lo].GetLocation()).GetSafeNormal();
+	FQuat Sw, Tw;
+	Dq.ToSwingTwist(Axis, Sw, Tw);
+	return FMath::RadiansToDegrees(FMath::UnwindRadians(Tw.GetTwistAngle(Axis)));
+}
+
+float AGhostGladiator::WristTwist(const TArray<FTransform>& X, int32 s) const
+{
+	// the hand's turn about the forearm's line off the bind pose, degrees (-180..180)
+	const int32 Lo = Arm[s].B, Ha = Arm[s].C;
+	if (!X.IsValidIndex(Lo) || !X.IsValidIndex(Ha) || !RefCS.IsValidIndex(Ha))
+	{
+		return 0.0f;
+	}
+	const FQuat Ref = RefCS[Lo].GetRotation().Inverse() * RefCS[Ha].GetRotation();
+	const FQuat Now = X[Lo].GetRotation().Inverse() * X[Ha].GetRotation();
+	const FQuat Dq = (Ref.Inverse() * Now).GetNormalized();
+	const FVector Axis = RefCS[Ha].GetRotation().Inverse().RotateVector(RefCS[Ha].GetLocation() - RefCS[Lo].GetLocation()).GetSafeNormal();
+	FQuat Sw, Tw;
+	Dq.ToSwingTwist(Axis, Sw, Tw);
+	return FMath::RadiansToDegrees(FMath::UnwindRadians(Tw.GetTwistAngle(Axis)));
 }
 
 void AGhostGladiator::WritePose()
 {
+	TwistForearms();
 	TArray<FTransform>& Local = Body->BoneSpaceTransforms;
 	const int32 N = RefCS.Num();
 	if (Local.Num() == N)
@@ -1496,7 +1689,25 @@ void AGhostGladiator::Solve(const AColosseumArena::FSkel& S)
 			}
 			case RHand:
 			{
-				T.SetRotation(HandQ[Arm[1].C == i ? 1 : 0]);
+				// a fist that holds no grip (the net fighter's right, with his net bunched in it or cast, while the trident
+				// is in his left; a shield hand whose board is laid down) is not turned to a grip: it is carried by the forearm as the
+				// bind pose has it, turned thumb up (NeutralTwist about the forearm's line), the wrist straight. Turned
+				// to the trident it held nothing of, the net fighter's right hand stood 120 to 180 degrees off that,
+				// wrung at the wrist (film 67-72). It turns between the two over 0.3 s.
+				const int32 s = Arm[1].C == i ? 1 : 0;
+				const bool bEmpty = EmptyFist(S, s);
+				const float Want = bEmpty ? 1.0f : 0.0f;
+				EmptyW[s] = bHavePrev && LastDelta > 0.0f ? FMath::FInterpConstantTo(EmptyW[s], Want, LastDelta, 1.0f / 0.3f) : Want;
+				FQuat Q = HandQ[s];
+				const int32 Lo = Arm[s].B;
+				if (EmptyW[s] > 0.0f && CS.IsValidIndex(Lo))
+				{
+					const FQuat Bind = RefCS[Lo].GetRotation().Inverse() * RefCS[i].GetRotation();
+					const FVector Axis = RefCS[i].GetRotation().Inverse().RotateVector(RefCS[i].GetLocation() - RefCS[Lo].GetLocation()).GetSafeNormal();
+					const FQuat Natural = CS[Lo].GetRotation() * Bind * FQuat(Axis, FMath::DegreesToRadians(NeutralTwist));
+					Q = FQuat::Slerp(Q, Natural, FMath::SmoothStep(0.0f, 1.0f, EmptyW[s])).GetNormalized();
+				}
+				T.SetRotation(Q);
 				break;
 			}
 			case RFoot:

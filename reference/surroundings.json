@@ -383,7 +383,12 @@
      34
     ]
    ],
-   "note": "on the Oppian, about 340 x 330 m (estimate)"
+   "note": "on the Oppian, about 340 x 330 m (estimate)",
+   "terrace": {
+    "level": 28.5,
+    "bank": 0.8,
+    "note": "the precinct stood on an artificial platform over the Oppian's southern slope and the buried Domus Aurea; level: the hill's plateau in this model (estimate, about 27 m above the valley as the platform's c. +50 m a.s.l. to the valley's +23); walls, buttresses and blind arches of the substructure: estimate"
+   }
   },
   {
    "type": "massing",
@@ -443,21 +448,25 @@
    "roof": true,
    "blocks": [
     [
-     -90,
-     90,
-     -100,
-     100,
-     3
-    ],
-    [
      -22,
      22,
      -13,
      13,
-     22
+     19
     ]
    ],
-   "note": "Temple of Divus Claudius on the Caelian (estimate)"
+   "note": "Temple of Divus Claudius on the Caelian (estimate)",
+   "terrace": {
+    "level": 29.3,
+    "rect": [
+     -90,
+     90,
+     -100,
+     100
+    ],
+    "material": "Travertine",
+    "note": "the temple's platform on the Caelian's edge, with substructures towards the valley (the arcades on its west side, Nero's nymphaeum on its east side); level: 3 m above the hill's plateau here, as the platform block it replaces; temple block 19 m on it (was 22 m from the hill, 3 of them the platform)"
+   }
   },
   {
    "type": "massing",

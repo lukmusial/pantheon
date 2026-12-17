@@ -197,6 +197,19 @@ private:
 	float BallHeight[2] = {0.0f, 0.0f};
 	FQuat FootQ[2], FootLevel[2];
 	FQuat PrevHandQ[2];
+	/** A fist that holds no grip: the net fighter's right while his trident is in the left alone (the net, bunched in
+	 * it, is drawn at the fist however it is turned), or a shield hand whose board is laid down. */
+	static bool EmptyFist(const AColosseumArena::FSkel& S, int32 s);
+	float EmptyW[2] = {0.0f, 0.0f};
+	/** The forearms' twist bones and how far along the forearm each lies (elbow 0, wrist 1). */
+	TArray<TPair<int32, float>> ForeTwist[2];
+	/** The wrist's turn about the forearm's line, shared out along the forearm's twist bones (WritePose). */
+	void TwistForearms();
+	float WristTwist(const TArray<FTransform>& X, int32 s) const;
+	float ElbowTwist(const TArray<FTransform>& X, int32 s) const;          // how far each fist has turned from its grip to the empty fist's pose
+	/** The empty fist's turn about the forearm's line off the bind pose, degrees: thumb up (the hands that hold a grip
+	 * are drawn about this, -90 their median). */
+	static constexpr float NeutralTwist = -90.0f;
 	/** The figure's pose this tick (for the motion trace). */
 	AColosseumArena::FSkel LastSkel;
 public:

@@ -1502,6 +1502,48 @@ return float3(xy, sqrt(saturate(1.0 - dot(xy, xy))));""", F3,
     return finish(mat)
 
 
+def build_banner_master(path, fabric, fabric_normal, mask):
+    """The games-day banners and arch hangings lettered S P Q R (blender/festive.py lettered(); the mask:
+    tools/banner_texture.py, R the gold, G a dark edge round it, B the thread's highlight). UV0 lays the design on
+    the cloth, UV1 is metres across and along it, for the wool's weave (the stone sets' Fabric061 at TileSize
+    metres). The wool takes its dye from Wool, as the plain cloths' M_Stone instances do (albedo x tint x
+    brightness); the gold is embroidered thread, a little metallic and smoother, its weave flatter."""
+    mat = fresh_material(path)
+    mat.set_editor_property("used_with_instanced_static_meshes", True)
+    g = Graph(mat)
+    uv0 = g.expr(unreal.MaterialExpressionTextureCoordinate, -1600, 0)
+    uv1 = g.expr(unreal.MaterialExpressionTextureCoordinate, -1600, 300, coordinate_index=1)
+    weave = g.op(unreal.MaterialExpressionDivide, uv1, g.scalar("TileSize", 0.12, -1600, 400), -1400, 320)
+    m = g.expr(unreal.MaterialExpressionTextureSampleParameter2D, -1200, 0, parameter_name="Mask", texture=mask,
+               sampler_type=ST.SAMPLERTYPE_LINEAR_COLOR)
+    g.connect(uv0, "", m, "UVs")
+    f = g.expr(unreal.MaterialExpressionTextureSampleParameter2D, -1200, 300, parameter_name="Fabric", texture=fabric,
+               sampler_type=ST.SAMPLERTYPE_COLOR)
+    g.connect(weave, "", f, "UVs")
+    fn = g.expr(unreal.MaterialExpressionTextureSampleParameter2D, -1200, 600, parameter_name="FabricNormal", texture=fabric_normal,
+                sampler_type=ST.SAMPLERTYPE_NORMAL)
+    g.connect(weave, "", fn, "UVs")
+    col = custom_node(g, """
+float gold = M.r;
+float3 wool = F * Wool * Bright * (1.0 - EdgeShade * M.g);
+float lum = dot(F, float3(0.3, 0.59, 0.11));
+float3 thread = Gold * (0.70 + 0.6 * lum) * (1.0 + 0.35 * M.b);
+return lerp(wool, thread, gold);""", F3,
+                      {"M": (m, "RGB"), "F": (f, "RGB"), "Wool": (g.vector("Wool", (0.62, 0.06, 0.05), -1600, 700), ""),
+                       "Gold": (g.vector("Gold", (0.95, 0.66, 0.24), -1600, 800), ""), "Bright": (g.scalar("Brightness", 0.9, -1600, 900), ""),
+                       "EdgeShade": (g.scalar("EdgeShade", 0.55, -1600, 1000), "")}, -800, 0, "BannerColour")
+    g.out(col, unreal.MaterialProperty.MP_BASE_COLOR)
+    g.out(g.mul(m, g.scalar("GoldMetallic", 0.7, -800, 250), -550, 250, a_out="R"), unreal.MaterialProperty.MP_METALLIC)
+    g.out(g.lerp(g.scalar("Roughness", 0.88, -800, 350), g.scalar("GoldRoughness", 0.42, -800, 420), m, -550, 350, alpha_out="R"),
+          unreal.MaterialProperty.MP_ROUGHNESS)
+    nrm = custom_node(g, """
+float s = lerp(Strength, Strength * 0.4, M.r);
+return normalize(float3(N.xy * s, N.z));""", F3,
+                      {"N": (fn, "RGB"), "M": (m, "RGB"), "Strength": (g.scalar("NormalStrength", 0.6, -1600, 1100), "")}, -800, 600, "BannerNormal")
+    g.out(nrm, unreal.MaterialProperty.MP_NORMAL)
+    return finish(mat)
+
+
 # --------------------------------------------------------------------------
 # The gladiators' ghost skin (AGhostGladiator; tried in the GhostMH test project, its variant C)
 #

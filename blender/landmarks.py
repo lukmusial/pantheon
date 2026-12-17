@@ -7,6 +7,8 @@ Builders take a Local frame: u along the monument's +X, v along its +Y, z up fro
 
 import math
 
+import numpy as np
+
 from kit import TAU, mesh
 from parts import wall
 
@@ -53,8 +55,8 @@ def arch(f, d, state):
     m = mesh(d["name"], d.get("material", "Marble"), joints=False, bevel=.03)
     openings = sorted(d["openings"], key=lambda o: o[2])
     edges = [-w / 2] + [x for ow, _, cu in openings for x in (cu - ow / 2, cu + ow / 2)] + [w / 2]
-    for a, b in zip(edges[0::2], edges[1::2]):                       # the piers between the openings
-        box(m, f, a, b, -dp / 2, dp / 2, 0, h - attic)
+    for a, b in zip(edges[0::2], edges[1::2]):                       # the piers between the openings, their feet in the ground
+        box(m, f, a, b, -dp / 2, dp / 2, -.8, h - attic)
     for ow, crown, cu in openings:                                     # each opening's arch and the wall above it
         wall(m, f.at(cu, ow), -dp / 2, dp / 2, crown - ow / 2, h - attic, ow - .001, crown=crown)
     box(m, f, -w / 2, w / 2, -dp / 2, dp / 2, h - attic, h)
@@ -199,18 +201,18 @@ def ludus(f, d, state):
     wings = ((-w / 2, w / 2, -dp / 2, -dp / 2 + th), (-w / 2, w / 2, dp / 2 - th, dp / 2),
              (-w / 2, -w / 2 + th, -dp / 2 + th, dp / 2 - th), (w / 2 - th, w / 2, -dp / 2 + th, dp / 2 - th))
     for u0, u1, v0, v1 in wings:
-        box(m, f, u0, u1, v0, v1, -.5, hgt)
+        box(m, f, u0, u1, v0, v1, -1.0, hgt)
     dark = mesh("LudusOpenings", "Window", joints=False)
     for side in (-1, 1):                                        # doors of the cells below, small windows above
         for i in range(int(w // 4.0)):
             u = -w / 2 + 2.0 + i * 4.0
             v0, v1 = sorted((side * dp / 2, side * (dp / 2 + .05)))
-            box(dark, f, u - .7, u + .7, v0, v1, 0, 2.6)
+            box(dark, f, u - .7, u + .7, v0, v1, -.6, 2.6)
             box(dark, f, u - .5, u + .5, v0, v1, 5.6, 7.0)
         for i in range(int(dp // 4.0)):
             v = -dp / 2 + 2.0 + i * 4.0
             u0, u1 = sorted((side * w / 2, side * (w / 2 + .05)))
-            box(dark, f, u0, u1, v - .7, v + .7, 0, 2.6)
+            box(dark, f, u0, u1, v - .7, v + .7, -.6, 2.6)
             box(dark, f, u0, u1, v - .5, v + .5, 5.6, 7.0)
     roof = mesh("LudusRoof", "RoofTiles", joints=False)
     for u0, u1, v0, v1 in wings:
@@ -359,15 +361,79 @@ def ludus_today(f, d, margin=2.0, wall=.6):
     print("Ludus today: %.0f m along, %.0f to %.0f m across, floor %.1f m below the street" % (us[-1] - us[0], (hi - lo).min(), (hi - lo).max(), deep))
 
 
+def ground_under(h, f, u0, u1, v0, v1, margin=4.0, step=4.0):
+    """The lowest ground (metres, the ground's heights) under a rectangle of the frame and `margin` round it."""
+    us = np.linspace(u0 - margin, u1 + margin, max(2, int((u1 - u0 + 2 * margin) / step) + 1))
+    vs = np.linspace(v0 - margin, v1 + margin, max(2, int((v1 - v0 + 2 * margin) / step) + 1))
+    return min(h(*f(u, v, 0.0)[:2]) for u in us for v in vs)
+
+
 def massing(f, d, state):
-    """A great building far enough off to be a silhouette: blocks (u0, u1, v0, v1, top), an optional flat roof."""
+    """A great building far enough off to be a silhouette: blocks (u0, u1, v0, v1, top), an optional flat roof.
+    Each block goes down below the lowest ground under it, so none stands clear of a slope; with a "terrace" the
+    blocks stand on its platform instead (terrace(), the frame's z is its top)."""
+    import surroundings as S
+    h = S.height_fn(state)
     m = mesh(d["name"], d.get("material", "Brick"), joints=False)
+    on = "terrace" in d
     for u0, u1, v0, v1, z1 in d["blocks"]:
-        box(m, f, u0, u1, v0, v1, -6.0, z1)
+        z0 = -.3 if on else ground_under(h, f, u0, u1, v0, v1) - 1.5 - f.z
+        box(m, f, u0, u1, v0, v1, z0, z1)
     if d.get("roof"):
         r = mesh(d["name"] + "Roof", "RoofTiles", joints=False)
         for u0, u1, v0, v1, z1 in d["blocks"]:
             box(r, f, u0 - .3, u1 + .3, v0 - .3, v1 + .3, z1, z1 + .6)
+    if on:
+        terrace(f, d, state, h)
+
+
+def terrace(f, d, state, h):
+    """The platform a building on a hillside stands on (the Baths of Trajan over the Oppian's southern slope, the
+    Temple of Divus Claudius on the Caelian's edge): a level top at the frame's z, and its walls down to the
+    ground wherever the hill falls away, the way Roman substructures were built. surroundings.Terrace cuts the
+    ground down to the top where the hill stands higher. The walls: brick, a travertine string course under the
+    top, buttresses where they stand more than 3 m out of the ground and blind arches between them where more
+    than 10 m (substructure vaults; their number, size and spacing are estimates). The top is the ground's own
+    material, a garden or court, laid in a slab under the string course's lip."""
+    import surroundings as S
+    T = S.Terrace(d)
+    u0, u1, v0, v1 = T.rect
+    material = d["terrace"].get("material", d.get("material", "Brick"))
+    foot = ground_under(h, f, u0, u1, v0, v1, margin=20.0, step=6.0) - 2.0 - f.z
+    base = mesh(d["name"] + "Terrace", material, joints=False)
+    box(base, f, u0, u1, v0, v1, foot, -.4)
+    top = mesh(d["name"] + "TerraceTop", "Terrain" + state.capitalize(), joints=False)
+    box(top, f, u0, u1, v0, v1, -.4, 0.0)
+    cope = mesh(d["name"] + "TerraceCourse", "Travertine", joints=False)
+    piers = mesh(d["name"] + "TerracePiers", material, joints=False)
+    arches = mesh(d["name"] + "TerraceArches", "Window", joints=False)
+    pitch, pier, out = 8.0, 1.4, .7
+    for (a0, b0), (du, dv) in (((u0, v0), (1, 0)), ((u1, v0), (0, 1)), ((u1, v1), (-1, 0)), ((u0, v1), (0, -1))):
+        length = (u1 - u0) if du else (v1 - v0)
+        nu, nv = dv, -du                                       # outwards (the sides run anticlockwise)
+        at = lambda a, o: (a0 + du * a + nu * o, b0 + dv * a + nv * o)
+
+        def slab(a, b, o0, o1, z0, z1, mesh_):
+            p = [at(a, o0), at(b, o0), at(b, o1), at(a, o1)]
+            mesh_.prism([f(u, v, z0) for u, v in p], [f(u, v, z1) for u, v in p])
+        slab(-.4, length + .4, -.6, .4, -1.2, .25, cope)      # the string course, a little proud and above the top
+        k = int(length // pitch)
+        for i in range(k + 1):
+            a = (length - k * pitch) / 2 + i * pitch            # the piers' centres, evenly from end to end
+            g = min(h(*f(*at(a + q, .5), 0.0)[:2]) for q in (-pier / 2, 0.0, pier / 2)) - f.z
+            if g < -3.0:
+                slab(a - pier / 2, a + pier / 2, 0.0, out, g - 1.0, -1.2, piers)
+            if i == k:
+                continue
+            c = a + pitch / 2                                   # a blind arch in the middle of the bay
+            g = min(h(*f(*at(c + q, .3), 0.0)[:2]) for q in (-2.4, 0.0, 2.4)) - f.z
+            if g < -10.0:
+                w, crown = 4.6, min(g + 9.0, -3.5)
+                spring = crown - w / 2
+                outline = [(c - w / 2, g - .5), (c + w / 2, g - .5)] + [(c + w / 2 * math.cos(math.pi * j / 10), spring + w / 2 * math.sin(math.pi * j / 10))
+                                                                           for j in range(11)]
+                arches.prism([f(*at(a_, 0.0), z) for a_, z in outline], [f(*at(a_, .04), z) for a_, z in outline])
+    print("%s: terrace at %.1f m, its walls down to %.1f m" % (d["name"], f.z, f.z + foot))
 
 
 def retaining_wall(f, d, state):
@@ -399,5 +465,5 @@ def build(state, h, frame, frame_yaw, data):
         if state not in d["states"]:
             continue
         x, y = frame(*d["centre"])
-        z = d["z"] if "z" in d else h(x, y)
+        z = d["z"] if "z" in d else d["terrace"]["level"] if "terrace" in d else h(x, y)
         builder(d)(Local(x, y, z, frame_yaw(d.get("bearing", 90.0))), d, state)

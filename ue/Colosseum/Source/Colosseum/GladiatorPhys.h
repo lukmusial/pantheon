@@ -128,7 +128,7 @@ private:
 	TObjectPtr<UPhysicsControlComponent> Control;
 	UPROPERTY()
 	TObjectPtr<UBoxComponent> Ground;
-	struct FBall { TObjectPtr<UPhysicsConstraintComponent> C; int32 A, B, Point, Side; FVector L1 = FVector::ZeroVector, L2 = FVector::ZeroVector, V1 = FVector::ZeroVector, V2 = FVector::ZeroVector; bool bHave = false; };
+	struct FBall { TObjectPtr<UPhysicsConstraintComponent> C; int32 A, B, Point, Side; FVector L1 = FVector::ZeroVector, L2 = FVector::ZeroVector, V1 = FVector::ZeroVector, V2 = FVector::ZeroVector; bool bHave = false; bool bLimited = false; };
 	TArray<FBall> Balls;                 // the ball joints, and where on the target each is (0 neck, 1 shoulder, 2 elbow, 3 wrist, 4 hip, 5 knee, 6 ankle)
 	TArray<FName> Names;
 	TArray<FTransform> Target;           // where the controls drive each body this tick (world)

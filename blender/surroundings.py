@@ -104,9 +104,57 @@ class Hill:
         return self.h * smooth(1.0 - rim / self.edge)
 
 
+class Terrace:
+    """A level platform a great building stands on, where the hill does not give one (a landmark's "terrace" in
+    the data: its top `level`, in the ground's heights; the rectangle: "rect" or the bounds of its blocks, in the
+    landmark's own u, v). The ground is cut down to the top where the hill stands higher, as a bank of slope
+    `bank` rising away from the platform's edge; where the hill falls away the ground is left as it is, and the
+    platform's own walls (landmarks.terrace()) go down to it. Trees on it stand on its top."""
+
+    TOP_GAP = .3                                         # the cut ground lies this far under the platform's top
+
+    def __init__(self, d):
+        t = d["terrace"]
+        self.x, self.y = frame(*d["centre"])
+        yaw = math.radians(frame_yaw(d.get("bearing", 90.0)))
+        self.c, self.s = math.cos(yaw), math.sin(yaw)
+        b = d.get("blocks", [])
+        self.rect = t.get("rect") or [min(q[0] for q in b), max(q[1] for q in b), min(q[2] for q in b), max(q[3] for q in b)]
+        self.level, self.bank = t["level"], t.get("bank", .8)
+        self.blocks = b
+
+    def local(self, x, y):
+        dx, dy = x - self.x, y - self.y
+        return dx * self.c + dy * self.s, -dx * self.s + dy * self.c
+
+    def outside(self, x, y):
+        """Metres from the platform's edge (0 on it or inside it)."""
+        u, v = self.local(x, y)
+        u0, u1, v0, v1 = self.rect
+        return math.hypot(max(u0 - u, 0.0, u - u1), max(v0 - v, 0.0, v - v1))
+
+    def cut(self, x, y, z):
+        top = self.level - self.TOP_GAP
+        if z <= top:
+            return z
+        return min(z, top + self.bank * self.outside(x, y))
+
+    def covers(self, x, y):
+        return self.outside(x, y) == 0.0
+
+    def in_block(self, x, y, margin=1.0):
+        u, v = self.local(x, y)
+        return any(u0 - margin < u < u1 + margin and v0 - margin < v < v1 + margin for u0, u1, v0, v1, _ in self.blocks)
+
+
+def terraces(state):
+    return [Terrace(d) for d in DATA["landmarks"] if "terrace" in d and state in d["states"]]
+
+
 def height_fn(state):
     hills = [Hill(d) for d in DATA["hills"]]
     raised = [(frame(*d["centre"]), d["radius"], d["edge"], d["height"]) for d in DATA.get("modern_ground", [])] if state == "ruin" else []
+    levels = terraces(state)
 
     def h(x, y):
         z = GROUND_Z
@@ -117,6 +165,8 @@ def height_fn(state):
         out = out_from_wall(x, y)
         if out > PAVED + 25.0:                                   # undulation away from the piazza
             z += (noise.noise((x / 140.0, y / 140.0, 3.7)) * 1.6 + noise.noise((x / 37.0, y / 37.0, 1.3)) * .35) * smooth((out - PAVED - 25.0) / 80.0)
+        for t in levels:                                         # cut down where a platform is let into the hill
+            z = t.cut(x, y, z)
         return z
     return h
 
@@ -177,6 +227,29 @@ def cut_out(bm, outline):
     bmesh.ops.delete(bm, geom=[f for f in bm.faces if inside(ring, *f.calc_center_median()[:2])], context="FACES")
 
 
+def fit_terraces(bm, h, levels):
+    """Cut the ground's grid along each platform's edges and put the cut's vertices at the ground's height there.
+    The grid is some 7 x 20 m out on the hills, so without this a face reaching from the cut bank outside to the
+    cut-down ground inside rises through the platform's top (by up to 4.4 m at the Baths of Trajan)."""
+    for t in levels:
+        u0, u1, v0, v1 = t.rect
+        corners = [(t.x + u * t.c - v * t.s, t.y + u * t.s + v * t.c) for u, v in ((u0, v0), (u1, v0), (u1, v1), (u0, v1))]
+        pts = [np.array(p, float) for p in corners]
+        for a, b in zip(pts, pts[1:] + pts[:1]):
+            lo, hi = np.minimum(a, b) - 30.0, np.maximum(a, b) + 30.0
+            faces = [f for f in bm.faces if all(lo[0] < v.co.x < hi[0] and lo[1] < v.co.y < hi[1] for v in f.verts)]
+            geom = set(faces) | {e for f in faces for e in f.edges} | {v for f in faces for v in f.verts}
+            bmesh.ops.bisect_plane(bm, geom=list(geom), dist=1e-4, plane_co=(a[0], a[1], 0.0), plane_no=(a[1] - b[1], b[0] - a[0], 0.0))
+        bmesh.ops.triangulate(bm, faces=[f for f in bm.faces if len(f.verts) > 3], quad_method="BEAUTY")
+        near = [v for v in bm.verts if t.outside(v.co.x, v.co.y) < 40.0]
+        xy = np.array([(v.co.x, v.co.y) for v in near])
+        down = carve(xy)
+        for v, dz in zip(near, down):
+            z = h(v.co.x, v.co.y)
+            v.co.z = z - (dz if z > -1.0 else 0.0)              # as terrain() lays every vertex
+    bm.normal_update()
+
+
 def terrain(state):
     """The ground: a polar grid from just inside the paving to REACH, flat at GROUND_Z next to the piazza.
     It runs after the kit's finish(): first the trees' and streets' own meshes are swapped in, and at the end
@@ -218,6 +291,7 @@ def terrain(state):
     import landmarks as L
     for pit in L.PITS:                                           # ground dug away today (the Ludus Magnus)
         cut_out(bm, pit)
+    fit_terraces(bm, h, terraces(state))
     bmesh.ops.triangulate(bm, faces=[f for f in bm.faces if len(f.verts) > 3], quad_method="BEAUTY")
     uv = bm.loops.layers.uv.new("UVMap")
     col = bm.loops.layers.color.new("Col")
@@ -1214,6 +1288,11 @@ def tree(kind, x, y, h, rng, cultivated=False, lift=0.0, yaw=None, variant=None)
     s = rng.uniform(.92, 1.08) if cultivated else rng.uniform(.75, 1.2)
     z = h(x, y) + lift
     yaw = rng.uniform(0, 360) if yaw is None else yaw
+    on = next((t for t in TERRACES if t.covers(x, y)), None)
+    if on is not None:                    # on a platform: on its top, and none inside its buildings
+        if on.in_block(x, y):
+            return
+        z = on.level + lift
     for p in (bark, leaves):
         place(p, (x, y, z), yaw, round(s, 3))
     TREES_AT.append((x, y, CROWN[kind] * s, kind))
@@ -1358,6 +1437,11 @@ def scatter_tufts(state, terrain_mesh):
 HOUSES = (("A", 18.0, 14.0, 4), ("B", 26.0, 16.0, 5), ("C", 12.0, 12.0, 3), ("D", 34.0, 22.0, 6), ("E", 22.0, 22.0, 4))    # width, depth, storeys
 STOREY = 3.4
 WINDOWS_WITHIN = 450.0
+# On a slope a house is let into it: it stands HOUSE_SET of the fall across its corners above the lowest corner
+# (no more than HOUSE_FOOT - 1 m: its wall goes down HOUSE_FOOT), so the uphill side is buried by a fraction of
+# the fall, not all of it; where the fall is more than HOUSE_STEEP no house is built (it would be buried by
+# more than a storey). Until 2026-12-17 houses stood on their lowest corner, buried up to 19 m uphill.
+HOUSE_FOOT, HOUSE_SET, HOUSE_STEEP = 10.0, .7, 14.0
 TINTS = ("Ochre", "Red", "Pale")
 
 
@@ -1367,7 +1451,7 @@ def house_meshes():
         for tint in TINTS:
             key = "House%s_%s" % (name, tint)
             if key not in K.OBJECTS:
-                mesh(key, "Stucco" + tint, joints=False, shared=True).box(K.local, -w / 2, w / 2, -d / 2, d / 2, -6.0, top)   # deep foot for slopes
+                mesh(key, "Stucco" + tint, joints=False, shared=True).box(K.local, -w / 2, w / 2, -d / 2, d / 2, -HOUSE_FOOT, top)   # deep foot for slopes
         win = mesh("Windows" + name, "Window", joints=False, shared=True)
         if not win.f:                                 # dark windows proud of the long faces, storey by storey
             for k in range(n):
@@ -1391,11 +1475,16 @@ def house(x, y, h, rng, yaw, kinds="ABCDE"):
     name = rng.choice(kinds)
     w, d = next((w, d) for k, w, d, n in HOUSES if k == name)
     c, s = math.cos(math.radians(yaw)), math.sin(math.radians(yaw))
-    z = min(h(x + u * c - v * s, y + u * s + v * c) for u in (-w / 2, w / 2) for v in (-d / 2, d / 2))
+    ground = [h(x + u * c - v * s, y + u * s + v * c) for u in (-w / 2, 0.0, w / 2) for v in (-d / 2, 0.0, d / 2)]
+    lo, fall = min(ground), max(ground) - min(ground)
+    z = lo + min(HOUSE_SET * fall, HOUSE_FOOT - 1.0)
     tint = rng.choice(("Ochre", "Ochre", "Red", "Pale"))
+    if fall > HOUSE_STEEP:                                  # too steep: left as hillside (the same random draws)
+        return False
     near = math.hypot(x, y) < WINDOWS_WITHIN                # further off the windows are lost in the haze
     for p in ("House%s_%s" % (name, tint), "Roof" + name) + (("Windows" + name,) if near else ()):
         place(p, (x, y, z), yaw, 1.0)
+    return True
 
 
 def blocked(x, y, zones):
@@ -1438,15 +1527,18 @@ def city(state, h, rng):
                 continue
             if on_square(x, y, 14.0):                     # not on a paved square, nor with its corner over the kerb
                 continue
-            house(x, y, h, rng, math.degrees(gy) + rng.choice((0, 90, 180, 270)) + rng.uniform(-4, 4), kinds)
-            count += 1
+            count += house(x, y, h, rng, math.degrees(gy) + rng.choice((0, 90, 180, 270)) + rng.uniform(-4, 4), kinds)
     print("city:", count, "houses")
+
+
+TERRACES = []           # this state's platforms (Terrace), for tree()
 
 
 def build(state):
     import landmarks as L
     rng = random.Random(1930 if state == "ruin" else 130)
     h = height_fn(state)
+    TERRACES[:] = terraces(state)
     T.make_atlas()
     house_meshes()
     TREES_AT.clear()

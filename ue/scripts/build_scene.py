@@ -156,6 +156,7 @@ def stone_materials():
     out.update({name: linen_material(name) for name in LINENS})
     out.update(surround_materials())
     out.update(garland_materials())
+    out.update(banner_materials())
     try:                                    # the Meta Sudans's marble, pool and falls (fountain.py)
         out.update(fountain.materials(ROOT, import_files, STONES["Marble"], VEINS["Marble"]))
     except Exception as e:                  # the level still builds: plain marble and the old flat water
@@ -187,6 +188,26 @@ def garland_materials():
         assets.save_loaded_asset(t)
     master = ml.build_garland_master("/Game/Materials/M_Garland", atlas, data)
     return {name: set_params(instance(name, master), dict(Atlas=atlas, Data=data, **more)) for name, more in GARLANDS.items()}
+
+
+# The banners and arch hangings lettered S P Q R (blender/festive.py, tools/banner_texture.py; reference/festive.md):
+# M_Banner instances, the dye as the plain cloths' (WoolRed, Purple), the mask for the vexillum or the hanging
+BANNERS = {"BannerRed": ("BannerSPQR", (.62, .06, .05)), "BannerPurple": ("BannerSPQR", (.36, .05, .20)),
+           "HangingRed": ("HangingSPQR", (.62, .06, .05)), "HangingPurple": ("HangingSPQR", (.36, .05, .20))}
+
+
+def banner_materials():
+    files = [os.path.join(ROOT, "assets", "textures", "Festive", n + ".png") for n in ("BannerSPQR", "HangingSPQR")]
+    made = import_files(files, "/Game/Textures/Festive", texture=True)
+    for t in made.values():
+        t.set_editor_property("srgb", False)
+        t.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_BC7)
+        assets.save_loaded_asset(t)
+    fabric = unreal.load_asset("/Game/Textures/Fabric061_4K-JPG_Color")
+    normal = unreal.load_asset("/Game/Textures/Fabric061_4K-JPG_NormalDX")
+    master = ml.build_banner_master("/Game/Materials/M_Banner", fabric, normal, made["BannerSPQR"])
+    return {name: set_params(instance(name, master), dict(Mask=made[tex], Fabric=fabric, FabricNormal=normal, Wool=wool))
+            for name, (tex, wool) in BANNERS.items()}
 
 
 # The surroundings (blender/surroundings.py, blender/trees.py). Texture sets: ambientCG, CC0 (reference/sources.md),

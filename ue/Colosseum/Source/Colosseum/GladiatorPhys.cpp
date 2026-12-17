@@ -325,7 +325,7 @@ namespace GladPhys
 	/** The recording's format and the rig it was made with: a recording of another is not replayed (bump it when the
 	 * bodies, the joints, the drives or the target change). */
 	constexpr uint32 RecMagic = 0x31525047u;    // "GPR1"
-	constexpr int32 RigVersion = 9;
+	constexpr int32 RigVersion = 11;
 	/** How far this tick's target may lie off the recorded one (cm) before the recording is taken not to hold for it:
 	 * beyond what interpolating between recorded ticks gives at another tick rate, well short of another fight. */
 	constexpr float ReplayTolerance = 6.0f;
@@ -1039,6 +1039,7 @@ void UGladiatorPhysRig::Drive(const AColosseumArena::FSkel& Pose, const AColosse
 		X = To + (E + C * Dt) * AEx;
 		V = (V - C * (AW * Dt)) * AEx;
 	};
+	static const float WristTwistLimit = GladPhys::Param(TEXT("ColosseumPhysWristTwist="), 30.0f), WristSwingLimit = GladPhys::Param(TEXT("ColosseumPhysWristSwing="), 35.0f);
 	for (FBall& J : Balls)
 	{
 		const int32 s = J.Side;
@@ -1060,6 +1061,36 @@ void UGladiatorPhysRig::Drive(const AColosseumArena::FSkel& Pose, const AColosse
 		{
 			J.C->SetConstraintReferencePosition(EConstraintFrame::Frame1, J.L1);
 			J.C->SetConstraintReferencePosition(EConstraintFrame::Frame2, J.L2);
+		}
+		// the wrist held within WristTwist degrees of the pose's turn about the forearm and WristSwing of its bend, while
+		// he stands (free as he falls, lies and rises): left free, a fist locked to a weapon that met the other man went
+		// with the weapon, bent up to 150 degrees at the wrist (the net fighter's right on his trident's butt, film 64-67)
+		if (J.C && J.Point == 3)
+		{
+			const bool bWant = S.Balance < 2 && WristTwistLimit > 0.0f;
+			if (bWant != J.bLimited)
+			{
+				J.bLimited = bWant;
+				J.C->SetAngularTwistLimit(bWant ? ACM_Limited : ACM_Free, WristTwistLimit);
+				J.C->SetAngularSwing1Limit(bWant ? ACM_Limited : ACM_Free, WristSwingLimit);
+				J.C->SetAngularSwing2Limit(bWant ? ACM_Limited : ACM_Free, WristSwingLimit);
+			}
+			if (bWant)
+			{
+				// (the limits' frames: the target's forearm line and a line across it, on both bodies as the target has
+				// them, so the target itself is the middle of the limits)
+				const FVector Xw = (Wrist[s] - S.Elbow[s]).GetSafeNormal();
+				FVector Yw = FVector::CrossProduct(Xw, T[J.B].GetUnitAxis(EAxis::Z)).GetSafeNormal();
+				if (Yw.IsNearlyZero())
+				{
+					Yw = FVector::CrossProduct(Xw, T[J.B].GetUnitAxis(EAxis::Y)).GetSafeNormal();
+				}
+				if (!Xw.IsNearlyZero() && !Yw.IsNearlyZero())
+				{
+					J.C->SetConstraintReferenceOrientation(EConstraintFrame::Frame1, T[J.A].InverseTransformVectorNoScale(Xw), T[J.A].InverseTransformVectorNoScale(Yw));
+					J.C->SetConstraintReferenceOrientation(EConstraintFrame::Frame2, T[J.B].InverseTransformVectorNoScale(Xw), T[J.B].InverseTransformVectorNoScale(Yw));
+				}
+			}
 		}
 	}
 	// the drives let down as he falls (over some five ticks), held low while he lies, and raised as he gets up; the

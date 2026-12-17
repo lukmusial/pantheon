@@ -194,3 +194,17 @@ The licence and face count come from `https://api.sketchfab.com/v3/models/<uid>`
 
 - **Poly Haven** (CC0): no stone pine, cypress or plane tree in its model list (https://api.polyhaven.com/assets?t=models). The closest are pine_tree_01 (17.4 M faces) and fir_tree_01, both northern conifers.
 - **Fab**: the "Arch of Constantine – Rome Low-Poly Model" is paid (£116.73) and its licence is not stated (https://www.fab.com/listings/10f480ae-b2a6-425e-9214-bee0b6a5f164).
+
+## Platforms on the hillsides (added 2026-12-17)
+
+The Baths of Trajan and the Temple of Divus Claudius stood on level platforms built out over their hills' slopes,
+with substructure walls towards the valley: the baths over the Oppian's southern slope and the buried rooms of the
+Domus Aurea, the Claudium on the Caelian's edge, with its arcaded substructures on the west and Nero's nymphaeum
+wall on the east. In the model each has a "terrace" in `reference/surroundings.json`: a top level (Baths 28.5 m,
+the hill's plateau here; Claudium 29.3 m, 3 m above it), the ground cut down to it where the hill rises higher
+(a bank of slope 0.8), and walls of brick (Baths) or travertine (Claudium) down to the ground wherever it falls
+away, with buttresses and blind arches. **Estimates:** the levels in the model's heights, the walls' height on
+the downhill side (up to about 30 m at the Baths' south corner, where this model's Oppian reaches the valley
+floor; the real ground there stood higher), the buttresses' and arches' spacing and size. Before this the two
+stood on the ground at their centres and their downhill walls hung up to 24 m (Baths) and 6 m (Claudium) above
+the slope.
