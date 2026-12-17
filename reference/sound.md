@@ -18,6 +18,7 @@ card credits them.
 | `wind_gust` | one-shot | one gust, 2-3 s (under the switch) | CC0 recording |
 | `birds` | loop | city birds (sparrows, swifts, gulls) | CC0 recording |
 | `city_modern` | loop | distant traffic of a city | CC0 recording |
+| `fountain` | loop | water falling from many small spouts into a wide stone basin, steady, no birds, no people (the Meta Sudans; the engine only, `tools/film_mix.py` does not use it) | generated effect |
 | `announcer` | voice | the herald's call (script below), about 12 s | paid AI voice, approved per use |
 | `salute` | voice | the gladiators' salute, two voices together, about 3 s | paid AI voice, approved per use |
 | `call_habet`, `call_verbera`, `call_iugula`, `call_mitte` | voice | single shouts from the crowd, several voices | paid AI voice, approved per use |
@@ -53,9 +54,13 @@ The raw downloads are in `assets/sound/raw/`.
 - **Herald:**
   - In use: George, the Latin as written, 17.4 s, starting at 20 s down the gate passage (`ANNOUNCER_AT`).
   - Kept for comparison: George and Daniel reading the classical respelling (`announcer_1`, `announcer_2`, 25 and 30 s).
-- **Salute:** four voices (Harry, Adam, Charlie, Callum), layered with 35 ms offsets.
+- **Salute:** four voices (Harry, Adam, Charlie, Callum). `salute.wav` layers them with 35 ms offsets (the 2D mix,
+  `tools/film_mix.py`); `salute_1.wav` to `salute_4.wav` hold one voice each (Adam, Callum, Charlie, Harry), at the same
+  loudness, for the engine. The engine plays the salute from four places 30 ms apart: the layered track from each of
+  them gave a comb echo, heard as a buzz (autocorrelation 0.46 at 30 ms in film 3's mix), so each place has its own voice.
 - **Crowd shouts:** three voices each (Harry, Bill, Callum).
 - **Loops** of 30 s and **one-shots** are as listed in the script.
+- **Fountain** (2026-12-16): one generation, 30 s, looping; steady at -27 to -28 dB a second with splashes peaking -2 to -8 dB, its energy between 1 and 12 kHz, the loop's seam level. Checked by measuring only; nobody has listened to it yet.
 
 Licence: ElevenLabs terms for the account's plan. The film is non-commercial. Credit on the end card: "Voices and sound effects generated with ElevenLabs (elevenlabs.io)".
 
@@ -74,9 +79,10 @@ Sources, Blender metres (Unreal cm = (x, -y, z) x 100):
 | roars | 6 crowd emitters: the lower wedge nearest the fight and every 120 degrees round, with upper ones between | each landed blow, 0.15-0.35 s after |
 | shouts | a seat 6-16 m up the lower tier on the fight's side | "Habet" 0.7 s after a hit; "Verbera/Iugula/Mitte" after some clashes when the crowd is excited |
 | herald | (0, -23, 3): a speaker's platform against the podium wall under the emperor's box (the box itself takes the podium to 5.15 m from the arena) | film 20 s; the walk-through each time the eight go back to the line |
-| salute | the four pairs on the line before the box, 1.6 m up, 30 ms apart | film 38 s; the walk-through when the weapons go up |
+| salute | the four pairs on the line before the box, 1.6 m up, 30 ms apart, one voice each (`salute_1..4`) | film 38 s; the walk-through when the weapons go up |
 | clashes | each bout's fight centre, 1.2 m up | each bout's own blow caught on a shield, and each hit (`AColosseumArena::GetBoutClashes/GetBoutHits`) |
 | ancient city | 16 loops: 6 round the piazza (30 m out), 6 in the streets (about 250 m), 4 beyond (about 480 m) | the past |
+| fountain | (-125.6, -59.1, 2): the Meta Sudans's axis, at the height of its falls. Full within the pool (8 m), then as 1/r, faded to nothing between 25 and 50 m from the axis (`FountainAtt`); no occlusion (the source is inside the drum); volume 1.0 | the past |
 | wind | not placed (2D) | the ruin; in the past a little, rising with height |
 | birds | 5: two on the standing north wall's top, one on the broken inner ring to the south, two in trees on the piazza | the ruin; each sings 2.5-6 s, then is quiet 10-28 s |
 | modern city | 5 loops at the map's edges, about 700 m out | the ruin |

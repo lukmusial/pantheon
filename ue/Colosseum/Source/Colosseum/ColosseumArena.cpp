@@ -11,6 +11,7 @@
 #include "Engine/StaticMeshActor.h"
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
+#include "Misc/Crc.h"
 #include "GameFramework/PlayerController.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "TextureResource.h"
@@ -30,6 +31,10 @@ namespace
 	// the provocatores; each fighter two metres from the next
 	const int32 LineOrder[4] = {1, 0, 2, 3};
 	FVector2D LinePlace(int32 Slot, int32 Side) { return FVector2D(-700.0f + 200.0f * (2 * Slot + Side), 1450.0f); }
+	/** The quarter turn that ends a pair's way to their place: its radius along their way and across it (cm; each man comes in from that far outside his place), and how fast they go at its end (cm/s). */
+	constexpr float ArcRadius = 130.0f;
+	constexpr float ArcSide = 60.0f;
+	constexpr float ArcOut = 40.0f;
 
 	FVector Fwd(float Yaw) { return FVector(FMath::Cos(FMath::DegreesToRadians(Yaw)), FMath::Sin(FMath::DegreesToRadians(Yaw)), 0.0); }
 	FVector RightOf(float Yaw) { return Fwd(Yaw + 90.0f); }
@@ -111,6 +116,458 @@ namespace
 		G.Net = 1.0f;
 		return G;
 	}
+
+	// ----------------------------------------------------------------------
+	// The contact solve's shapes (SolveContact): each man as capsules round his joints, his shield as five slabs across
+	// its curve and a boss, his weapon as one to three thin capsules. Sizes are those of the drawn body (the MetaHuman
+	// male scaled to the figure's leg: head bone 64 cm above the hips, the helmet's top 22 cm above that) and of the
+	// kit's meshes (blender/gladiator_kit/bl_kit_more.py), a little generous where a capsule is rounder than the shape.
+	using EKind = AColosseumArena::EKind;
+	enum EPart : uint8 { PHead, PCrest, PTrunk, PChest, PUpperL, PUpperR, PForeL, PForeR, PFistL, PFistR, PThighL, PThighR, PShinL, PShinR, PFootL, PFootR,
+		PWeapon, PBoss };
+	struct FCap { FVector A, B; float R; uint8 Part; };
+	/** A box: middle, axes (X the face's normal, Y across the shield to its right, Z up it), half sizes. */
+	struct FSlab { FVector C, X, Y, Z, H; };
+	struct FShape
+	{
+		TArray<FCap, TInlineAllocator<24>> Caps;
+		TArray<FSlab, TInlineAllocator<5>> Slabs;
+		FVector Centre = FVector::ZeroVector;
+		float Radius = 0.0f;                     // everything of him is within this of Centre
+	};
+	/** The held shield's board by type: half width, half height, how far its edges curve back, its thickness (cm), and
+	 * its boss: how far forward of the face its middle is, its half length across, its radius. */
+	struct FBoard { float W, H, Sag, Thick, BossF, BossW, BossR; };
+	bool BoardOf(EKind K, FBoard& Out)
+	{
+		switch (K)
+		{
+		case EKind::Murmillo: case EKind::Secutor: Out = {32.0f, 51.0f, 8.5f, 1.2f, 3.5f, 4.0f, 5.0f}; return true;
+		case EKind::Provocator: Out = {31.0f, 45.0f, 9.0f, 1.4f, 1.0f, 2.0f, 4.0f}; return true;
+		case EKind::Thraex: Out = {26.0f, 29.0f, 2.5f, 1.2f, 1.5f, 1.5f, 3.0f}; return true;
+		case EKind::Hoplomachus: Out = {22.0f, 22.0f, 7.0f, 0.6f, 0.5f, 0.5f, 2.0f}; return true;
+		default: return false;
+		}
+	}
+	constexpr float GripBack = 5.0f;          // the shield's grip bar behind the middle of its face: in the fist
+	/** The blade's point from the middle of the fist (cm): along the blade and towards its inner edge (the sica's curve). */
+	FVector2D TipOf(EKind K)
+	{
+		switch (K)
+		{
+		case EKind::Thraex: return FVector2D(38.2f, 7.8f);       // the sica: 34 cm along its curve
+		case EKind::Hoplomachus: return FVector2D(132.0f, 0.0f); // the spear
+		case EKind::Retiarius: return FVector2D(171.0f, 0.0f);   // the trident, from the right hand's grip
+		default: return FVector2D(46.5f, 0.0f);                  // the gladius: a 40 cm blade beyond the guard
+		}
+	}
+
+	/** The nearest points of two segments. */
+	void SegSeg(const FVector& P1, const FVector& Q1, const FVector& P2, const FVector& Q2, FVector& C1, FVector& C2)
+	{
+		const FVector D1 = Q1 - P1, D2 = Q2 - P2, R = P1 - P2;
+		const float A = float(D1 | D1), E = float(D2 | D2), F = float(D2 | R);
+		float S = 0.0f, T = 0.0f;
+		if (A < 1e-6f && E < 1e-6f) { C1 = P1; C2 = P2; return; }
+		if (A < 1e-6f) { T = FMath::Clamp(F / E, 0.0f, 1.0f); }
+		else
+		{
+			const float C = float(D1 | R);
+			if (E < 1e-6f) { S = FMath::Clamp(-C / A, 0.0f, 1.0f); }
+			else
+			{
+				const float B = float(D1 | D2), Den = A * E - B * B;
+				S = Den > 1e-6f ? FMath::Clamp((B * F - C * E) / Den, 0.0f, 1.0f) : 0.0f;
+				T = (B * S + F) / E;
+				if (T < 0.0f) { T = 0.0f; S = FMath::Clamp(-C / A, 0.0f, 1.0f); }
+				else if (T > 1.0f) { T = 1.0f; S = FMath::Clamp((B - C) / A, 0.0f, 1.0f); }
+			}
+		}
+		C1 = P1 + D1 * S;
+		C2 = P2 + D2 * T;
+	}
+
+	/** Signed distance from P to a box (below 0 inside), and the outward direction there. */
+	float SlabDist(const FSlab& B, const FVector& P, FVector& N)
+	{
+		const FVector D = P - B.C;
+		const float L[3] = {float(D | B.X), float(D | B.Y), float(D | B.Z)};
+		const FVector Ax[3] = {B.X, B.Y, B.Z};
+		float Q[3];
+		bool bOut = false;
+		for (int32 i = 0; i < 3; ++i)
+		{
+			Q[i] = FMath::Abs(L[i]) - B.H[i];
+			bOut |= Q[i] > 0.0f;
+		}
+		if (bOut)
+		{
+			FVector O = FVector::ZeroVector;
+			for (int32 i = 0; i < 3; ++i)
+			{
+				O += Ax[i] * (FMath::Max(Q[i], 0.0f) * (L[i] < 0.0f ? -1.0f : 1.0f));
+			}
+			const float Len = float(O.Size());
+			N = O / FMath::Max(Len, 1e-4f);
+			return Len;
+		}
+		int32 k = Q[0] > Q[1] ? (Q[0] > Q[2] ? 0 : 2) : (Q[1] > Q[2] ? 1 : 2);
+		N = Ax[k] * (L[k] < 0.0f ? -1.0f : 1.0f);
+		return Q[k];
+	}
+
+	/** A capsule against a box: the least signed distance along its axis (convex in the parameter: a ternary search). */
+	float CapSlab(const FCap& C, const FSlab& B, FVector& N, FVector& At)
+	{
+		float Lo = 0.0f, Hi = 1.0f;
+		FVector Dummy;
+		for (int32 i = 0; i < 10; ++i)
+		{
+			const float M1 = Lo + (Hi - Lo) / 3.0f, M2 = Hi - (Hi - Lo) / 3.0f;
+			if (SlabDist(B, FMath::Lerp(C.A, C.B, M1), Dummy) < SlabDist(B, FMath::Lerp(C.A, C.B, M2), Dummy)) Hi = M2; else Lo = M1;
+		}
+		At = FMath::Lerp(C.A, C.B, 0.5f * (Lo + Hi));
+		return SlabDist(B, At, N) - C.R;
+	}
+
+	/** Capsule against capsule: the gap between their surfaces, and the direction from the second to the first. */
+	float CapCap(const FCap& C1, const FCap& C2, FVector& N, FVector& At1)
+	{
+		FVector P1, P2;
+		SegSeg(C1.A, C1.B, C2.A, C2.B, P1, P2);
+		const FVector D = P1 - P2;
+		const float L = float(D.Size());
+		N = L > 1e-4f ? D / L : FVector::UpVector;
+		At1 = P1;
+		return L - C1.R - C2.R;
+	}
+
+	/** A slab's edges and middle lines as thin capsules (a board against a board). */
+	void SlabWires(const FSlab& B, TArray<FCap, TInlineAllocator<8>>& Out)
+	{
+		const float T = B.H.X;
+		for (float y : {-1.0f, 1.0f})
+		{
+			Out.Add({B.C + B.Y * (y * B.H.Y) - B.Z * B.H.Z, B.C + B.Y * (y * B.H.Y) + B.Z * B.H.Z, T, PBoss});
+		}
+		for (float z : {-1.0f, 0.0f, 1.0f})
+		{
+			Out.Add({B.C - B.Y * B.H.Y + B.Z * (z * B.H.Z), B.C + B.Y * B.H.Y + B.Z * (z * B.H.Z), T, PBoss});
+		}
+	}
+
+	/** Everything of a man that can meet another, as posed (S); his weapon's shape is his type's. */
+	void BuildShape(const AColosseumArena::FSkel& S, FShape& Out)
+	{
+		Out.Caps.Reset();
+		Out.Slabs.Reset();
+		const EKind K = S.Kind;
+		const bool bRet = K == EKind::Retiarius;
+		const FVector Fwd = S.Fs;
+		// the head in its helmet (the bare head of the net fighter), the brim's reach in the radius; the crest above it
+		const float HeadR = bRet ? 11.0f : K == EKind::Murmillo ? 14.5f : K == EKind::Thraex || K == EKind::Hoplomachus ? 13.5f : 12.5f;
+		// (the helmets reach 12 cm below the head bone: their cheek guards and neck flare; measured on the kit)
+		Out.Caps.Add({S.Head + S.HeadUp * 2.0f + Fwd * 2.0f, S.Head + S.HeadUp * 9.0f + Fwd * 1.0f, HeadR, PHead});
+		if (K == EKind::Murmillo || K == EKind::Thraex || K == EKind::Hoplomachus)
+		{
+			Out.Caps.Add({S.Head + S.HeadUp * 21.0f - Fwd * 8.0f, S.Head + S.HeadUp * (K == EKind::Thraex ? 26.0f : 28.0f) + Fwd * 6.0f, 3.5f, PCrest});
+		}
+		// the trunk: pelvis to chest on the spine, and across the chest below the shoulders
+		Out.Caps.Add({S.Pelvis + S.Spine * 2.0f, S.Chest + S.Spine * 6.0f, 13.5f, PTrunk});
+		const FVector ChestC = S.Chest + S.Spine * 6.0f;
+		Out.Caps.Add({ChestC - S.Rs * 9.0f, ChestC + S.Rs * 9.0f, 10.5f, PChest});
+		// arms (the manica makes the sword arm, or the net fighter's left, a little thicker), legs, feet
+		for (int32 s = 0; s < 2; ++s)
+		{
+			const bool bManica = bRet ? s == 0 : s == 1;
+			Out.Caps.Add({S.Sh[s], S.Elbow[s], bManica ? 6.5f : 6.0f, uint8(PUpperL + s)});
+			Out.Caps.Add({S.Elbow[s], S.Hand[s], bManica ? 5.5f : 4.8f, uint8(PForeL + s)});
+			Out.Caps.Add({S.Hand[s], S.Hand[s], 4.8f, uint8(PFistL + s)});
+			const bool bQuilt = K == EKind::Thraex || K == EKind::Hoplomachus;
+			Out.Caps.Add({S.Hip[s], S.Knee[s], bQuilt ? 9.5f : 8.5f, uint8(PThighL + s)});
+			Out.Caps.Add({S.Knee[s], S.Ankle[s], bRet ? 5.8f : 6.8f, uint8(PShinL + s)});
+			Out.Caps.Add({S.Ankle[s] - Up * 3.0f, S.Toe[s] - Up * 1.0f, 4.0f, uint8(PFootL + s)});
+		}
+		// the weapon, along the figure's blade from the fist (the trident with the net: from its forward grip in the
+		// left fist, 60 cm up the shaft from the rear grip; in both hands: from the right fist towards the left)
+		const FVector Edge = S.BladeEdge;
+		if (bRet)
+		{
+			const bool bTwo = S.Net >= 0.5f;
+			const FVector Axis = bTwo ? (S.Hand[0] - S.Hand[1]).GetSafeNormal() : S.Blade;
+			const FVector Origin = bTwo ? S.Hand[1] : S.Hand[0] - Axis * 60.0f;
+			Out.Caps.Add({Origin - Axis * 12.0f, Origin + Axis * 150.0f, 1.6f, PWeapon});
+			Out.Caps.Add({Origin + Axis * 152.0f, Origin + Axis * 171.0f, 4.0f, PWeapon});
+		}
+		else if (K == EKind::Hoplomachus)
+		{
+			Out.Caps.Add({S.Hand[1] - S.Blade * 65.0f, S.Hand[1] + S.Blade * 107.0f, 1.4f, PWeapon});
+			Out.Caps.Add({S.Hand[1] + S.Blade * 107.0f, S.Hand[1] + S.Blade * 130.0f, 2.0f, PWeapon});
+		}
+		else if (K == EKind::Thraex)
+		{
+			// the sica: 13 cm straight beyond the guard, then curving 45 degrees towards its inner edge
+			auto P = [&](float X, float E) { return S.Hand[1] + S.Blade * X + Edge * E; };
+			Out.Caps.Add({P(6.0f, 0.0f), P(19.0f, 0.0f), 1.5f, PWeapon});
+			Out.Caps.Add({P(19.0f, 0.0f), P(29.5f, 2.0f), 1.3f, PWeapon});
+			Out.Caps.Add({P(29.5f, 2.0f), P(38.2f, 7.8f), 0.9f, PWeapon});
+		}
+		else
+		{
+			Out.Caps.Add({S.Hand[1] + S.Blade * 6.0f, S.Hand[1] + S.Blade * 46.5f, 1.4f, PWeapon});
+		}
+		// the shield: five slabs across its curved board, and the boss
+		FBoard Bd;
+		if (!S.bShieldDropped && BoardOf(K, Bd))
+		{
+			const FVector F = S.ShieldF.GetSafeNormal(), U = S.ShieldU.GetSafeNormal(), R = FVector::CrossProduct(U, F).GetSafeNormal();
+			for (int32 i = 0; i < 5; ++i)
+			{
+				const float Y0 = -Bd.W + 2.0f * Bd.W * i / 5.0f, Y1 = Y0 + 2.0f * Bd.W / 5.0f;
+				auto Face = [&Bd](float Y) { return -Bd.Sag * FMath::Square(Y / Bd.W); };
+				const float Front = FMath::Max(Face(Y0), Face(Y1)) + 0.5f;                       // the rim stands a little proud
+				const float Back = FMath::Min(Face(Y0), Face(Y1)) - Bd.Thick - 0.5f;
+				FSlab Sl;
+				Sl.C = S.ShieldC + F * (0.5f * (Front + Back)) + R * (0.5f * (Y0 + Y1));
+				Sl.X = F; Sl.Y = R; Sl.Z = U;
+				Sl.H = FVector(0.5f * (Front - Back), 0.5f * (Y1 - Y0) + (i == 0 || i == 4 ? 0.5f : 0.0f), Bd.H + 1.0f);   // the rim's roll round the edge
+				if (i == 0 || i == 4)
+				{
+					Sl.C += R * (i == 0 ? -0.5f : 0.5f);
+				}
+				Out.Slabs.Add(Sl);
+			}
+			Out.Caps.Add({S.ShieldC + F * Bd.BossF - R * Bd.BossW, S.ShieldC + F * Bd.BossF + R * Bd.BossW, Bd.BossR, PBoss});
+		}
+		// a sphere round all of it, for a quick first test
+		FVector C = S.Pelvis + S.Spine * 30.0f;
+		float Rad = 0.0f;
+		for (const FCap& Cp : Out.Caps)
+		{
+			Rad = FMath::Max(Rad, FMath::Max(float(FVector::Dist(C, Cp.A)), float(FVector::Dist(C, Cp.B))) + Cp.R);
+		}
+		for (const FSlab& Sl : Out.Slabs)
+		{
+			Rad = FMath::Max(Rad, float(FVector::Dist(C, Sl.C)) + float(Sl.H.Size()));
+		}
+		Out.Centre = C;
+		Out.Radius = Rad;
+	}
+
+	/** The nearest contact between one man's shape and another's: the gap (cm, below 0 through), the direction to
+	 * move the first away from the second, the parts that meet (a slab is PBoss + 1 + its index, as a part). */
+	struct FContact { float Gap = 1e9f; FVector N = FVector::UpVector; FVector At = FVector::ZeroVector; int32 PartA = -1, PartB = -1; };
+	constexpr int32 PSlab = 32;
+	/** All contacts under Margin between shapes A and B (filter: which part pairs count). */
+	template <typename TFilter>
+	void Contacts(const FShape& A, const FShape& B, float Margin, TFilter Filter, TArray<FContact, TInlineAllocator<16>>& Out)
+	{
+		if (FVector::Dist(A.Centre, B.Centre) > A.Radius + B.Radius + Margin)
+		{
+			return;
+		}
+		auto Push = [&](float G, const FVector& N, const FVector& At, int32 Pa, int32 Pb)
+		{
+			if (G < Margin)
+			{
+				Out.Add({G, N, At, Pa, Pb});
+			}
+		};
+		FVector N, At;
+		for (const FCap& Ca : A.Caps)
+		{
+			for (const FCap& Cb : B.Caps)
+			{
+				if (!Filter(Ca.Part, Cb.Part))
+				{
+					continue;
+				}
+				// a cheap bound first: the segments' middles
+				const float Reach = 0.5f * float(FVector::Dist(Ca.A, Ca.B) + FVector::Dist(Cb.A, Cb.B)) + Ca.R + Cb.R + Margin;
+				if (FVector::DistSquared(0.5f * (Ca.A + Ca.B), 0.5f * (Cb.A + Cb.B)) > Reach * Reach)
+				{
+					continue;
+				}
+				const float G = CapCap(Ca, Cb, N, At);
+				Push(G, N, At, Ca.Part, Cb.Part);
+			}
+			for (int32 j = 0; j < B.Slabs.Num(); ++j)
+			{
+				if (!Filter(Ca.Part, PSlab + j))
+				{
+					continue;
+				}
+				const FSlab& Sb = B.Slabs[j];
+				const float Reach = 0.5f * float(FVector::Dist(Ca.A, Ca.B)) + float(Sb.H.Size()) + Ca.R + Margin;
+				if (FVector::DistSquared(0.5f * (Ca.A + Ca.B), Sb.C) > Reach * Reach)
+				{
+					continue;
+				}
+				const float G = CapSlab(Ca, Sb, N, At);
+				Push(G, N, At, Ca.Part, PSlab + j);
+			}
+		}
+		for (int32 i = 0; i < A.Slabs.Num(); ++i)
+		{
+			const FSlab& Sa = A.Slabs[i];
+			for (const FCap& Cb : B.Caps)
+			{
+				if (!Filter(PSlab + i, Cb.Part))
+				{
+					continue;
+				}
+				const float Reach = 0.5f * float(FVector::Dist(Cb.A, Cb.B)) + float(Sa.H.Size()) + Cb.R + Margin;
+				if (FVector::DistSquared(0.5f * (Cb.A + Cb.B), Sa.C) > Reach * Reach)
+				{
+					continue;
+				}
+				const float G = CapSlab(Cb, Sa, N, At);
+				Push(G, -N, At, PSlab + i, Cb.Part);
+			}
+			for (int32 j = 0; j < B.Slabs.Num(); ++j)
+			{
+				if (!Filter(PSlab + i, PSlab + j))
+				{
+					continue;
+				}
+				const FSlab& Sb = B.Slabs[j];
+				if (FVector::Dist(Sa.C, Sb.C) > float(Sa.H.Size() + Sb.H.Size()) + Margin)
+				{
+					continue;
+				}
+				// board against board: each one's edges and middle lines against the other's slab
+				TArray<FCap, TInlineAllocator<8>> W;
+				SlabWires(Sa, W);
+				for (const FCap& Wa : W)
+				{
+					const float G = CapSlab(Wa, Sb, N, At);
+					Push(G, N, At, PSlab + i, PSlab + j);
+				}
+				W.Reset();
+				SlabWires(Sb, W);
+				for (const FCap& Wb : W)
+				{
+					const float G = CapSlab(Wb, Sa, N, At);
+					Push(G, -N, At, PSlab + i, PSlab + j);
+				}
+			}
+		}
+	}
+	bool IsShieldPart(int32 P) { return P >= PSlab || P == PBoss; }
+
+	const FCap* PartCap(const FShape& X, int32 Part)
+	{
+		for (const FCap& C : X.Caps)
+		{
+			if (C.Part == Part)
+			{
+				return &C;
+			}
+		}
+		return nullptr;
+	}
+
+	/** A mark on a man's body: the point of his skin (the solve's capsule round that part), within the given stretch of
+	 * it, nearest From (biased to one side by Bias), its outward normal, and the part. */
+	bool BodyMark(AColosseumArena::EAim Aim, const AColosseumArena::FSkel& S, const FShape& X, const FVector& From, FVector& Out, FVector& N, int32& Part)
+	{
+		using EA = AColosseumArena::EAim;
+		float U0 = 0.35f, U1 = 0.7f;
+		FVector Bias = FVector::ZeroVector;
+		switch (Aim)
+		{
+		case EA::LeftKnee: Part = PThighL; U0 = 0.65f; U1 = 0.92f; break;
+		case EA::Shin: Part = PShinL; U0 = 0.12f; U1 = 0.4f; break;
+		case EA::Flank: Part = PTrunk; U0 = 0.25f; U1 = 0.5f; break;     // belly and ribs on the side the blade comes from (his shield beaten off it)
+		case EA::Shoulder: Part = PChest; U0 = 0.0f; U1 = 1.0f; break;     // the breast and shoulder on the blade's side, over his guard
+		case EA::Face: Part = PHead; U0 = 0.2f; U1 = 0.6f; break;
+		default:
+		{
+			// the thigh nearer the blade
+			const FCap* L = PartCap(X, PThighL);
+			const FCap* R = PartCap(X, PThighR);
+			Part = L && R && FVector::DistSquared(0.5f * (L->A + L->B), From) < FVector::DistSquared(0.5f * (R->A + R->B), From) ? PThighL : PThighR;
+			U0 = 0.3f; U1 = 0.65f;
+			break;
+		}
+		}
+		const FCap* C = PartCap(X, Part);
+		if (!C)
+		{
+			return false;
+		}
+		const FVector Ax = C->B - C->A;
+		const FVector Toward = From + Bias;
+		const float L2 = FMath::Max(float(Ax.SizeSquared()), 1e-3f);
+		const float T = FMath::Clamp(float((Toward - C->A) | Ax) / L2, U0, U1);
+		const FVector P = C->A + Ax * T;
+		FVector Side = Toward - P;
+		const FVector AxN = Ax.GetSafeNormal();
+		Side -= AxN * (Side | AxN);
+		N = Side.GetSafeNormal();
+		if (N.IsNearlyZero())
+		{
+			N = (From - P).GetSafeNormal();
+		}
+		Out = P + N * C->R;
+		return true;
+	}
+
+	/** A blade's segment against a man's shield: does it pass through the board? */
+	bool ThroughShield(const FShape& X, const FVector& A, const FVector& B, float R)
+	{
+		const FCap Seg{A, B, R, PWeapon};
+		FVector N, At;
+		for (const FSlab& Sl : X.Slabs)
+		{
+			if (CapSlab(Seg, Sl, N, At) < 0.0f)
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/** Where a blow meant for Toward meets his shield's face: on the line from From, kept inside the rim. */
+	bool ShieldMark(const AColosseumArena::FSkel& S, const FVector& From, const FVector& Toward, FVector& Out, FVector& N)
+	{
+		FBoard Bd;
+		if (S.bShieldDropped || !BoardOf(S.Kind, Bd))
+		{
+			return false;
+		}
+		const FVector F = S.ShieldF.GetSafeNormal(), U = S.ShieldU.GetSafeNormal(), R = FVector::CrossProduct(U, F).GetSafeNormal();
+		const FVector D = Toward - From;
+		const float Den = float(D | F);
+		FVector P = Toward;
+		if (Den < -1e-3f)
+		{
+			P = From + D * FMath::Clamp(float((S.ShieldC - From) | F) / Den, 0.0f, 1.3f);
+		}
+		const float Y = FMath::Clamp(float((P - S.ShieldC) | R), -(Bd.W - 7.0f), Bd.W - 7.0f);
+		const float Z = FMath::Clamp(float((P - S.ShieldC) | U), -(Bd.H - 7.0f), Bd.H - 7.0f);
+		Out = S.ShieldC + R * Y + U * Z + F * (0.5f - Bd.Sag * FMath::Square(Y / Bd.W));
+		N = F;
+		return true;
+	}
+
+	/** The candidates for a mark, most wanted first. */
+	TArray<AColosseumArena::EAim, TInlineAllocator<3>> MarksFor(AColosseumArena::EAim Aim)
+	{
+		using EA = AColosseumArena::EAim;
+		switch (Aim)
+		{
+		case EA::Flank: return {EA::Flank, EA::RightThigh, EA::Shoulder};
+		case EA::Shoulder: return {EA::Shoulder, EA::Flank, EA::RightThigh};
+		case EA::Face: return {EA::Face, EA::Shoulder, EA::Flank};
+		case EA::LeftKnee: return {EA::LeftKnee, EA::RightThigh, EA::Shin};
+		case EA::Shin: return {EA::Shin, EA::LeftKnee, EA::RightThigh};
+		default: return {EA::RightThigh, EA::Flank, EA::LeftKnee};
+		}
+	}
+
+	/** The weapon hand(s): the net fighter holds the trident in his left until the net is cast, then in both. */
+	int32 WeaponHand(const AColosseumArena::FSkel& S) { return S.Kind == EKind::Retiarius && S.Net < 0.5f ? 0 : 1; }
 }
 
 AColosseumArena::FPose AColosseumArena::FPose::Lerp(const FPose& B, float T) const
@@ -457,7 +914,8 @@ void AColosseumArena::BuildMoves()
 		}
 	}
 	// the reactions: a stagger with the guard broken; a fall (knee, hip, back: 0.7 s to the pelvis down, the shield
-	// arm under him with it); getting up shield first, or only to a knee (the appeal)
+	// going down with him and tipping back over his left side; Joints keeps every part of him above the sand);
+	// getting up shield first, or only to a knee (the appeal)
 	for (EKind K : {EKind::Murmillo, EKind::Thraex, EKind::Secutor, EKind::Hoplomachus, EKind::Provocator, EKind::Retiarius})
 	{
 		const FPose G = GuardOf(K);
@@ -469,11 +927,11 @@ void AColosseumArena::BuildMoves()
 		  .Back(1.00f).Info(0.0f, 0, 1, 0.0f, 0.0f, 0.0f, false);
 		R.Add(St.M);
 		auto DownPose = [](FP& P) { P.Kneel = 0.0f; P.PelvisZ = 14; P.Lunge = -58; P.Lean = -58; P.Head = 26; P.LeftFwd = 30; P.Front = -38; P.Rear = -22;
-			P.L = FVector(-62, 34, 16); P.R = FVector(-20, -48, 26); P.Blade = FVector(0.8, -0.5, -0.3); P.Tilt = -75; };
+			P.L = FVector(-66, 54, 10); P.R = FVector(-20, -48, 26); P.Blade = FVector(0.8, -0.5, -0.3); P.Tilt = -75; };
 		FMaker Fa(TEXT("fall"), G);
 		Fa.At(0.10f, [](FP& P) { P.Lean = -14; P.R = FVector(20, -55, 118); P.L = FVector(10, 42, 100); P.Head = -10; })
 		  .At(0.32f, [](FP& P) { P.Kneel = 1.0f; P.PelvisZ = 50; P.Lunge = -16; P.Lean = -12; P.L = FVector(0, 42, 70); P.R = FVector(15, -50, 88); P.Front = -12; })
-		  .At(0.68f, [](FP& P) { P.Kneel = 0.4f; P.PelvisZ = 22; P.Lunge = -40; P.Lean = -30; P.L = FVector(-40, 40, 24); P.Head = 12; P.Tilt = -50; P.Front = -30; P.Rear = -15; })
+		  .At(0.68f, [](FP& P) { P.Kneel = 0.4f; P.PelvisZ = 22; P.Lunge = -40; P.Lean = -30; P.L = FVector(-42, 52, 26); P.Head = 12; P.Tilt = -50; P.Front = -30; P.Rear = -15; })
 		  .At(0.92f, DownPose)
 		  .Hold(8.0f).Info(0.0f, 0, 1, 0.0f, 0.0f, 0.0f, false);
 		R.Add(Fa.M);
@@ -673,6 +1131,50 @@ void AColosseumArena::BuildMoves()
 			A.Add(M->M);
 		}
 	}
+
+	// The blows' marks (AimBlow): where each lands when it gets through, and from when in the move the hand is steered
+	// to it. A blow that is read stops on the shield instead. Contact (a shield blow, a shove) pushes and staggers but
+	// no longer puts a man down, and the trip and the throw from the clinch are left out: a man goes down only from a
+	// wound that is seen to land.
+	using EA = EAim;
+	struct FMark { const TCHAR* Name; EKind Kind; EA Aim; };
+	const FMark Marks[] = {
+		{TEXT("thrust"), EKind::Murmillo, EA::Flank}, {TEXT("thrust"), EKind::Secutor, EA::Flank}, {TEXT("thrust"), EKind::Provocator, EA::Flank},
+		{TEXT("over the rim"), EKind::Murmillo, EA::Shoulder}, {TEXT("over the rim"), EKind::Secutor, EA::Shoulder}, {TEXT("over the rim"), EKind::Provocator, EA::Shoulder},
+		{TEXT("cross thrust"), EKind::Provocator, EA::Flank}, {TEXT("low thrust"), EKind::Provocator, EA::RightThigh},
+		{TEXT("hook"), EKind::Thraex, EA::LeftKnee}, {TEXT("rising thrust"), EKind::Thraex, EA::RightThigh}, {TEXT("draw cut"), EKind::Thraex, EA::Shoulder},
+		{TEXT("double step"), EKind::Thraex, EA::LeftKnee},
+		{TEXT("low thrust"), EKind::Hoplomachus, EA::RightThigh}, {TEXT("high thrust"), EKind::Hoplomachus, EA::Shoulder},
+		{TEXT("feint high, low"), EKind::Hoplomachus, EA::RightThigh}, {TEXT("stop thrust"), EKind::Hoplomachus, EA::Shoulder},
+		{TEXT("high jab"), EKind::Retiarius, EA::Shoulder}, {TEXT("low jab"), EKind::Retiarius, EA::RightThigh}, {TEXT("jabs"), EKind::Retiarius, EA::Shield},
+	};
+	for (TPair<EKind, TArray<FMove>>& Kv : Attacks)
+	{
+		for (FMove& M : Kv.Value)
+		{
+			if (M.Contact)
+			{
+				M.Hit = 0.0f;
+				if (M.Name == TEXT("trip") || M.Name == TEXT("clinch throw"))
+				{
+					M.Weight = 0.0f;
+				}
+				continue;
+			}
+			for (const FMark& Mk : Marks)
+			{
+				if (Mk.Kind == Kv.Key && M.Name == Mk.Name)
+				{
+					M.Aim = uint8(Mk.Aim);
+					M.AimFrom = 0.45f * M.Impact;
+					if (Mk.Aim == EA::Shield)
+					{
+						M.Hit = 0.0f;
+					}
+				}
+			}
+		}
+	}
 }
 
 void AColosseumArena::TestOpponent(FBout& B, FFigure& F, FFigure& O, float Dt)
@@ -857,6 +1359,7 @@ void AColosseumArena::BeginPlay()
 	{
 		B.Mid = 0.5f * (Figures[B.A].Pos + Figures[B.B].Pos);
 		B.Gap = B.GapGoal = FVector2D::Distance(Figures[B.A].Pos, Figures[B.B].Pos);
+		B.Far = float(FVector2D::Distance(B.Home, B.Mid));
 		B.Phase = EPhase::Approach;     // until the film holds them for the salute
 	}
 	bReady = true;
@@ -878,9 +1381,13 @@ void AColosseumArena::SpawnBodies()
 	{
 		return;
 	}
-	USkeletalMesh* Mesh = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/Runtime/Gladiators/Gladiator_FullBody.Gladiator_FullBody"));
-	UMaterialInterface* Skin = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Runtime/Gladiators/M_GhostSkin.M_GhostSkin"));
-	if (!Mesh || !Skin)
+	// The fighters are living men by default: solid, lit, in skin and their kit's own materials, no mist
+	// (AGhostGladiator::SetLook). -ColosseumGhostFighters: the mist ghosts as they were, for comparison.
+	const bool bGhost = FParse::Param(FCommandLine::Get(), TEXT("ColosseumGhostFighters"));
+	USkeletalMesh* Mesh = LoadObject<USkeletalMesh>(nullptr, bGhost ? TEXT("/Game/Runtime/Gladiators/Gladiator_FullBody.Gladiator_FullBody")
+	                                                                : TEXT("/Game/Runtime/Gladiators/SK_Gladiator.SK_Gladiator"));
+	UMaterialInterface* Skin = bGhost ? LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Runtime/Gladiators/M_GhostSkin.M_GhostSkin")) : nullptr;
+	if (!Mesh || (bGhost && !Skin))
 	{
 		UE_LOG(LogTemp, Warning, TEXT("Colosseum: no gladiator body or ghost skin (ue/build.sh gladiators); the mist alone"));
 		return;
@@ -896,6 +1403,14 @@ void AColosseumArena::SpawnBodies()
 			continue;
 		}
 		G->Dress(Figures[i].Kind, TEXT("/Game/Runtime/Gladiators/Kit"));
+		if (!bGhost)
+		{
+			G->SetLook(Figures[i].Kind, i);
+			G->SetShown(bShown);
+			SetMist(i, false);
+			Bodies.Add(G);
+			continue;
+		}
 		// the man and his kit: one instance each; metal and leather read denser and a shade cooler than the man
 		UMaterialInstanceDynamic* BodyM = UMaterialInstanceDynamic::Create(Skin, G);
 		UMaterialInstanceDynamic* KitM = UMaterialInstanceDynamic::Create(Skin, G);
@@ -1008,8 +1523,65 @@ FVector AColosseumArena::GetFightCentre(int32 Bout) const
 	return FVector(0.5f * (Figures[B.A].Pos + Figures[B.B].Pos), 0.0);
 }
 
+void AColosseumArena::ResetFights()
+{
+	// Everything the fights carry from one moment to the next, back to how BeginPlay left it: the arena ticks while
+	// the levels load (10.6 to 11 s, never the same twice), and the pairs walk to their places and fight in that time,
+	// drawing on their bouts' random streams and moving their timers, wounds, nets and balance. From here on the
+	// course depends on nothing but the ticks that follow, so the film is the same on every run.
+	Clock = 0.0f;
+	for (FFigure& F : Figures)
+	{
+		FFigure Fresh;
+		Fresh.Kind = F.Kind;
+		Fresh.Bout = F.Bout;
+		Fresh.Quad = F.Quad;
+		Fresh.Mist = F.Mist;
+		Fresh.Pos = Fresh.Goal = F.Pos;
+		Fresh.Yaw = Fresh.GoalYaw = F.Yaw;
+		Fresh.Seed = F.Seed;
+		Fresh.Stance = StanceOf(F.Kind);
+		Fresh.Base = GuardOf(F.Kind);
+		const FPose& G = Fresh.Base;
+		Fresh.PelvisZ.Set(G.PelvisZ); Fresh.Lunge.Set(G.Lunge); Fresh.Front.Set(G.Front); Fresh.Rear.Set(G.Rear); Fresh.Lean.Set(G.Lean);
+		Fresh.LeftFwd.Set(G.LeftFwd); Fresh.Head.Set(G.Head); Fresh.Kneel.Set(G.Kneel); Fresh.Tilt.Set(G.Tilt); Fresh.Net.Set(G.Net);
+		Fresh.R.Set(G.R); Fresh.L.Set(G.L); Fresh.Blade.Set(G.Blade);
+		Fresh.Shown = G;
+		Fresh.Body = F.Pos;
+		F = Fresh;
+	}
+	for (int32 b = 0; b < Bouts.Num(); ++b)
+	{
+		FBout& B = Bouts[b];
+		FBout Fresh;
+		Fresh.A = B.A;
+		Fresh.B = B.B;
+		Fresh.Home = Fresh.MidGoal = B.Home;
+		Fresh.Range = B.Range;
+		Fresh.Rand.Initialize(130 + 17 * b);
+		Fresh.PhaseLength = Fresh.Rand.FRandRange(2.0f, 4.0f);
+		Fresh.SinceRest = Fresh.Rand.FRandRange(0.0f, 40.0f);
+		Fresh.OrbitRate = (b % 2 ? -1.0f : 1.0f) * Fresh.Rand.FRandRange(0.15f, 0.3f);
+		B = Fresh;
+		B.Mid = 0.5f * (Figures[B.A].Pos + Figures[B.B].Pos);
+		B.Gap = B.GapGoal = FVector2D::Distance(Figures[B.A].Pos, Figures[B.B].Pos);
+		B.Far = float(FVector2D::Distance(B.Home, B.Mid));
+	}
+	for (AGhostGladiator* G : Bodies)
+	{
+		if (G)
+		{
+			G->ResetMotion();
+		}
+	}
+}
+
 void AColosseumArena::HoldSalute(bool bInstant)
 {
+	if (bInstant && !Figures.IsEmpty() && !Bouts.IsEmpty())
+	{
+		ResetFights();
+	}
 	bSaluting = true;
 	bSaluteRaised = false;
 	for (int32 Slot = 0; Slot < 4; ++Slot)
@@ -1024,7 +1596,12 @@ void AColosseumArena::HoldSalute(bool bInstant)
 			F.Pos = F.Goal = LinePlace(Slot, s);
 			F.Vel = FVector2D::ZeroVector;
 			F.Yaw = F.GoalYaw = YawTo(F.Pos, ImperialBox);
+			F.YawVel = 0.0f;
 			F.bFeetKnown = false;
+			F.bStride = false;
+			F.Travel = 0.0f;
+			F.Carry.Set(0.0f);
+			F.Salute.Set(0.25f);        // already at attention, so the feet are set down side by side
 		}
 	}
 }
@@ -1034,8 +1611,8 @@ void AColosseumArena::StartProgramme()
 	float Minutes = FightLength / 60.0f;
 	FParse::Value(FCommandLine::Get(), TEXT("ColosseumFightMinutes="), Minutes);
 	FightLength = FMath::Max(0.5f, Minutes) * 60.0f;
-	// they begin in the line (BeginPlay puts them there)
-	HoldSalute(false);
+	// they begin in the line (BeginPlay puts them there), at attention
+	HoldSalute(true);
 	Programme = EProgramme::ToLine;
 	ProgrammeTime = 0.0f;
 }
@@ -1058,13 +1635,18 @@ void AColosseumArena::TickProgramme(float Dt)
 	{
 	case EProgramme::ToLine:
 	{
-		// a walk back to the line: on to the greeting once all eight stand in their places (or after a minute)
+		// a walk back to the line: on to the greeting once all eight stand in their places (or after a minute):
+		// there, done with their stride, facing the box, and both feet down for half a second
 		bool bAll = true;
 		for (int32 Slot = 0; Slot < 4; ++Slot)
 		{
 			const FBout& B = Bouts[LineOrder[Slot]];
-			bAll &= FVector2D::Distance(Figures[B.A].Pos, LinePlace(Slot, 0)) < 40.0f;
-			bAll &= FVector2D::Distance(Figures[B.B].Pos, LinePlace(Slot, 1)) < 40.0f;
+			for (int32 s = 0; s < 2; ++s)
+			{
+				const FFigure& F = Figures[s == 0 ? B.A : B.B];
+				bAll &= FVector2D::Distance(F.Pos, LinePlace(Slot, s)) < 40.0f;
+				bAll &= bOldFeet || (!F.bStride && F.Quiet > 0.5f && FMath::Abs(FMath::FindDeltaAngleDegrees(F.Yaw, YawTo(F.Pos, ImperialBox))) < 15.0f);
+			}
 		}
 		if (bAll || ProgrammeTime > 60.0f)
 		{
@@ -1137,8 +1719,19 @@ void AColosseumArena::StartBout()
 		B.Orbit = FMath::Atan2(FB.Pos.Y - FA.Pos.Y, FB.Pos.X - FA.Pos.X);
 		B.Phase = EPhase::Approach;
 		B.PhaseTime = 0.0f;
-		// a jog to their place, there about five seconds after the call (the film's shots expect them there)
-		B.ApproachSpeed = FMath::Clamp(float(FVector2D::Distance(B.Home, B.Mid)) / 4.6f, 220.0f, 520.0f);
+		// a light jog to their place: 2.6 m/s for the pair that have a few metres to go, 3.2 m/s for those who
+		// cross the arena (25 m or so in nine to ten seconds)
+		B.Far = float(FVector2D::Distance(B.Home, B.Mid));
+		B.ApproachSpeed = FMath::Clamp(B.Far / 6.5f, 260.0f, 320.0f);
+		B.Pace = 0.0f;
+		B.Arc = -1.0f;
+	}
+	// the pairs do not all turn in the same instant, and the two whose ways cross just off the line (the pair going
+	// north across the arena, and the pair going east) are kept a second apart there
+	static const float Departs[4] = {0.15f, 0.3f, 0.75f, 0.0f};
+	for (int32 b = 0; b < Bouts.Num(); ++b)
+	{
+		Bouts[b].Depart = Departs[b % 4];
 	}
 }
 
@@ -1146,11 +1739,23 @@ void AColosseumArena::ForceHit(int32 Bout)
 {
 	FBout& B = Bouts[FMath::Clamp(Bout, 0, Bouts.Num() - 1)];
 	B.bForceHit = true;
+	B.IntentFor = nullptr;
 	if (B.Phase == EPhase::Circle || B.Phase == EPhase::Break || B.Phase == EPhase::Rest)
 	{
 		Figures[B.A].Rest.Target = Figures[B.B].Rest.Target = 0.0f;
 		StartAttack(B);
 	}
+	else if (B.Phase == EPhase::Close && !bOldFeet)
+	{
+		// still closing in: the blow he was about to make gives way to the cue's (nothing of it has been seen yet)
+		StartAttack(B);
+	}
+	else if (B.Phase == EPhase::Attack && B.bWillHit && (!B.bLanded || B.Judge >= 0.0f) && !bOldFeet)
+	{
+		// a blow already on its way to land, its meeting not yet judged: it is the cue's (it fells him)
+		B.bDecisive = true;
+	}
+	// in the middle of a blow, a fall or an appeal: the cue's blow is the next one (StartAttack, or the chain in Attack)
 }
 
 // --------------------------------------------------------------------------
@@ -1172,21 +1777,35 @@ namespace
 		{
 			return &List[0];
 		}
-		auto Allowed = [&](int32 i) { return (!bRetiarius || i > 0) && (!bMustStrike || List[i].Hit > 0.0f); };
+		// a blow that must land (the film's cue) comes high, over his guard, where it is seen, when he has one
+		bool bHigh = false;
+		for (int32 i = 0; i < List.Num(); ++i)
+		{
+			bHigh |= bMustStrike && (!bRetiarius || i > 0) && List[i].Weight > 0.0f && List[i].Hit > 0.0f && List[i].Aim == uint8(AColosseumArena::EAim::Shoulder);
+		}
+		auto Allowed = [&](int32 i)
+		{
+			return (!bRetiarius || i > 0) && List[i].Weight > 0.0f && (!bMustStrike || List[i].Hit > 0.0f) && (!bHigh || List[i].Aim == uint8(AColosseumArena::EAim::Shoulder));
+		};
 		float Sum = 0.0f;
 		for (int32 i = 0; i < List.Num(); ++i)
 		{
 			Sum += Allowed(i) ? List[i].Weight : 0.0f;
 		}
 		float R = Rand.FRand() * Sum;
+		int32 Last = List.Num() - 1;
 		for (int32 i = 0; i < List.Num(); ++i)
 		{
-			if (Allowed(i) && (R -= List[i].Weight) <= 0.0f)
+			if (Allowed(i))
 			{
-				return &List[i];
+				Last = i;
+				if ((R -= List[i].Weight) <= 0.0f)
+				{
+					return &List[i];
+				}
 			}
 		}
-		return &List.Last();
+		return &List[Last];
 	}
 }
 
@@ -1198,6 +1817,12 @@ void AColosseumArena::StartAttack(FBout& B)
 	auto Keen = [](const FFigure& F) { return F.Kind == EKind::Secutor || F.Kind == EKind::Thraex ? 1.4f : (F.Kind == EKind::Retiarius && F.bHasNet ? 2.0f : 1.0f); };
 	const float KA = Keen(FA), KB = Keen(FB);
 	B.Attacker = B.Rand.FRand() * (KA + KB) < KA ? 0 : 1;
+	if (B.bForceHit && !bOldFeet)
+	{
+		// the film's cue: the net fighter strikes it with the trident from out of the sword's reach (his opponent's
+		// tall scutum leaves the secutor's sword little to land on); otherwise as drawn
+		B.Attacker = FA.Kind == EKind::Retiarius ? 0 : FB.Kind == EKind::Retiarius ? 1 : B.Attacker;
+	}
 	FFigure& Att = B.Attacker == 0 ? FA : FB;
 	// a forced hit (the film's cue) wants a blow that can land; a net cast counts, it is a capture
 	const FMove* M = Pick(Attacks.FindChecked(Att.Kind), Att.Kind == EKind::Retiarius, Att.bHasNet, B.bForceHit, B.Rand);
@@ -1262,6 +1887,12 @@ void AColosseumArena::Land(FBout& B, FFigure& Att, FFigure& Def)
 		{
 			Dir = (Dir + Flat(RightOf(Att.Yaw)) * 0.8f).GetSafeNormal();     // across the hip
 		}
+		if (M.Contact == 1 && !bDown)
+		{
+			// a shield blow takes him on his own shield: the board knocked back with it
+			Def.JoltDir = FVector(Dir, 0.0);
+			Def.Jolt.Target = FMath::Clamp(Speed / 25.0f, 3.0f, 7.0f);
+		}
 		Shove(Def, Dir, bDown ? FMath::Max(Speed, 240.0f) : Speed, bDown);
 		UE_LOG(LogTemp, Display, TEXT("Colosseum: %s lands, %.0f cm/s%s%s"), *M.Name, bDown ? FMath::Max(Speed, 240.0f) : Speed, bBraced ? TEXT(", braced") : TEXT(""), bDown ? TEXT(", down") : TEXT(""));
 		// and the man who shoves is checked a little by it
@@ -1284,6 +1915,13 @@ void AColosseumArena::Land(FBout& B, FFigure& Att, FFigure& Def)
 			++Clashes; ++B.Clashes;
 			Excitement = FMath::Min(1.0f, Excitement + (bLead ? 0.08f : 0.04f));
 		}
+		return;
+	}
+	if (M.Aim && !bOldFeet)
+	{
+		// a blow with a mark: judged a moment after Impact by what the blade has met (DirectBout, SolveContact)
+		// (a blow that is to land is watched a little longer, and judged the moment its point is on the mark)
+		B.Judge = B.bWillHit ? 0.25f : 0.12f;
 		return;
 	}
 	const bool bHit = M.Hit > 0.0f && (B.bForceHit || B.Rand.FRand() < M.Hit);
@@ -1319,6 +1957,575 @@ void AColosseumArena::Land(FBout& B, FFigure& Att, FFigure& Def)
 	}
 }
 
+void AColosseumArena::Wound(FBout& B, FFigure& Att, FFigure& Def, bool bDecisive)
+{
+	// a blade on its mark: he flinches from it, the crowd rises, and a wave runs round the cavea from the side the blow
+	// was struck towards. Hard enough, he reels (the stagger) and a moment later his legs go (UpdateBalance: FallIn).
+	const bool bLead = B.A == 0;
+	const FVector2D Push = (Def.Pos - Att.Pos).GetSafeNormal();
+	// (only the blow that fells him answers the film's cue; a lesser wound leaves it standing for the next blow)
+	B.bForceHit = B.bForceHit && !bDecisive;
+	++Def.Wounds;
+	++Hits; ++B.Hits;
+	Excitement = FMath::Min(1.0f, Excitement + (bLead ? 0.55f : 0.35f));
+	if (bLead || WaveStrength < 0.5f)
+	{
+		WaveStrength = 1.0f;
+		WaveAngle = FMath::Atan2(Push.Y, Push.X);
+	}
+	Def.Hurt = 1.0f;
+	Def.Recoil.Target = 1.0f;
+	Def.JoltDir = Att.AimDir.GetSafeNormal();
+	if (bDecisive && Def.Balance == EBalance::Steady)
+	{
+		Def.Balance = EBalance::Stumble;
+		Def.BalanceTime = 0.0f;
+		Def.Action = &Reacts.FindChecked(Def.Kind)[0];
+		Def.ActionClock = 0.0f;
+		Def.FallIn = 0.5f;
+		Def.bFallCounted = true;
+		Def.PushVel += Push * 30.0f;          // the blow's weight: a short step back, not a shove
+		Def.BodyVel += Push * 45.0f;
+		Def.PushTime = 0.0f;
+		return;
+	}
+	// a wound he stands: he reels from it and the pair break apart
+	Def.Action = &Reacts.FindChecked(Def.Kind)[0];
+	Def.ActionClock = 0.25f;
+	B.Phase = EPhase::Break;
+	B.PhaseTime = 0.0f;
+	B.PhaseLength = B.Rand.FRandRange(2.5f, 3.5f);
+	B.MovesLeft = 0;
+}
+
+void AColosseumArena::AimBlow(FBout& B, FFigure& Att, FFigure& Def, float Dt)
+{
+	// A blow with a mark: from the move's AimFrom to its Impact the weapon hand is steered to where the point (the
+	// sica's: along its curve) lies on the mark, and held there a moment; then let go. The mark is a point of his skin
+	// the blade can reach past his shield's edge when the blow is to land, or the face of his shield where it is
+	// caught. The attacker is brought as near as his arm and blade need (Short, on the pair's gap).
+	const bool bAttack = B.Phase == EPhase::Attack;
+	const FMove* M = bAttack ? Att.Action : B.Next;
+	auto Fade = [&]()
+	{
+		Att.AimW *= FMath::Exp(-Dt / 0.06f);
+		if (Att.AimW < 0.01f)
+		{
+			Att.AimW = 0.0f;
+			Att.AimPart = -1;
+		}
+	};
+	auto FadeBeat = [&]() { Def.BeatW *= FMath::Exp(-Dt / 0.12f); if (Def.BeatW < 0.01f) Def.BeatW = 0.0f; };
+	if (!M || !M->Aim || bOldFeet || (B.Phase != EPhase::Attack && B.Phase != EPhase::Close))
+	{
+		Fade();
+		FadeBeat();
+		B.Short = 0.0f;
+		return;
+	}
+	FSkel AS, DS;
+	Joints(Att, AS);
+	Joints(Def, DS);
+	FShape DX, AX;
+	BuildShape(DS, DX);
+	BuildShape(AS, AX);
+	const int32 h = WeaponHand(AS);
+	const FVector Sh = AS.Sh[h];
+	const FVector2D Tip2 = TipOf(Att.Kind);
+	const FVector Fw = Fwd(Att.Yaw), Rt = RightOf(Att.Yaw);
+	const FPose AtImpact = M->Sample(M->Impact);
+	const FVector D0 = (AtImpact.Blade.X * Fw - AtImpact.Blade.Y * Rt + AtImpact.Blade.Z * Up).GetSafeNormal();
+	// how far his shoulder will come forward by Impact (the lunge and the lean), while he is still closing in
+	const float Ahead = bAttack ? 0.0f : 0.6f * AtImpact.Lunge + 50.0f * FMath::Sin(FMath::DegreesToRadians(FMath::Max(AtImpact.Lean - Att.Base.Lean, 0.0f)));
+	const FVector From = Sh + Fw * Ahead;
+	auto TipFrom = [&](const FVector& D, const FVector& Fore)
+	{
+		FVector E = Fore - D * (Fore | D);
+		E = E.SizeSquared() > 1e-4 ? E.GetSafeNormal() : FVector::CrossProduct(D, Rt).GetSafeNormal();
+		return D * Tip2.X + E * Tip2.Y;
+	};
+	// the blade's line to a mark, and the hand there, with the blade at least 40 degrees off the forearm (a fist)
+	auto Solve = [&](const FVector& Mark, const FVector& N, FVector& Hand, FVector& D)
+	{
+		D = ((Mark - From).GetSafeNormal() * 0.65f + D0 * 0.35f).GetSafeNormal();
+		const float In = float(D | N);
+		if (In > -0.35f)
+		{
+			D = (D - N * (In + 0.35f)).GetSafeNormal();      // into the surface, not along it
+		}
+		// (the forearm taken along the arm's line from the shoulder: it does not depend on last tick's hand, so the
+		// solve does not chase itself)
+		for (int32 k = 0; k < 3; ++k)
+		{
+			Hand = Mark - TipFrom(D, (Mark - Sh).GetSafeNormal());
+			const FVector Fore = (Hand - Sh).GetSafeNormal();
+			const float A = FMath::Acos(FMath::Clamp(float(Fore | D), -1.0f, 1.0f));
+			const float Lo = FMath::DegreesToRadians(42.0f);
+			if (A >= Lo || Att.Kind == EKind::Retiarius || Att.Kind == EKind::Hoplomachus)
+			{
+				break;
+			}
+			FVector Across = D - Fore * (Fore | D);
+			Across = Across.SizeSquared() > 1e-3 ? Across.GetSafeNormal() : (Up - Fore * (Fore | Up)).GetSafeNormal();
+			D = (Fore * FMath::Cos(Lo) + Across * FMath::Sin(Lo)).GetSafeNormal();
+		}
+		Hand = Mark - TipFrom(D, (Hand - Sh).GetSafeNormal());
+		// his own shield in the way of the blade or the forearm: the blow comes over its rim, or round its edge on his
+		// sword side, the hand lifted (or carried out) until it is clear
+		if (!AX.Slabs.IsEmpty())
+		{
+			auto Blocked = [&](const FVector& Hd, const FVector& Dd)
+			{
+				return ThroughShield(AX, Hd + Dd * 6.0f, Mark, 2.5f) || ThroughShield(AX, Sh + (Hd - Sh) * 0.35f, Hd, 5.5f);
+			};
+			if (Blocked(Hand, D))
+			{
+				const FVector Ways[2] = {Up, Rt};
+				bool bDone = false;
+				for (int32 k = 1; k <= 5 && !bDone; ++k)
+				{
+					for (const FVector& W : Ways)
+					{
+						const FVector Lift = Hand + W * (10.0f * k);
+						const FVector D2 = (Mark - Lift).GetSafeNormal();
+						const FVector H2 = Mark - TipFrom(D2, (Lift - Sh).GetSafeNormal());
+						if (!Blocked(H2, D2))
+						{
+							Hand = H2;
+							D = D2;
+							bDone = true;
+							break;
+						}
+					}
+				}
+			}
+		}
+	};
+	FVector Mark = FVector::ZeroVector, N = FVector::UpVector, Hand = FVector::ZeroVector, D = D0;
+	int32 Part = -1;
+	bool bSeen = false;
+	FVector BodyAt = DS.Pelvis + DS.Spine * 20.0f, BodyN = (From - BodyAt).GetSafeNormal();
+	bool bFirst = true;
+	for (EAim A : MarksFor(EAim(M->Aim == uint8(EAim::Shield) ? uint8(EAim::Flank) : M->Aim)))
+	{
+		FVector Mk, Nk, Hk, Dk;
+		int32 Pk;
+		if (!BodyMark(A, DS, DX, From, Mk, Nk, Pk))
+		{
+			continue;
+		}
+		if (bFirst)
+		{
+			BodyAt = Mk;
+			BodyN = Nk;
+			bFirst = false;
+		}
+		if (!B.bWillHit)
+		{
+			break;
+		}
+		// a little into the skin: the point goes in (the solve stops it at the surface)
+		Solve(Mk - Nk * 1.0f, Nk, Hk, Dk);
+		// (closing in, his guard is not yet beaten: the mark is taken as it will be, past the shield)
+		if (!bAttack || !ThroughShield(DX, Hk + Dk * 6.0f, Mk - Nk * 1.0f, 2.0f))
+		{
+			Mark = Mk - Nk * 1.0f; N = Nk; Hand = Hk; D = Dk; Part = Pk; bSeen = true;
+			break;
+		}
+	}
+	// a blow that is to land beats his guard: his shield is carried off the blade's line to the mark (aside to his
+	// left, up, down, or to his right, whichever is least and clears the line), with the blow's timing a little ahead
+	// of it, and comes back after. Tried on his shield's slabs moved by each candidate, against the line from where
+	// the hand will be to the mark.
+	{
+		FBoard Bd;
+		FVector Beat = FVector::ZeroVector;
+		if (B.bWillHit && !DS.bShieldDropped && Def.BeatW < 0.05f && BoardOf(Def.Kind, Bd))
+		{
+			FVector Mk, Nk, Hk, Dk;
+			int32 Pk;
+			const EAim A0 = MarksFor(EAim(M->Aim == uint8(EAim::Shield) ? uint8(EAim::Flank) : M->Aim))[0];
+			if (BodyMark(A0, DS, DX, From, Mk, Nk, Pk))
+			{
+				Solve(Mk - Nk * 1.0f, Nk, Hk, Dk);
+				const FVector F = DS.ShieldF.GetSafeNormal(), U = DS.ShieldU.GetSafeNormal(), R = FVector::CrossProduct(U, F).GetSafeNormal();
+				const FVector Now = Def.BeatVec * Def.BeatW;
+				// (the line's start: a little behind the hand, so the arm's way in is clear too)
+				const FVector L0 = Hk - Dk * 10.0f, L1 = Mk;
+				auto Clear = [&](const FVector& V)
+				{
+					FShape Moved;
+					for (const FSlab& Sl : DX.Slabs)
+					{
+						FSlab M2 = Sl;
+						M2.C += V - Now;
+						Moved.Slabs.Add(M2);
+					}
+					return !ThroughShield(Moved, L0, L1, 6.0f);
+				};
+				if (!Clear(FVector::ZeroVector))
+				{
+					// (the film's cue: knocked as wide as it takes)
+					const float Most = B.bForceHit ? 80.0f : 50.0f;
+					const FVector Dirs[4] = {-R, U, -U, R};
+					const float Cost[4] = {1.0f, 1.1f, 1.4f, 1.7f};
+					float Best = 1e9f;
+					for (int32 d = 0; d < 4; ++d)
+					{
+						for (float Mag = 20.0f; Mag <= Most + 0.1f; Mag += 10.0f)
+						{
+							if (Mag * Cost[d] >= Best)
+							{
+								break;
+							}
+							if (Clear(Dirs[d] * Mag))
+							{
+								Best = Mag * Cost[d];
+								Beat = Dirs[d] * Mag;
+								break;
+							}
+						}
+					}
+					if (Beat.IsNearlyZero())
+					{
+						Beat = -R * Most;
+					}
+				}
+			}
+		}
+		// (chosen before the beat starts and kept through it, so the board goes one way)
+		if (B.bWillHit && Def.BeatW < 0.05f)
+		{
+			Def.BeatVec = Beat;
+		}
+		if (bAttack && B.bWillHit)
+		{
+			const float T = Att.ActionClock, T1 = M->Impact - 0.08f, T0 = FMath::Max(0.0f, FMath::Min(M->AimFrom, T1 - 0.05f) - 0.05f), Th = M->Impact + 0.3f;
+			Def.BeatW = T < T0 ? 0.0f : T < T1 ? Smooth((T - T0) / (T1 - T0)) : T < Th ? 1.0f : 1.0f - Smooth((T - Th) / 0.35f);
+		}
+		else
+		{
+			FadeBeat();
+		}
+	}
+	if (!bSeen)
+	{
+		// caught on his shield, on the blow's line to his body (no shield: the blow falls short of him)
+		if (ShieldMark(DS, From, BodyAt, Mark, N))
+		{
+			Part = PSlab;
+		}
+		else
+		{
+			Mark = BodyAt + BodyN * 12.0f;
+			N = BodyN;
+			Part = -1;
+		}
+		Solve(Mark, N, Hand, D);
+	}
+	Att.AimMark = Mark;
+	Att.AimPart = Part;
+	// (followed, not jumped to: the mark moves with him and his guard)
+	if (Att.AimW <= 0.0f)
+	{
+		Att.AimHand = Hand;
+		Att.AimDir = D;
+	}
+	else if (bAttack)
+	{
+		const float K = 1.0f - FMath::Exp(-Dt / 0.035f);
+		Att.AimHand += (Hand - Att.AimHand) * K;
+		Att.AimDir = (Att.AimDir + (D - Att.AimDir) * K).GetSafeNormal();
+	}
+	if (bAttack && Att.ActionClock < M->Impact + (B.bWillHit ? 0.2f : 0.02f))
+	{
+		B.bMarkSeen = bSeen;
+	}
+	// how much nearer he must be: his arm reaches 50 cm from the shoulder (the drawn arm's length, a little short of
+	// straight); before Impact only
+	const float Need = float(FVector::Dist(Hand, From)) - 48.0f;
+	B.Need = bSeen ? Need : 0.0f;
+	const float Base = M->Gap - M->Close * Smooth(FMath::Clamp((bAttack ? Att.ActionClock : 0.0f) / FMath::Max(M->Length(), 0.01f), 0.0f, 1.0f));
+	const bool bBefore = !bAttack || Att.ActionClock < M->Impact + (B.bWillHit ? 0.2f : 0.0f);
+	if (bBefore)
+	{
+		// (negative: he stands off a little, so that the arm is out at the blow, not cramped at the shoulder)
+		const float Want = FMath::Clamp(Base - (B.Gap - Need), Tip2.X > 100.0f ? -15.0f : -40.0f, Tip2.X > 100.0f ? 150.0f : 90.0f);
+		B.Short += (Want - B.Short) * (1.0f - FMath::Exp(-Dt / 0.06f));
+	}
+	if (!bAttack)
+	{
+		// closing in for the next blow: the last one's steer dies away (on its own hand) rather than snapping off
+		Fade();
+		return;
+	}
+	const float T = Att.ActionClock, T0 = FMath::Min(M->AimFrom, M->Impact - 0.05f), T1 = M->Impact;
+	const float Th = T1 + (B.bWillHit ? 0.22f : 0.12f), Tf = Th + 0.22f;
+	Att.AimW = T < T0 ? 0.0f : T < T1 ? Smooth((T - T0) / (T1 - T0)) : T < Th ? 1.0f : 1.0f - Smooth((T - Th) / (Tf - Th));
+}
+
+void AColosseumArena::SolveContact(FBout& B, float Dt)
+{
+	// The two men of a pair as capsules, boards and blades (BuildShape). Nothing of one may pass into the other, and
+	// nothing of a man into his own shield. Each pass finds what overlaps and moves the part that gives: a blade (its
+	// hand) out of what it meets, a forearm or fist the same, a shield's lower edge swung forward off his own legs or
+	// the board moved off his body; bodies and boards against each other push the two men apart. The hands' moves die
+	// away over 0.12 s once they are no longer needed. The last pass only measures.
+	FFigure* Fig[2] = {&Figures[B.A], &Figures[B.B]};
+	const float Decay = FMath::Exp(-Dt / 0.12f);
+	for (FFigure* F : Fig)
+	{
+		F->HandFix[0] *= Decay;
+		F->HandFix[1] *= Decay;
+		const float Back = FMath::DegreesToRadians(70.0f) * Dt;
+		F->ShieldSwing = F->ShieldSwing > 0.0f ? FMath::Max(0.0f, F->ShieldSwing - Back) : FMath::Min(0.0f, F->ShieldSwing + Back);
+	}
+	const bool bNear = FVector2D::Distance(Fig[0]->Body, Fig[1]->Body) < 420.0f;
+	FSkel S[2];
+	FShape X[2];
+	TArray<FContact, TInlineAllocator<16>> Cs;
+	// (margins cover what the capsules and the five flat slabs leave out of the drawn kit: the boards' curve between
+	// slabs and their raised rims, a blade's guard; measured against the drawn kit, tools in renders/glad_contact)
+	constexpr float OwnBodyMargin = 2.0f, OwnBladeMargin = 3.0f, BodyMargin = 1.5f, BladeMargin = 1.5f;
+	constexpr int32 Passes = 5;
+	float OwnClear[2] = {1e9f, 1e9f};
+	int32 OwnPart[2] = {-1, -1};
+	float Clear = 1e9f;
+	int32 ClearA = -1, ClearB = -1;
+	auto IsLeg = [](int32 P) { return P >= PThighL && P <= PFootR; };
+	for (int32 Pass = 0; Pass <= Passes; ++Pass)
+	{
+		const bool bMeasure = Pass == Passes;
+		for (int32 i = 0; i < 2; ++i)
+		{
+			Joints(*Fig[i], S[i]);
+			BuildShape(S[i], X[i]);
+		}
+		bool bAny = false;
+		// his own shield
+		for (int32 i = 0; i < 2; ++i)
+		{
+			FFigure& F = *Fig[i];
+			if (X[i].Slabs.IsEmpty())
+			{
+				continue;
+			}
+			const FVector U = S[i].ShieldU.GetSafeNormal(), Fn = S[i].ShieldF.GetSafeNormal();
+			const FVector Grip = S[i].Hand[0];
+			// the shield arm nearly straight: the board cannot be held further off, so it is swung instead
+			const bool bReach = FVector::Dist(S[i].Hand[0], S[i].Sh[0]) > 50.0f;
+			float Swing = 0.0f, SwingTop = 0.0f;
+			FVector MoveShield = FVector::ZeroVector, MoveHand = FVector::ZeroVector;
+			for (const FCap& C : X[i].Caps)
+			{
+				if (C.Part == PUpperL || C.Part == PForeL || C.Part == PFistL || C.Part == PBoss)
+				{
+					continue;     // the arm that holds it, and its own boss
+				}
+				for (const FSlab& Sl : X[i].Slabs)
+				{
+					const float OwnMargin = C.Part == PWeapon ? OwnBladeMargin : OwnBodyMargin;
+					const float Reach = 0.5f * float(FVector::Dist(C.A, C.B)) + float(Sl.H.Size()) + C.R + OwnMargin;
+					if (FVector::DistSquared(0.5f * (C.A + C.B), Sl.C) > FMath::Square(Reach + (bMeasure ? 20.0f : 0.0f)))
+					{
+						continue;
+					}
+					FVector N, At;
+					const float G = CapSlab(C, Sl, N, At);
+					if (bMeasure)
+					{
+						if (G < OwnClear[i]) { OwnClear[i] = G; OwnPart[i] = C.Part; }
+						continue;
+					}
+					if (G >= OwnMargin)
+					{
+						continue;
+					}
+					bAny = true;
+					const float Depth = OwnMargin - G;
+					const float Below = -float((At - Grip) | U);
+					if (C.Part == PWeapon || C.Part == PForeR || C.Part == PFistR)
+					{
+						// his own blade or sword hand against the back of his board: the hand moves (the blade drawn back along itself)
+						// (a blade lying along the board is moved straight off it)
+						// (in a blow steered to its mark the shield gives instead: lowered and pushed off the blade's way, as a
+						// man striking over his rim drops it)
+						if (F.AimW > 0.3f)
+						{
+							const FVector V = -N * Depth;
+							MoveShield = V.SizeSquared() > MoveShield.SizeSquared() ? V : MoveShield;
+							continue;
+						}
+						const float Al = float(FMath::Abs(S[i].Blade | N));
+						const FVector V = C.Part == PWeapon && Al > 0.5f ? -S[i].Blade * FMath::Min(Depth / Al, 25.0f) : N * Depth;
+						MoveHand = V.SizeSquared() > MoveHand.SizeSquared() ? V : MoveHand;
+					}
+					else if (IsLeg(C.Part) && bReach && Below > 15.0f && S[i].Pelvis.Z > 50.0)
+					{
+						Swing = FMath::Max(Swing, FMath::Atan2(Depth * 1.25f, Below));
+					}
+					else
+					{
+						// anything of him behind the board: the board held further off him (along its own face's normal); in
+						// front of it or past its edge: moved the shortest way off
+						const float Back = float(N | Fn);
+						FVector V = Back < -0.3f ? Fn * (Depth / FMath::Max(-Back, 0.5f)) : -N * Depth;
+						if ((C.Part == PHead || C.Part == PCrest) && Back < -0.3f)
+						{
+							// his helmet behind the board: the rim lowered below his eyes, as he looks over it, if that is less
+							// than holding it off (or the arm cannot hold it further off)
+							const float Top = float((Sl.C | U)) + float(Sl.H.Z);
+							const float Drop = Top - (float(At | U) - C.R) + OwnMargin;
+							// (not into the sand: its lower edge kept 3 cm up)
+							const float Room = float(Sl.C.Z) - float(Sl.H.Z) * float(FMath::Abs(U.Z)) - 3.0f;
+							const float Above = -Below;
+							if (Drop > 0.0f && Drop < 50.0f && Drop < Room && (bReach || Drop < 1.5f * V.Size()))
+							{
+								V = -U * Drop;
+							}
+							else if (bReach && Above > 15.0f)
+							{
+								// the arm is out and the rim can go no lower: its top tipped forward, off his helmet
+								SwingTop = FMath::Min(SwingTop, -FMath::Atan2(Depth * 1.25f, Above));
+								continue;
+							}
+						}
+						MoveShield = V.SizeSquared() > MoveShield.SizeSquared() ? V : MoveShield;
+					}
+				}
+			}
+			if (!bMeasure)
+			{
+				F.ShieldSwing = FMath::Clamp(F.ShieldSwing + Swing + SwingTop, FMath::DegreesToRadians(-20.0f), FMath::DegreesToRadians(25.0f));
+				F.HandFix[0] = (F.HandFix[0] + MoveShield).GetClampedToMaxSize(48.0f);
+				F.HandFix[1] = (F.HandFix[1] + MoveHand).GetClampedToMaxSize(30.0f);
+			}
+		}
+		// the two men
+		if (bNear)
+		{
+			Cs.Reset();
+			Contacts(X[0], X[1], BodyMargin, [](int32, int32) { return true; }, Cs);
+			if (Cs.Num())
+			{
+				FVector Hand[2][2] = {{FVector::ZeroVector, FVector::ZeroVector}, {FVector::ZeroVector, FVector::ZeroVector}};
+				FVector Sep = FVector::ZeroVector;
+				// (each pass moves a part at most 8 cm: four passes and the next tick finish a deep one without a jump)
+				auto Keep = [](FVector& Into, const FVector& V0) { const FVector V = V0.GetClampedToMaxSize(8.0f); if (V.SizeSquared() > Into.SizeSquared()) Into = V; };
+				for (const FContact& C : Cs)
+				{
+					const bool WA = C.PartA == PWeapon, WB = C.PartB == PWeapon;
+					if (bMeasure)
+					{
+						if (C.Gap < Clear) { Clear = C.Gap; ClearA = C.PartA; ClearB = C.PartB; }
+						continue;
+					}
+					const float Margin = WA || WB ? BladeMargin : BodyMargin;
+					if (C.Gap >= Margin)
+					{
+						continue;
+					}
+					bAny = true;
+					const float Depth = Margin - C.Gap;
+					const FVector V = C.N * Depth;      // moves the first man's part out of the second's
+					if (WA || WB)
+					{
+						// a blade stopped where it meets: drawn back along itself (the hand can always come back; it cannot
+						// always reach further out), out of the board or the body; blades crossed: each gives half
+						const float Share = WA && WB ? 0.5f : 1.0f;
+						auto Back = [&](int32 i, const FVector& Out)
+						{
+							const FVector Bl = S[i].Kind == EKind::Retiarius && S[i].Net >= 0.5f ? (S[i].Hand[0] - S[i].Hand[1]).GetSafeNormal() : S[i].Blade;
+							const float Along = float(FMath::Abs(Bl | Out.GetSafeNormal()));
+							return Along > 0.5f ? FVector(-Bl * FMath::Min(Out.Size() * Share / Along, 30.0f)) : FVector(Out * Share);
+						};
+						if (WA) Keep(Hand[0][WeaponHand(S[0])], Back(0, V));
+						if (WB) Keep(Hand[1][WeaponHand(S[1])], Back(1, -V));
+					}
+					else if (C.PartA == PForeR || C.PartA == PFistR) Keep(Hand[0][1], V);
+					else if (C.PartA == PForeL || C.PartA == PFistL) Keep(Hand[0][0], V);
+					else if (C.PartB == PForeR || C.PartB == PFistR) Keep(Hand[1][1], -V);
+					else if (C.PartB == PForeL || C.PartB == PFistL) Keep(Hand[1][0], -V);
+					else Keep(Sep, V);
+				}
+				if (!bMeasure)
+				{
+					for (int32 i = 0; i < 2; ++i)
+					{
+						const bool bTwo = S[i].Kind == EKind::Retiarius && S[i].Net >= 0.5f;
+						for (int32 s = 0; s < 2; ++s)
+						{
+							FVector V = Hand[i][s];
+							if (bTwo && s == 1)
+							{
+								V = Hand[i][1].SizeSquared() > Hand[i][0].SizeSquared() ? Hand[i][1] : Hand[i][0];
+								Fig[i]->HandFix[0] = (Fig[i]->HandFix[0] + V).GetClampedToMaxSize(40.0f);   // the shaft in both hands moves as one
+							}
+							if (!V.IsNearlyZero())
+							{
+								Fig[i]->HandFix[s] = (Fig[i]->HandFix[s] + V).GetClampedToMaxSize(45.0f);
+							}
+						}
+					}
+					// bodies and boards: the two men pushed apart along the ground (a man down hardly moves)
+					FVector2D Push(Sep.X, Sep.Y);
+					if (!Push.IsNearlyZero())
+					{
+						const float Len = float(Push.Size());
+						const FVector2D Dir = Push / Len;
+						const float Need = float(Sep.Size()) / FMath::Max(float(FMath::Abs(Sep.GetSafeNormal() | FVector(Dir, 0.0))), 0.5f);
+						const bool bDown0 = Fig[0]->Balance >= EBalance::Falling, bDown1 = Fig[1]->Balance >= EBalance::Falling;
+						const float W0 = bDown0 == bDown1 ? 0.5f : bDown0 ? 0.1f : 0.9f;
+						for (int32 i = 0; i < 2; ++i)
+						{
+							const FVector2D Move = Dir * (Need * (i == 0 ? W0 : -(1.0f - W0)));
+							Fig[i]->Body += Move;
+							Fig[i]->Pos += Move;
+						}
+						B.Gap = FMath::Max(B.Gap, float(FVector2D::Distance(Fig[0]->Pos, Fig[1]->Pos)));
+					}
+				}
+			}
+		}
+		if (!bAny && !bMeasure)
+		{
+			Pass = Passes - 1;     // nothing left to move: straight to the measure
+		}
+	}
+	// the blade at its mark, from just before Impact until it is judged
+	FFigure& Att = *Fig[B.Attacker];
+	if (B.Phase == EPhase::Attack && Att.Action && Att.Action->Aim && Att.ActionClock >= Att.Action->Impact - 0.05f && (B.Judge >= 0.0f || !B.bLanded))
+	{
+		const int32 a = B.Attacker, d = 1 - B.Attacker;
+		const FCap* Mark = Att.AimPart >= 0 && Att.AimPart < PSlab ? PartCap(X[d], Att.AimPart) : nullptr;
+		for (const FCap& W : X[a].Caps)
+		{
+			if (W.Part != PWeapon)
+			{
+				continue;
+			}
+			FVector N, At;
+			if (Mark)
+			{
+				B.BladeGap = FMath::Min(B.BladeGap, CapCap(W, *Mark, N, At));
+			}
+			for (const FSlab& Sl : X[d].Slabs)
+			{
+				B.ShieldGap = FMath::Min(B.ShieldGap, CapSlab(W, Sl, N, At));
+			}
+		}
+	}
+	B.Clear = Clear;
+	static const bool bRunLog = FParse::Param(FCommandLine::Get(), TEXT("ColosseumRunLog"));
+	if (bRunLog)
+	{
+		UE_LOG(LogTemp, Display, TEXT("ClearLog t=%.3f bout %d ph %d near %.1f parts %d %d own %.1f %d %.1f %d swing %.0f %.0f fix %.1f %.1f %.1f %.1f aim %.2f"), Clock,
+			int32(&B - Bouts.GetData()), int32(B.Phase), bNear ? Clear : 999.0f, ClearA, ClearB, OwnClear[0], OwnPart[0], OwnClear[1], OwnPart[1],
+			FMath::RadiansToDegrees(Fig[0]->ShieldSwing), FMath::RadiansToDegrees(Fig[1]->ShieldSwing), Fig[0]->HandFix[0].Size(), Fig[0]->HandFix[1].Size(),
+			Fig[1]->HandFix[0].Size(), Fig[1]->HandFix[1].Size(), Att.AimW);
+	}
+}
+
 void AColosseumArena::DirectBout(FBout& B, float Dt)
 {
 	B.PhaseTime += Dt;
@@ -1333,19 +2540,34 @@ void AColosseumArena::DirectBout(FBout& B, float Dt)
 		// in the line before the box, facing it; on the cue the weapons go up (Tick holds them in their places)
 		for (FFigure* F : Fig)
 		{
-			// facing the way they go until the last metre or so, then the box
-			F->GoalYaw = FVector2D::Distance(F->Pos, F->Goal) > 120.0f ? YawTo(F->Pos, F->Goal) : YawTo(F->Pos, ImperialBox);
+			const float Away = float(FVector2D::Distance(F->Pos, F->Goal));
+			// called back to the line, a man who was appealing on one knee, or resting, gets up and stands with the
+			// rest (he sets off once he is on his feet)
+			F->Appeal.Target = F->Rest.Target = 0.0f;
+			const bool bUp = F->Appeal.Value < 0.15f;
+			// back to his place in the line: at a jog from across the arena, at a walk from a few metres (the pace
+			// is chosen as he sets off and kept), slowing into his place at 2 m/s2; a man in his place stands
+			if (bOldFeet)
+			{
+				F->Travel = 0.0f;
+				F->MaxSpeed = FMath::Clamp(90.0f + 1.4f * Away, 120.0f, 320.0f);
+			}
+			else
+			{
+				F->Travel = Away < 25.0f || !bUp ? 0.0f : F->Travel > 0.0f ? F->Travel : Away > 600.0f ? 300.0f : Away > 60.0f ? 140.0f : 0.0f;
+				F->MaxSpeed = F->Travel > 0.0f ? FMath::Min(F->Travel, FMath::Sqrt(2.0f * 200.0f * Away + 30.0f * 30.0f)) : 120.0f;
+			}
+			// facing the way he goes until the last steps, then the box
+			F->GoalYaw = Away > (bOldFeet ? 120.0f : 30.0f) ? YawTo(F->Pos, F->Goal) : YawTo(F->Pos, ImperialBox);
 			F->Salute.Target = bSaluteRaised ? 1.0f : 0.25f;
-			// back to the line from the far end of the arena at a jog (the walk's short steps hold the body to
-			// under half a metre a second), slowing to a walk for the last metre
-			F->MaxSpeed = FMath::Clamp(90.0f + 1.4f * float(FVector2D::Distance(F->Pos, F->Goal)), 120.0f, 320.0f);
 		}
 		B.Mid = 0.5f * (FA.Pos + FB.Pos);
 		return;
 	}
 	for (FFigure* F : Fig)
 	{
-		F->Salute.Target = 0.0f;
+		// after the call a pair that has not yet turned to go stands to attention, the weapons lowered
+		F->Salute.Target = !bOldFeet && B.Phase == EPhase::Approach && B.PhaseTime < B.Depart ? 0.25f : 0.0f;
 	}
 
 	FA.Opp = B.B;
@@ -1436,21 +2658,64 @@ void AColosseumArena::DirectBout(FBout& B, float Dt)
 		const float D = To.Size();
 		// the planned middle leads the two men, but by no more than a stride or two: it waits if their feet fall behind
 		const float Ahead = float(FVector2D::Distance(B.Mid, 0.5f * (FA.Pos + FB.Pos)));
-		const float Jog = bOldFeet ? 140.0f : FMath::Min(B.ApproachSpeed * FMath::Clamp(0.3f + B.PhaseTime / 0.8f, 0.3f, 1.0f), 90.0f + 1.4f * D);
-		if (bOldFeet || Ahead < 150.0f)
-		{
-			B.Mid += To.GetSafeNormal() * FMath::Min(D, Jog * Dt);
-		}
+		const bool bGone = B.PhaseTime >= B.Depart;
 		const float Walk = FMath::Atan2(To.Y, To.X);
-		const float Want = D > 150.0f ? Walk + UE_HALF_PI : B.Orbit;
-		B.Orbit += FMath::FindDeltaAngleRadians(B.Orbit, Want) * (1.0f - FMath::Exp(-Dt * 1.5f));
-		B.GapGoal = D > 150.0f ? 180.0f : B.Range;
 		Speed = bOldFeet ? 190.0f : 1.15f * B.ApproachSpeed + 40.0f;
-		if (D < 40.0f)
+		if (bOldFeet)
 		{
-			B.Phase = EPhase::Circle;
-			B.PhaseTime = 0.0f;
-			B.PhaseLength = B.Rand.FRandRange(1.5f, 3.5f);
+			B.Mid += To.GetSafeNormal() * FMath::Min(D, 140.0f * Dt);
+			B.Orbit += FMath::FindDeltaAngleRadians(B.Orbit, D > 150.0f ? Walk + UE_HALF_PI : B.Orbit) * (1.0f - FMath::Exp(-Dt * 1.5f));
+			B.GapGoal = D > 150.0f ? 180.0f : B.Range;
+			if (D < 40.0f)
+			{
+				B.Phase = EPhase::Circle;
+				B.PhaseTime = 0.0f;
+				B.PhaseLength = B.Rand.FRandRange(1.5f, 3.5f);
+			}
+			break;
+		}
+		// Their way has two parts. Abreast and straight, to a point one turn's radius short of their place, each man
+		// a little outside where he will stand: the planned middle sets off once the pair have turned to go, picks
+		// up their pace at 2.8 m/s2 and slows at 2.2 m/s2 to the speed the turn is entered at. Then a quarter turn
+		// inward over their last two or three strides, still slowing: each man's way curves towards the other, so he
+		// comes to his place facing him and nearly stopped, with no halt and no turn on the spot.
+		const float ArcIn = FMath::Sqrt(2.0f * 220.0f * UE_HALF_PI * ArcRadius + ArcOut * ArcOut);
+		if (B.Arc < 0.0f)
+		{
+			const float Left = FMath::Max(D - ArcRadius, 0.0f);
+			const float Facing = FMath::Min(FMath::Cos(FMath::DegreesToRadians(FMath::FindDeltaAngleDegrees(FA.Yaw, FA.GoalYaw))),
+				FMath::Cos(FMath::DegreesToRadians(FMath::FindDeltaAngleDegrees(FB.Yaw, FB.GoalYaw))));
+			const float PaceWant = !bGone || Facing < 0.5f ? 0.0f : FMath::Min(B.ApproachSpeed, FMath::Sqrt(2.0f * 220.0f * Left + ArcIn * ArcIn));
+			B.Pace = FMath::Min(PaceWant, B.Pace + 280.0f * Dt);
+			if (Ahead < 150.0f)
+			{
+				B.Mid += To.GetSafeNormal() * FMath::Min(Left, B.Pace * Dt);
+			}
+			B.Orbit += FMath::FindDeltaAngleRadians(B.Orbit, bGone ? Walk + UE_HALF_PI : B.Orbit) * (1.0f - FMath::Exp(-Dt * 1.5f));
+			// they open out as they go, half a metre for every metre, to the turn's width
+			B.GapGoal = bGone ? FMath::Min(B.Range + 2.0f * ArcSide, FMath::Max(B.GapGoal, 200.0f + 0.5f * (B.Far - D))) : B.GapGoal;
+			if (bGone && Left < 1.0f)
+			{
+				B.Arc = 0.0f;
+				B.ArcDir = To.GetSafeNormal();
+				B.ArcGap = FMath::Max(B.Gap, B.Range);
+			}
+		}
+		else
+		{
+			B.Pace = FMath::Sqrt(2.0f * 220.0f * ArcRadius * FMath::Max(UE_HALF_PI - B.Arc, 0.0f) + ArcOut * ArcOut);
+			if (Ahead < 150.0f)
+			{
+				B.Arc = FMath::Min(B.Arc + B.Pace / ArcRadius * Dt, UE_HALF_PI);
+			}
+			B.Mid = B.Home - B.ArcDir * (ArcRadius * (1.0f - FMath::Sin(B.Arc)));
+			B.Gap = B.GapGoal = B.Range + (B.ArcGap - B.Range) * FMath::Cos(B.Arc);
+			if (B.Arc > 1.45f)
+			{
+				B.Phase = EPhase::Circle;
+				B.PhaseTime = 0.0f;
+				B.PhaseLength = B.Rand.FRandRange(1.5f, 3.5f);
+			}
 		}
 		break;
 	}
@@ -1503,13 +2768,53 @@ void AColosseumArena::DirectBout(FBout& B, float Dt)
 	case EPhase::Close:
 		// the attacker steps in (or back) to the distance his move is made from
 		Speed = 200.0f;
-		if (FMath::Abs(B.Gap - B.Next->Gap) < 15.0f || B.PhaseTime > 1.2f)
+		if (B.IntentFor != B.Next)
+		{
+			// A blow with a mark on him (AimBlow): whether it gets through is decided as the striker starts to close
+			// in, so that he closes to the distance that blow needs (a landing blow: arm's length past the beaten guard)
+			B.IntentFor = B.Next;
+			B.bWillHit = B.bDecisive = false;
+			if (B.Next->Aim && !bOldFeet)
+			{
+				const bool bShieldOnly = B.Next->Aim == uint8(EAim::Shield);
+				B.bWillHit = !bShieldOnly && (B.bForceHit || B.Rand.FRand() < B.Next->Hit);
+				// (only the film's cue fells a man: a blow of the run of the fight that lands wounds and staggers him;
+				// the draw is kept, so the course of the fight is otherwise as it was)
+				if (B.bWillHit && !B.bForceHit)
+				{
+					B.Rand.FRand();
+				}
+				B.bDecisive = B.bWillHit && B.bForceHit;
+			}
+		}
+		// (an aimed blow: once its Short has settled, a few ticks in)
+		// (a blow that is to land: not until his arm can reach the mark)
+		if ((FMath::Abs(B.Gap - (B.Next->Gap - (B.Next->Aim ? B.Short : 0.0f))) < (B.Next->Aim ? 10.0f : 15.0f) && (!B.Next->Aim || bOldFeet || B.PhaseTime > 0.2f)
+			&& (!B.bWillHit || bOldFeet || (B.Need < 4.0f && FMath::Abs(B.Gap - B.GapGoal) < 8.0f))) || B.PhaseTime > (B.bWillHit ? 2.0f : 1.2f))
 		{
 			Play(Att, B.Next);
 			B.bLanded = false;
 			B.Phase = EPhase::Attack;
 			B.PhaseTime = 0.0f;
-			if (B.Next->bStrike || B.Next->Name == TEXT("net cast"))
+			B.IntentFor = nullptr;
+			B.Judge = -1.0f;
+			B.BladeGap = B.ShieldGap = 1e9f;
+			B.bMarkSeen = false;
+			if (B.Next->Aim && !bOldFeet)
+			{
+				// Beaten, he covers the wrong line (the shield goes up for a low blow, down for a high one) and the blade
+				// lands on its mark; otherwise his cover is on the blow's line and it stops on his shield. He no longer
+				// steps back out of it: a blow is met at the distance it is made from.
+				const int32 Line = B.bWillHit ? (B.Next->Line == 0 ? 2 : 0) : B.Next->Line;
+				const FMove* C = (Def.Kind == EKind::Retiarius && Def.bHasNet) ? &DefCovers[4] : &DefCovers[FMath::Clamp(Line, 0, 2)];
+				Def.Action = C;
+				Def.ActionClock = -FMath::Max(0.0f, B.Next->Impact - C->Impact);
+				UE_LOG(LogTemp, Display, TEXT("BlowLog t=%.3f bout %d att %d move %s mark %d intent %s"), Clock, int32(&B - Bouts.GetData()), B.Attacker == 0 ? B.A : B.B,
+					*B.Next->Name, int32(B.Next->Aim), B.bDecisive ? TEXT("down") : B.bWillHit ? TEXT("hit") : TEXT("block"));
+				AddFightKey(int32(&B - Bouts.GetData()), FString::Printf(TEXT("att %d move %s mark %d intent %s"), B.Attacker == 0 ? B.A : B.B, *B.Next->Name, int32(B.Next->Aim),
+					B.bDecisive ? TEXT("down") : B.bWillHit ? TEXT("hit") : TEXT("block")));
+			}
+			else if (B.Next->bStrike || B.Next->Name == TEXT("net cast"))
 			{
 				// the defender reads it: his cover is up as the blow arrives
 				const FMove* C = (Def.Kind == EKind::Retiarius && Def.bHasNet) ? &DefCovers[4] : Cover(Def.Kind, B.Next->Line, B.Rand);
@@ -1523,8 +2828,13 @@ void AColosseumArena::DirectBout(FBout& B, float Dt)
 		const FMove* M = Att.Action;
 		if (!M)
 		{
-			// the move is over: chain another, counter, or back to circling (fighting.md: 70% break apart)
-			if (B.MovesLeft > 0)
+			// the move is over: chain another, counter, or back to circling (fighting.md: 70% break apart); the film's
+			// cue waiting: its blow at once
+			if (B.bForceHit && !bOldFeet)
+			{
+				StartAttack(B);
+			}
+			else if (B.MovesLeft > 0)
 			{
 				--B.MovesLeft;
 				B.Next = Pick(Attacks.FindChecked(Att.Kind), Att.Kind == EKind::Retiarius, false, true, B.Rand);
@@ -1536,7 +2846,7 @@ void AColosseumArena::DirectBout(FBout& B, float Dt)
 			{
 				B.Attacker = 1 - B.Attacker;      // a counter
 				FFigure& NewAtt = B.Attacker == 0 ? FA : FB;
-				B.Next = Pick(Attacks.FindChecked(NewAtt.Kind), NewAtt.Kind == EKind::Retiarius, NewAtt.bHasNet, false, B.Rand);
+				B.Next = Pick(Attacks.FindChecked(NewAtt.Kind), NewAtt.Kind == EKind::Retiarius, NewAtt.bHasNet, B.bForceHit, B.Rand);
 				B.MovesLeft = 0;
 				B.GapGoal = B.Next->Gap;
 				B.Phase = EPhase::Close;
@@ -1551,9 +2861,10 @@ void AColosseumArena::DirectBout(FBout& B, float Dt)
 			}
 			break;
 		}
-		// the gap follows the move: a press or a rush closes it, the defender's step back opens it
+		// the gap follows the move: a press or a rush closes it, the defender's step back opens it; a blow with a mark
+		// brings the attacker in as near as it needs (AimBlow), until it has landed
 		const float U = FMath::Clamp(Att.ActionClock / FMath::Max(M->Length(), 0.01f), 0.0f, 1.0f);
-		B.GapGoal = M->Gap - M->Close * Smooth(U);
+		B.GapGoal = M->Gap - M->Close * Smooth(U) - (M->Aim ? B.Short : 0.0f);
 		if (Def.Action == &DefCovers[3] || (Def.Kind == EKind::Retiarius && Def.Action == &DefCovers[4]))
 		{
 			B.GapGoal += 35.0f * Smooth(Def.ActionClock / 0.4f);
@@ -1562,6 +2873,43 @@ void AColosseumArena::DirectBout(FBout& B, float Dt)
 		if (!B.bLanded && Att.ActionClock >= M->Impact)
 		{
 			Land(B, Att, Def);
+		}
+		if (B.Judge >= 0.0f)
+		{
+			B.Judge -= Dt;
+			if (B.Judge < 0.0f || (B.bWillHit && B.bMarkSeen && B.BladeGap < 4.0f))
+			{
+				B.Judge = -1.0f;
+				// what the blade met, measured from Impact on (SolveContact): its mark, his shield, or nothing
+				const bool bHit = B.bWillHit && B.bMarkSeen && B.BladeGap < 4.0f;
+				const bool bCaught = !bHit && B.ShieldGap < 3.0f;
+				UE_LOG(LogTemp, Display, TEXT("BlowLog t=%.3f bout %d att %d move %s %s mark gap %.1f shield gap %.1f seen %d"), Clock, int32(&B - Bouts.GetData()),
+					B.Attacker == 0 ? B.A : B.B, *M->Name, bHit ? (B.bDecisive ? TEXT("lands, down") : TEXT("lands")) : bCaught ? TEXT("caught on the shield") : TEXT("short"),
+					B.BladeGap, B.ShieldGap, int32(B.bMarkSeen));
+				{
+					FSkel AS;
+					Joints(Att, AS);
+					const int32 h = WeaponHand(AS);
+					UE_LOG(LogTemp, Display, TEXT("BlowLog t=%.3f bout %d   reach %.1f (hand from shoulder %.1f) short %.1f gap %.1f goal %.1f fix %.1f aim %.2f hand off its mark %.1f beat %.1f"), Clock, int32(&B - Bouts.GetData()),
+						FVector::Dist(Att.AimHand, AS.Sh[h]), FVector::Dist(AS.Hand[h], AS.Sh[h]), B.Short, B.Gap, B.GapGoal, Att.HandFix[h].Size(), Att.AimW,
+						FVector::Dist(AS.Hand[h], Att.AimHand), (Def.BeatVec * Def.BeatW).Size());
+				}
+				if (bHit)
+				{
+					Wound(B, Att, Def, B.bDecisive);
+				}
+				else if (bCaught)
+				{
+					// the board knocked back along the blow, he gives a little ground, and the crowd hears it
+					Def.JoltDir = Att.AimDir.GetSafeNormal();
+					Def.Jolt.Target = IsHeavy(Att.Kind) ? 7.0f : 5.5f;
+					Def.Recoil.Target = FMath::Max(Def.Recoil.Target, 0.3f);
+					B.GiveGround = 0.3f;
+					B.GiveDir = (Def.Pos - Att.Pos).GetSafeNormal();
+					++Clashes; ++B.Clashes;
+					Excitement = FMath::Min(1.0f, Excitement + (B.A == 0 ? 0.06f : 0.03f));
+				}
+			}
 		}
 		break;
 	}
@@ -1659,10 +3007,37 @@ void AColosseumArena::DirectBout(FBout& B, float Dt)
 
 	// the gap: in an exchange the attacker steps and the defender holds or gives ground; otherwise both move
 	const float Before = B.Gap;
-	B.Gap += (B.GapGoal - B.Gap) * (1.0f - FMath::Exp(-Dt * 4.0f));
 	if (!bOldFeet)
 	{
-		B.Gap = FMath::Max(B.Gap, B.Phase == EPhase::Over ? 70.0f : 46.0f);   // bodies and shields kept apart
+		// the blow in train with a mark on him (AimBlow): while closing in and up to Impact
+		FFigure& Striker = B.Attacker == 0 ? FA : FB;
+		AimBlow(B, Striker, B.Attacker == 0 ? FB : FA, Dt);
+		{
+			// the other man's last steer (a counter turned it round) dies away
+			FFigure& Other = B.Attacker == 0 ? FB : FA;
+			Other.AimW = Other.AimW * FMath::Exp(-Dt / 0.06f);
+			Other.AimW = Other.AimW < 0.01f ? 0.0f : Other.AimW;
+		}
+		if (B.Phase == EPhase::Close && B.Next && B.Next->Aim)
+		{
+			B.GapGoal = B.Next->Gap - B.Short;
+		}
+		// a blow caught on the shield: he gives ground under it, and the attacker follows
+		if (B.GiveGround > 0.0f)
+		{
+			B.Mid += B.GiveDir * (50.0f * FMath::Min(Dt, B.GiveGround));
+			B.GiveGround -= Dt;
+		}
+	}
+	const bool bAimed = !bOldFeet && (B.Phase == EPhase::Close || B.Phase == EPhase::Attack) && B.Short != 0.0f;
+	B.Gap += (B.GapGoal - B.Gap) * (1.0f - FMath::Exp(-Dt * (bAimed ? 9.0f : 4.0f)));
+	if (!bOldFeet)
+	{
+		// bodies and shields kept apart: shield to shield, two men stand some 75 cm pelvis to pelvis (the contact solve
+		// keeps what is left out of each other)
+		// (a blow that lands: his guard is beaten aside and the striker steps in to arm's length)
+		const bool bIn = (B.Phase == EPhase::Attack || B.Phase == EPhase::Close) && B.bWillHit;
+		B.Gap = FMath::Max(B.Gap, B.Phase == EPhase::Over ? 78.0f : bIn ? 50.0f : 72.0f);
 	}
 	const FVector2D Line(FMath::Cos(B.Orbit), FMath::Sin(B.Orbit));
 	if (B.Phase == EPhase::Close || B.Phase == EPhase::Attack)
@@ -1713,16 +3088,43 @@ void AColosseumArena::DirectBout(FBout& B, float Dt)
 		FFigure& Up_ = B.Attacker == 0 ? FA : FB;
 		Up_.Goal = Down.Pos + (Up_.Pos - Down.Pos).GetSafeNormal() * B.Gap;
 	}
+	// on their way to their place: from the moment the pair turn to go until the planned middle is there
+	const bool bOnWay = !bOldFeet && B.Phase == EPhase::Approach && B.PhaseTime >= B.Depart;
+	const bool bTurningIn = bOnWay && B.Arc >= 0.0f;
 	for (FFigure* F : Fig)
 	{
 		F->MaxSpeed = Speed;
+		F->Travel = bOnWay ? B.ApproachSpeed : 0.0f;
+		F->Settle = bTurningIn ? Smooth(B.Arc / UE_HALF_PI) : 0.0f;
 	}
-	if (B.Phase != EPhase::Appeal)
+	if (B.Phase == EPhase::Approach && !bOldFeet && !bOnWay)
 	{
-		const bool bWalking = B.Phase == EPhase::Approach && FVector2D::Distance(B.Home, B.Mid) > 150.0f;
+		// still in the line, the weapons coming down: facing the box until they turn to go
+	}
+	else if (bTurningIn)
+	{
+		// through the turn each man's body turns round to the other at the turn's own rate, a little ahead of his
+		// feet (which still carry him forward as he brakes), so that he is facing him by the time he stops
+		const FVector2D Across(FMath::Cos(B.Orbit), FMath::Sin(B.Orbit));
+		for (int32 i = 0; i < 2; ++i)
+		{
+			const FVector2D Way = (B.ArcDir * FMath::Cos(B.Arc) + Across * ((i == 0 ? 1.0f : -1.0f) * FMath::Sin(B.Arc))).GetSafeNormal();
+			Fig[i]->GoalYaw = Way.IsNearlyZero() ? Fig[i]->GoalYaw : FMath::RadiansToDegrees(FMath::Atan2(Way.Y, Way.X));
+		}
+	}
+	else if (B.Phase != EPhase::Appeal)
+	{
+		// facing the way they go until they turn in (the pair's way as they turn to set off, each man's own once he
+		// moves: they open out as they go), then each other
+		const bool bWalking = B.Phase == EPhase::Approach && (!bOldFeet || FVector2D::Distance(B.Home, B.Mid) > 150.0f);
 		const float Heading = YawTo(B.Mid, B.Home);
-		FA.GoalYaw = bWalking ? Heading : YawTo(FA.Pos, FB.Pos);
-		FB.GoalYaw = bWalking ? Heading : YawTo(FB.Pos, FA.Pos);
+		for (int32 i = 0; i < 2; ++i)
+		{
+			FFigure& F = *Fig[i];
+			const float Own = bOldFeet ? 0.0f : FMath::Clamp((float(F.Vel.Size()) - 60.0f) / 100.0f, 0.0f, 1.0f);
+			const FVector2D Way = (F.Vel.GetSafeNormal() * Own + Flat(Fwd(Heading)) * (1.0f - Own)).GetSafeNormal();
+			F.GoalYaw = !bWalking ? YawTo(F.Pos, Fig[1 - i]->Pos) : Way.IsNearlyZero() ? Heading : FMath::RadiansToDegrees(FMath::Atan2(Way.Y, Way.X));
+		}
 	}
 }
 
@@ -1771,6 +3173,13 @@ void AColosseumArena::Animate(FFigure& F, float Dt) const
 	{
 		F.Recoil.Target = 0.0f;
 	}
+	// a blow caught on the shield knocks the board back at once; it is brought back up more slowly
+	F.Jolt.Step(Dt, F.Jolt.Target > 0.0f ? 0.035f : 0.16f);
+	if (F.Jolt.Target > 0.0f && F.Jolt.Value > 0.85f * F.Jolt.Target)
+	{
+		F.Jolt.Target = 0.0f;
+	}
+	F.Hurt = FMath::Max(0.0f, F.Hurt - Dt / 1.5f);
 	F.Salute.Step(Dt, 0.35f);
 	F.Appeal.Step(Dt, 0.45f);
 	F.Rest.Step(Dt, 0.6f);
@@ -1789,6 +3198,12 @@ void AColosseumArena::Animate(FFigure& F, float Dt) const
 		FPose P = T;
 		P.PelvisZ = 92.0f; P.Lean = 3.0f; P.LeftFwd = 0.0f; P.Head = -8.0f; P.Lunge = 0.0f; P.Front = P.Rear = 0.0f; P.Tilt = 0.0f;
 		P.L = FVector(18, 18, 95);
+		if (!bOldFeet)
+		{
+			// at attention: the legs all but straight (the pelvis is asked higher than they reach, so MoveBody holds
+			// it by the legs' length and the knees keep one bend), the weight over the arches rather than the toes
+			P.PelvisZ = 97.0f; P.Lean = 2.0f; P.Lunge = -6.0f; P.Side = 0.0f;
+		}
 		FPose Attention = P;
 		if (F.Kind == EKind::Retiarius)
 		{
@@ -1799,9 +3214,21 @@ void AColosseumArena::Animate(FFigure& F, float Dt) const
 		{
 			P.R = FVector(14, -26, 198); P.Blade = FVector(0.25, 0, 1);
 			Attention.R = FVector(10, -24, 88); Attention.Blade = FVector(0.6, 0, -0.8);
+			if (F.Kind == EKind::Hoplomachus && !bOldFeet)
+			{
+				// the spear is stood upright at his side at attention (a sword's point goes down, but a spear lowered
+				// from the salute would swing through the men beside him)
+				Attention.R = FVector(8, -26, 108); Attention.Blade = FVector(0.05, 0, 1);
+			}
 		}
 		const float S = FMath::Clamp(F.Salute.Value, 0.0f, 1.0f);
-		const FPose Stand = Attention.Lerp(P, Smooth((S - 0.25f) / 0.75f));
+		FPose Stand = Attention.Lerp(P, Smooth((S - 0.25f) / 0.75f));
+		if (!bOldFeet)
+		{
+			// all that moves in the line: a slow breath in the chest and arms (the pelvis and legs take no part)
+			const float In = FMath::Sin(UE_TWO_PI * (Clock / 4.3f + F.Seed * 3.0f));
+			Stand.R.Z += 0.5f * In; Stand.L.Z += 0.5f * In; Stand.Lean -= 0.3f * In; Stand.Head += 0.4f * In;
+		}
 		T = T.Lerp(Stand, FMath::Min(1.0f, S * 4.0f));
 	}
 	// ad digitum: down on the right knee, the weapon pointing at the ground, the left hand raised with one finger
@@ -1843,8 +3270,10 @@ void AColosseumArena::Animate(FFigure& F, float Dt) const
 		auto Wave = [Ph](float Hz, float Phase) { return FMath::Sin(UE_TWO_PI * Hz * Ph + Phase); };
 		// the heavy shields work the knees and the weight; the light men bounce (footwork.md 2.4)
 		const float K = IsHeavy(F.Kind) ? 0.65f : F.Kind == EKind::Retiarius ? 1.0f : 0.85f;
-		const float LiveWant = (F.Balance == EBalance::Steady ? 1.0f : 0.0f) * FMath::Clamp(1.0f - 1.5f * FMath::Max(F.Salute.Value, F.Appeal.Value), 0.0f, 1.0f)
-			* (1.0f - 0.7f * FMath::Clamp(F.Rest.Value, 0.0f, 1.0f)) * (F.bGait ? 0.35f : 1.0f) * (1.0f - FMath::Clamp(T.Kneel, 0.0f, 1.0f));
+		// (in the line it is off from attention on, not only with the weapon raised; and off on the way to a place)
+		const float LiveWant = (F.Balance == EBalance::Steady ? 1.0f : 0.0f) * FMath::Clamp(1.0f - FMath::Max(4.0f * F.Salute.Value, 1.5f * F.Appeal.Value), 0.0f, 1.0f)
+			* (1.0f - 0.7f * FMath::Clamp(F.Rest.Value, 0.0f, 1.0f)) * (F.bGait ? 0.35f : 1.0f) * (1.0f - FMath::Clamp(T.Kneel, 0.0f, 1.0f))
+			* (1.0f - FMath::Clamp(F.Carry.Value, 0.0f, 1.0f));
 		F.Live += (LiveWant - F.Live) * (1.0f - FMath::Exp(-Dt / 0.3f));
 		const float Live = F.Live;
 		const float Busy = Live * (F.Action ? 0.35f : 1.0f);
@@ -1864,7 +3293,9 @@ void AColosseumArena::Animate(FFigure& F, float Dt) const
 		F.Shift.Target = FMath::Clamp(0.5f * Wave(0.42f, 0.0f) + 0.25f * Wave(0.9f, 1.3f), -1.0f, 1.0f) * Busy;
 		F.Shift.Step(Dt, 0.12f);
 		const float Sh = F.Shift.Value;
-		F.Sway.Target = (-0.3f * F.Stance.Wide * Sh + 2.5f * Wave(0.23f, 0.4f)) * K * Busy;
+		// (in the line: a slight, slow shift of the weight from side to side, each man in his own time)
+		F.Sway.Target = (-0.3f * F.Stance.Wide * Sh + 2.5f * Wave(0.23f, 0.4f)) * K * Busy
+			+ 0.7f * FMath::Clamp(4.0f * F.Salute.Value, 0.0f, 1.0f) * Wave(0.09f + 0.03f * Hash01(F.Seed * 31.0f), 0.0f);
 		F.Sway.Step(Dt, 0.15f);
 		Twist = 5.0f * K * Wave(0.42f, 1.57f) * Busy;
 		F.Hop = 0.5f - 0.5f * FMath::Cos(UE_TWO_PI * F.Stance.BounceHz * (Clock + F.Seed * 3.0f));
@@ -1890,8 +3321,94 @@ void AColosseumArena::Animate(FFigure& F, float Dt) const
 			T.Rear += F.ShuffleRear * Live;
 		}
 	}
+	float HipWant = 0.5f * (T.LeftFwd + HipAhead) - 1.5f * Twist;
+	// on his way to a place: upright, the trunk leaning a little into the run and facing the way he goes, the head
+	// up; the weapon arm bent and swinging against the legs, the shield carried before the left side; shoulders and
+	// hips turning against each other with the stride. Over the guard, eased in as he sets off and out as he stops.
+	// (Through the turn that ends his way it gives way to the guard, two thirds of the way; the rest goes as his
+	// last steps set his feet.)
+	F.Carry.Target = bOldFeet || F.Balance != EBalance::Steady ? 0.0f : F.Travel > 0.0f ? 1.0f - 0.65f * F.Settle : F.bStride ? 0.35f : 0.0f;
+	F.Carry.Step(Dt, 0.2f);
+	if (F.Carry.Value > 0.01f)
+	{
+		const float Jog = F.StrideJog;
+		const float V = float(F.Vel.Size());
+		const float Go = FMath::Clamp(V / 150.0f, 0.0f, 1.0f);       // standing and turning: no swing
+		const float Sw = F.StrideSwing * Go;
+		const float Bob = F.BodyZ.Value;                            // the arms ride on the trunk
+		FPose P = T;
+		P.PelvisZ = FMath::Lerp(90.9f, 88.5f, Jog);
+		P.Lunge = 0.0f; P.Front = P.Rear = 0.0f; P.Side = 0.0f; P.Tilt = -3.0f; P.Kneel = 0.0f;
+		P.Lean = FMath::Lerp(2.0f + 0.015f * V, 3.5f + 0.02f * V, Jog);
+		P.LeftFwd = -FMath::Lerp(4.0f, 7.0f, Jog) * Sw;
+		P.Head = -0.4f * P.Lean;
+		const float Lift = P.PelvisZ - F.Base.PelvisZ;              // the guard's hands, carried up with the trunk
+		switch (F.Kind)
+		{
+		case EKind::Retiarius:
+			// the net hand as in his guard, a little higher, swinging. With the net he carries the trident upright at
+			// his left side, clear of his own shoulder and legs (held as in the guard, prongs down and forward, its
+			// shaft would run through his upper arm as he jogs); without it, in both hands as in his guard.
+			P.R = F.Base.R + FVector(8.0f * Sw, 0.0f, Lift * 0.6f + Bob);
+			if (F.bHasNet)
+			{
+				P.L = FVector(10.0f - 3.0f * Sw, 27.0f, 106.0f + Bob);
+				P.Blade = FVector(0.15, 0.0, 0.99);
+			}
+			else
+			{
+				P.L = F.Base.L + FVector(-4.0f * Sw, 4.0f, Lift * 0.6f + Bob);
+			}
+			break;
+		case EKind::Hoplomachus:
+		{
+			// the spear: upright on the right shoulder, sloped a little back, while he turns to go (so it does not
+			// sweep across his front or the men beside him); lowered to the slope, held at the hip with its point up
+			// and forward, only once he faces his way and is moving, and kept there until he has stopped; the
+			// small shield at the left side
+			if (FMath::Abs(FMath::FindDeltaAngleDegrees(F.Yaw, F.GoalYaw)) < 20.0f && V > 80.0f)
+			{
+				F.SpearLow.Target = 1.0f;
+			}
+			F.SpearLow.Step(Dt, 0.25f);
+			const float Low = Smooth(F.SpearLow.Value);
+			P.R = FMath::Lerp(FVector(6.0f, -24.0f, 112.0f + Bob), FVector(10.0f + 6.0f * Sw, -24.0f, 97.0f + Bob), Low);
+			P.Blade = FMath::Lerp(FVector(-0.2, 0.0, 0.98), FVector(0.8, 0.0, 0.6), Low);
+			P.L = FVector(FMath::Lerp(18.0f, 24.0f, Jog) - 7.0f * Sw, 24.0f, FMath::Lerp(102.0f, 110.0f, Jog) - 3.0f * Sw + Bob);
+			break;
+		}
+		default:
+		{
+			// the sword arm: hanging and swinging in a walk, the point down and forward; bent to a right angle in a
+			// jog, the point up and forward
+			const FVector WalkR(12.0f + 10.0f * Sw, -25.0f, 92.0f + 3.0f * FMath::Abs(Sw) + Bob);
+			const FVector JogR(20.0f + 14.0f * Sw, -26.0f, 102.0f + 5.0f * Sw + Bob);
+			P.R = FMath::Lerp(WalkR, JogR, Jog);
+			P.Blade = FMath::Lerp(FVector(0.75, 0.0, -0.65), FVector(0.6 + 0.15 * Sw, 0.0, 0.8), Jog);
+			if (F.Kind == EKind::Thraex)
+			{
+				P.L = FVector(FMath::Lerp(18.0f, 24.0f, Jog) - 7.0f * Sw, 24.0f, FMath::Lerp(102.0f, 110.0f, Jog) - 3.0f * Sw + Bob);
+			}
+			else
+			{
+				// the tall shield: before the left side, nearly still, far enough forward and to the left that
+				// neither knee comes up through its board in a jog: the left knee rises to about 5 cm from it (4 cm
+				// nearer the body it clears a flat board by under 1 cm, and the board is curved)
+				P.L = FVector(FMath::Lerp(33.0f, 43.0f, Jog) - 2.5f * Sw, FMath::Lerp(22.0f, 24.0f, Jog), FMath::Lerp(102.0f, 108.0f, Jog) + Bob);
+			}
+			break;
+		}
+		}
+		const float C = Smooth(F.Carry.Value);
+		T = T.Lerp(P, C);
+		HipWant = FMath::Lerp(HipWant, FMath::Lerp(4.0f, 6.0f, Jog) * Sw, C);
+	}
+	else
+	{
+		F.SpearLow.Set(0.0f);
+	}
 	F.Target = T;
-	F.HipTurn.Target = 0.5f * (T.LeftFwd + HipAhead) - 1.5f * Twist;
+	F.HipTurn.Target = HipWant;
 
 	// the springs: the hands quickest, the trunk slower, the head slowest, so the body follows through
 	F.PelvisZ.Target = T.PelvisZ; F.Lunge.Target = T.Lunge; F.Front.Target = T.Front; F.Rear.Target = T.Rear; F.Lean.Target = T.Lean;
@@ -1967,11 +3484,42 @@ void AColosseumArena::Move(FFigure& F, float Dt) const
 	}
 	const FVector2D To = F.Goal - F.Pos;
 	FVector2D Want = To / 0.3f;
-	if (Want.Size() > F.MaxSpeed)
+	const bool bOnWay = !bOldFeet && F.Travel > 0.0f && F.Balance == EBalance::Steady;
+	float Top = F.MaxSpeed;
+	if (bOnWay && To.Size() > 150.0f)
 	{
-		Want = Want.GetSafeNormal() * F.MaxSpeed;
+		// setting off: he turns to face his way first, stepping round on the spot, and goes no faster than he faces it
+		// (near his place he may turn as he stops)
+		Top *= FMath::Clamp((FMath::Cos(FMath::DegreesToRadians(FMath::FindDeltaAngleDegrees(F.Yaw, YawTo(F.Pos, F.Goal)))) - 0.3f) / 0.5f, 0.0f, 1.0f);
 	}
+	if (Want.Size() > Top)
+	{
+		Want = Want.GetSafeNormal() * Top;
+	}
+	if (bOnWay)
+	{
+		// and round a man in his way (the pairs' ways cross near the line, and two men's ways back to their places
+		// in it): pushed off to the side he is already on, more the nearer, from 1.7 m
+		for (const FFigure& O : Figures)
+		{
+			if (&O == &F)
+			{
+				continue;
+			}
+			const FVector2D Off = F.Pos - O.Pos;
+			const float Dist = float(Off.Size());
+			if (Dist < 170.0f && Dist > 1.0f)
+			{
+				Want += Off / Dist * (150.0f * Smooth((170.0f - Dist) / 90.0f));
+			}
+		}
+	}
+	const float Was = float(F.Vel.Size());
 	F.Vel += (Want - F.Vel) * (1.0f - FMath::Exp(-Dt * 8.0f));
+	if (bOnWay && F.Vel.Size() > Was + 300.0f * Dt)
+	{
+		F.Vel = F.Vel.GetSafeNormal() * (Was + 300.0f * Dt);       // he picks up speed over a second, not in a step
+	}
 	F.Pos += F.Vel * Dt;
 	if (!bOldFeet && F.bFeetKnown && F.Balance == EBalance::Steady)
 	{
@@ -1986,8 +3534,22 @@ void AColosseumArena::Move(FFigure& F, float Dt) const
 		}
 	}
 	const float Delta = FMath::FindDeltaAngleDegrees(F.Yaw, F.GoalYaw);
-	const float TurnRate = (bOldFeet || F.bGait) ? 300.0f : 240.0f;     // degrees a second: in the stance, as fast as the feet can pivot
-	F.Yaw = FRotator::NormalizeAxis(F.Yaw + FMath::Clamp(Delta * (1.0f - FMath::Exp(-Dt * 9.0f)), -TurnRate * Dt, TurnRate * Dt));
+	// degrees a second: in the stance, as fast as the feet can pivot; a man setting off turns about in two steps
+	const float TurnRate = F.bStride ? 220.0f : (bOldFeet || F.bGait) ? 300.0f : 240.0f;
+	if (bOldFeet || Dt <= 0.0f)
+	{
+		F.Yaw = FRotator::NormalizeAxis(F.Yaw + FMath::Clamp(Delta * (1.0f - FMath::Exp(-Dt * 9.0f)), -TurnRate * Dt, TurnRate * Dt));
+	}
+	else
+	{
+		// the rate he would turn at, reached no faster than 700 degrees a second squared: a turn starts and ends
+		// eased (the arrival's quarter turn to face the opponent no longer snaps round); within a few degrees the rate
+		// may change at once, so small corrections in the fight are not slowed
+		const float WantRate = FMath::Clamp(Delta * (1.0f - FMath::Exp(-Dt * 9.0f)) / Dt, -TurnRate, TurnRate);
+		const float Acc = FMath::Abs(Delta) < 6.0f ? 1e5f : 700.0f;
+		F.YawVel += FMath::Clamp(WantRate - F.YawVel, -Acc * Dt, Acc * Dt);
+		F.Yaw = FRotator::NormalizeAxis(F.Yaw + F.YawVel * Dt);
+	}
 }
 
 void AColosseumArena::StepFeetOld(FFigure& F, float Dt) const
@@ -2075,6 +3637,31 @@ namespace
 	 */
 	constexpr float RunPushOff = 38.0f;
 	constexpr float RunToeOffMax = 0.6f * 87.0f;
+	/**
+	 * A stride's timing by speed, for a man on his way to a place (StepStride): the step period (one foot's landing to
+	 * the other's) and how long each foot stays on the ground.
+	 * A walk (Jog 0): 110 steps a minute at 1 m/s, 120 at 1.5; each foot down for 60% of its cycle, so both are down
+	 * for a fifth of every step (reference/footwork.md, 3).
+	 * A jog (Jog 1): 171 steps a minute at 2.6 m/s, 177 at 3.2; the foot down for 0.29 s at 2.6 m/s and 0.26 s at 3.2,
+	 * so there is a flight of 0.06 to 0.08 s in every step (a sixth to a quarter of it: a light jog, not a bounding
+	 * run); setting off and stopping (under 1 m/s) the contact is longer than the step and both feet are down
+	 * between steps, as in a walk.
+	 * Each man's steps are up to 3% longer or shorter in time than that (Seed: his own), so two men side by side do
+	 * not keep step.
+	 */
+	void StrideTiming(float Speed, float Jog, float Seed, float& Period, float& Contact)
+	{
+		const float V = FMath::Min(Speed / 100.0f, 4.0f);
+		const float WalkT = FMath::Min(60.0f / (90.0f + 20.0f * V), 0.6f);
+		const float JogT = 0.40f - 0.019f * V;
+		const float Own = 1.0f + 0.06f * (Hash01(Seed * 53.0f + 0.37f) - 0.5f);
+		Period = Own * FMath::Lerp(WalkT, JogT, Jog);
+		Contact = Own * FMath::Lerp(1.2f * WalkT, FMath::Clamp(0.42f - 0.052f * V, 0.18f, 1.1f * JogT), Jog);
+	}
+	/** The leg's reach (hip to ankle, of 87 cm) a planted foot may ask of the pelvis: in the fighting crouch, standing in the line, and in a stride. */
+	constexpr float CrouchReach = 0.975f * 87.0f;
+	constexpr float StandReach = 0.994f * 87.0f;
+	constexpr float StrideReach = 0.995f * 87.0f;
 	/** The swing foot's height through a step: up quickly off the ground, a long low glide in. */
 	float ArcShape(float U) { U = FMath::Clamp(U, 0.0f, 1.0f); return FMath::Sin(UE_PI * FMath::Pow(U, 0.75f)); }
 	/** A critically damped spring on one number (as FEase). */
@@ -2147,7 +3734,9 @@ void AColosseumArena::StepFeet(FFigure& F, float Dt) const
 	// a walk or a run (to their place, a rush, a flight): the feet pass each other; otherwise the fighting stance
 	F.bGait = Speed > St.GaitSpeed * (F.bGait ? 0.75f : 1.0f);
 	const bool bGait = F.bGait;
-	const float Square = FMath::Clamp(FMath::Max(F.Salute.Value * 1.5f, F.Rest.Value * 0.5f), 0.0f, 1.0f);   // feet side by side
+	// in the line the feet are side by side from attention on (so nobody steps as the weapons go up); in a pause half so
+	const float Stand = FMath::Clamp(F.Salute.Value * 4.0f, 0.0f, 1.0f);
+	const float Square = FMath::Clamp(FMath::Max(Stand, F.Rest.Value * 0.5f), 0.0f, 1.0f);
 
 	// where the balls of the feet belong: the lead (left) ahead and to the left, the rear behind and out, both a
 	// little ahead of the moving body; the toes turned as the stance has them
@@ -2181,13 +3770,52 @@ void AColosseumArena::StepFeet(FFigure& F, float Dt) const
 		F.BodyZ.Set(0.0f);
 		F.Pending = -1;
 		F.bFeetKnown = true;
+		F.bStride = false;
+	}
+
+	// on his way to a place the feet keep the stride's own cycle (StepStride). It begins from standing feet (a
+	// step not yet off the ground is dropped), with the foot on the side he turns to, and ends when he is off his
+	// way, slow, and both feet are down; a shove ends it at once.
+	if (F.bStride && F.Balance != EBalance::Steady)
+	{
+		F.bStride = false;
+	}
+	if (!F.bStride && F.Travel > 0.0f && F.Balance == EBalance::Steady && !bLocked && !F.bTurnStep
+		&& (!F.Feet[0].Swinging() || F.Feet[0].U <= 0.0f) && (!F.Feet[1].Swinging() || F.Feet[1].U <= 0.0f))
+	{
+		F.bStride = true;
+		F.StrideEnd = 0.0f;
+		F.StrideJog = F.Travel >= 220.0f ? 1.0f : 0.0f;
+		for (FFoot& Ft : F.Feet)
+		{
+			Ft.U = 1.0f;
+			Ft.Lift = 0.0f;
+		}
+		F.Pending = -1;
+		float Period, Contact;
+		StrideTiming(Speed, F.StrideJog, F.Seed, Period, Contact);
+		const int32 First = FMath::FindDeltaAngleDegrees(F.Yaw, F.GoalYaw) >= 0.0f ? 1 : 0;
+		// that foot is at the end of its stance; the second man of a pair an eighth of a second behind the first
+		const float Late = int32(&F - Figures.GetData()) % 2 ? 0.12f / (2.0f * Period) : 0.0f;
+		F.StridePhase = FMath::Clamp(Contact / (2.0f * Period), 0.3f, 0.7f) + 0.5f * First - Late;
+	}
+	if (F.bStride)
+	{
+		F.bGait = true;
+		StepStride(F, Dt);
+		if (F.bStride)
+		{
+			return;
+		}
+		F.bGait = false;
 	}
 
 	// the feet in the air: along a minimum-jerk path, a quick lift and a low glide in, the heel and toe rolling
 	for (int32 s = 0; s < 2; ++s)
 	{
 		FFoot& Ft = F.Feet[s];
-		Ft.Rest = (s == 0 ? St.FrontHeel : St.RearHeel) * (1.0f - P.Kneel);
+		// (in the line the heels are down)
+		Ft.Rest = (s == 0 ? St.FrontHeel : St.RearHeel) * (1.0f - P.Kneel) * (1.0f - Stand);
 		if (!bGait)
 		{
 			// on the balls of the feet: the heel of the foot the weight leaves comes up, and both rise with the bounce
@@ -2421,7 +4049,8 @@ void AColosseumArena::StepFeet(FFigure& F, float Dt) const
 		}
 	}
 	const float Trigger = bReact ? 4.0f : bGait ? 5.0f : FMath::Lerp(9.0f, 6.0f, FMath::Clamp((St.MaxStep - 32.0f) / 16.0f, 0.0f, 1.0f));
-	const bool bAdjust = F.Quiet > F.NextAdjust && FMath::Max(E[0], E[1]) > 2.5f;     // a small settling step
+	// a small settling step (not in the line: there a man in his place keeps his feet where they are)
+	const bool bAdjust = F.Quiet > F.NextAdjust && FMath::Max(E[0], E[1]) > 2.5f && Stand < 0.5f;
 	if (FMath::Max(E[0], E[1]) > Trigger || Violates() || bAdjust)
 	{
 		int32 First;
@@ -2441,6 +4070,159 @@ void AColosseumArena::StepFeet(FFigure& F, float Dt) const
 		F.Quiet = 0.0f;
 		// never long planted (the user's note: not glued to the ground): a small resetting step every half second or so
 		F.NextAdjust = (IsHeavy(F.Kind) ? 0.9f : F.Kind == EKind::Retiarius ? 0.45f : 0.6f) * FMath::Lerp(1.0f, 1.35f, Hash01(Clock * 3.1f + F.Seed * 17.0f));
+	}
+}
+
+void AColosseumArena::StepStride(FFigure& F, float Dt) const
+{
+	// The feet of a man on his way to a place: a cycle with a cadence of its own (StrideTiming), the left foot
+	// landing at whole phases and the right at halves. A foot on the ground stays where it landed (it cannot slide);
+	// it leaves when its share of the cycle is over, swings through on a minimum-jerk path (at rest on the ground at
+	// both ends) and lands, on the beat, ahead of where the pelvis will then be, so that the pelvis passes over it
+	// in the middle of its stance. In a jog the stance is shorter than the step, which leaves both feet in the air
+	// between steps; in a walk it is longer and both are down. Standing and turning (before he sets off) the same
+	// cycle steps him round on the spot.
+	const float Speed = float(F.Vel.Size());
+	const float Jog = F.StrideJog;
+	float Period, Contact;
+	StrideTiming(Speed, Jog, F.Seed, Period, Contact);
+	const float StanceFrac = FMath::Clamp(Contact / (2.0f * Period), 0.3f, 0.7f);
+	const float Moving = FMath::Clamp((Speed - 15.0f) / 60.0f, 0.0f, 1.0f);
+	const FVector2D VelDir = F.Vel.GetSafeNormal();
+	auto WayAt = [&](float Yaw) { const FVector2D D = (Flat(Fwd(Yaw)) * (1.0f - Moving) + VelDir * Moving).GetSafeNormal(); return D.IsNearlyZero() ? Flat(Fwd(Yaw)) : D; };
+	const FVector2D Dir = WayAt(F.Yaw);
+	// the pelvis as it is drawn (MoveBody carries it on after this), which the feet are placed under
+	const FVector2D PelvisNow = F.Body + F.Vel * Dt;
+	// At his place (off his way, and slow) the last steps bring him round to face where he should and set his feet
+	// where he is to stand: in his guard before the other man, or side by side in the line. So the fighting steps
+	// that take over find the stance already made, and he sinks into his guard without a long step back.
+	const bool bArrived = F.Travel <= 0.0f && Speed < 90.0f;
+	F.StrideEnd = bArrived ? F.StrideEnd + Dt : 0.0f;
+	FVector2D EndAt[2];
+	float EndYaw[2];
+	{
+		const FStance& St = F.Stance;
+		const float Stand = FMath::Clamp(F.Salute.Value * 4.0f, 0.0f, 1.0f);
+		const FVector2D FwG = Flat(Fwd(F.GoalYaw)), RtG = Flat(RightOf(F.GoalYaw));
+		const float Long = FMath::Lerp(St.Long, 6.0f, Stand), Wide = FMath::Lerp(St.Wide, 24.0f, Stand);
+		EndAt[0] = F.Pos + FwG * (0.5f * Long) - RtG * (0.5f * Wide);
+		EndAt[1] = F.Pos - FwG * (0.5f * Long) + RtG * (0.5f * Wide);
+		EndYaw[0] = F.GoalYaw + FMath::Lerp(St.FrontYaw, 0.0f, Stand);
+		EndYaw[1] = F.GoalYaw + FMath::Lerp(St.RearYaw, 8.0f, Stand);
+	}
+	bool bPlaced = FMath::Abs(FMath::FindDeltaAngleDegrees(F.Yaw, F.GoalYaw)) < 25.0f;
+	for (int32 s = 0; s < 2; ++s)
+	{
+		bPlaced &= FVector2D::Distance(F.Feet[s].Pos, EndAt[s]) < 14.0f && FMath::Abs(FMath::FindDeltaAngleDegrees(F.Feet[s].Yaw, EndYaw[s])) < 30.0f;
+	}
+	// he stops once his feet are there (or after two seconds of it, or when a fighting move has begun): the foot in
+	// the air comes down, the other stays
+	const bool bStopping = F.Travel <= 0.0f && ((bArrived && (bPlaced || F.StrideEnd > 2.0f)) || F.Action != nullptr);
+	// where a foot leaving the ground now, with Rem seconds to its landing, is to land, and how turned: ahead of
+	// where the pelvis will be by a little under half the ground it will cover in the stance, and to its own side
+	// of his line (a jog's feet land nearer the line than a walk's); at his place, where he is to stand. (A landing
+	// is made on the first tick after its beat, half a tick late on average: the aim allows for that.)
+	auto Aim = [&](int32 s, float Rem, FVector2D& OutTo, float& OutYaw)
+	{
+		if (bArrived)
+		{
+			OutTo = EndAt[s] + F.Vel * Rem;
+			OutYaw = EndYaw[s];
+			return;
+		}
+		const float YawAt = F.Yaw + FMath::Clamp(FMath::FindDeltaAngleDegrees(F.Yaw, F.GoalYaw), -220.0f * Rem, 220.0f * Rem);
+		const FVector2D DirAt = WayAt(YawAt);
+		const FVector2D RightAt(-DirAt.Y, DirAt.X);
+		const float Ahead = (0.5f - 0.05f * Jog) * Speed * Contact + FMath::Lerp(4.0f, 2.0f, Jog);
+		const float Out = FMath::Lerp(11.0f, FMath::Lerp(8.0f, 5.5f, Jog), FMath::Clamp(Speed / 150.0f, 0.0f, 1.0f));
+		OutTo = PelvisNow + F.Vel * (Rem + 0.5f * Dt) + DirAt * Ahead + RightAt * (s == 0 ? -Out : Out);
+		// (the foot is set down turned as his body will be: along his way on the straight, round with him in a turn)
+		OutYaw = YawAt + (s == 0 ? -4.0f : 4.0f);
+	};
+	const float Before = F.StridePhase;
+	F.StridePhase += Dt / (2.0f * Period);
+	if (F.StridePhase > 64.0f)
+	{
+		F.StridePhase -= 64.0f;
+	}
+	F.StrideSwing = FMath::Cos(UE_TWO_PI * F.StridePhase);
+	const float LandPitch = FMath::Lerp(-12.0f, -4.0f, Jog) * Moving;      // a walk lands on the heel, a jog nearly flat
+	// where the ball leaves the ground behind the pelvis, and how far the heel has risen by then
+	const float OffAt = FMath::Max((0.5f + 0.05f * Jog) * Speed * Contact - FMath::Lerp(4.0f, 2.0f, Jog), 14.0f);
+	const float OffPitch = FMath::Lerp(36.0f, 55.0f, Jog) * FMath::Clamp(Speed / 120.0f, 0.25f, 1.0f);
+	for (int32 s = 0; s < 2; ++s)
+	{
+		FFoot& Ft = F.Feet[s];
+		const float Psi0 = FMath::Frac(Before - 0.5f * s), Psi = FMath::Frac(F.StridePhase - 0.5f * s);
+		const bool bBeat = Psi < Psi0;          // its landing's moment has come
+		Ft.Kind = EStep::Gait;
+		if (Ft.Swinging())
+		{
+			if (bBeat)
+			{
+				Ft.Pos = Ft.To;
+				Ft.Yaw = Ft.ToYaw;
+				Ft.U = 1.0f;
+				Ft.Lift = 0.0f;
+				Ft.Down = 0.0f;
+				Ft.Pitch = LandPitch;
+				continue;
+			}
+			const float U = FMath::Clamp((Psi - F.StrideLift[s]) / FMath::Max(1.0f - F.StrideLift[s], 0.05f), 1e-3f, 0.999f);
+			Ft.U = U;
+			if (U < 0.75f)
+			{
+				// aimed again through most of its swing, as he speeds up, slows or turns
+				FVector2D Want;
+				Aim(s, (1.0f - Psi) * 2.0f * Period, Want, Ft.ToYaw);
+				Ft.To += (Want - Ft.To) * (1.0f - FMath::Exp(-Dt / 0.04f));
+			}
+			const float H = MinJerk(U);
+			Ft.Pos = FMath::Lerp(Ft.From, Ft.To, H);
+			Ft.Yaw = Ft.FromYaw + FMath::FindDeltaAngleDegrees(Ft.FromYaw, Ft.ToYaw) * H;
+			// the ball's height: a walk's toes clear the sand by a few centimetres; a jog's foot is picked up behind
+			// (the knee folds and comes through), higher the faster he goes
+			const float High = FMath::Lerp(3.0f, 8.0f + 0.04f * FMath::Min(Speed, 350.0f), Jog) * (0.45f + 0.55f * FMath::Clamp(Speed / 150.0f, 0.0f, 1.0f));
+			Ft.Lift = High * FMath::Sin(UE_PI * FMath::Pow(U, 0.8f));
+			// the heel: still up as it leaves, higher behind in a jog, then the toes up for the landing
+			const float Peak = FMath::Max(Ft.Rest, FMath::Lerp(Ft.Rest, 34.0f + 0.1f * FMath::Min(Speed, 350.0f), Jog * Moving));
+			Ft.Pitch = U < 0.3f ? FMath::Lerp(Ft.Rest, Peak, Smooth(U / 0.3f)) : FMath::Lerp(Peak, LandPitch, Smooth((U - 0.3f) / 0.55f));
+			continue;
+		}
+		Ft.Down += Dt;
+		// on the ground: a heel strike rolls flat in the first quarter of the stance; as the pelvis passes over the
+		// ball the heel comes up, so the leg reaches the push-off without pulling the pelvis down
+		const float Over = float(FVector2D::DotProduct(F.Body - Ft.Pos, Dir));
+		const float Roll = LandPitch * (1.0f - Smooth(Ft.Down / FMath::Max(0.25f * Contact, 0.03f)));
+		const float From = FMath::Lerp(4.0f, -2.0f, Jog);
+		const float Rise = OffPitch * Smooth((Over - From) / FMath::Max(OffAt - From, 10.0f)) * Moving;
+		const float PitchWant = Over > From ? FMath::Max(Rise, FMath::Min(Roll, 0.0f)) : Roll;
+		Ft.Pitch += (PitchWant - Ft.Pitch) * (1.0f - FMath::Exp(-Dt / 0.03f));
+		// it leaves when its share of the cycle is over (not so late that it would be thrown forward in a frame or two)
+		if (!bStopping && !bBeat && Psi >= StanceFrac && Psi < 0.8f)
+		{
+			F.StrideLift[s] = Psi;
+			Ft.From = Ft.To = Ft.Pos;
+			Ft.FromYaw = Ft.ToYaw = Ft.Yaw;
+			Ft.Rest = Ft.Pitch;                 // the heel's lift as it leaves (the swing starts from it)
+			Ft.Dur = FMath::Max((1.0f - Psi) * 2.0f * Period, 0.05f);
+			Ft.U = 1e-3f;
+			// its first aim (the swing goes on correcting it)
+			Aim(s, (1.0f - Psi) * 2.0f * Period, Ft.To, Ft.ToYaw);
+		}
+	}
+	F.Quiet = 0.0f;
+	if (bStopping && !F.Feet[0].Swinging() && !F.Feet[1].Swinging())
+	{
+		// stopped: the fighting steps take over from where the feet are (and turn him into his guard)
+		F.bStride = false;
+		for (int32 s = 0; s < 2; ++s)
+		{
+			F.Feet[s].Kind = EStep::None;
+			F.Feet[s].Rest = s == 0 ? F.Stance.FrontHeel : F.Stance.RearHeel;
+		}
+		F.Pending = -1;
+		F.bTurnStep = false;
 	}
 }
 
@@ -2480,7 +4262,10 @@ void AColosseumArena::PlanStep(FFigure& F, int32 s, const FVector2D Home[2], con
 		}
 		else
 		{
-			A = FMath::Clamp(A, 18.0f, St.Long + 75.0f);
+			// (in the line the feet stand side by side: the lead need be no further ahead than its place there, or
+			// the rule would hold the feet off their places and the step be planned again without end)
+			const float Stand = FMath::Clamp(F.Salute.Value * 4.0f, 0.0f, 1.0f);
+			A = FMath::Clamp(A, FMath::Lerp(18.0f, 2.0f, Stand), St.Long + 75.0f);
 			L = FMath::Clamp(L, -St.Wide - 18.0f, -13.0f);
 		}
 		T = O.Pos + (Fw2 * A + Rt2 * L) * Sg;
@@ -2551,6 +4336,53 @@ void AColosseumArena::MoveBody(FFigure& F, float Dt) const
 		F.Body = F.Pos + Flat(Fw) * P.Lunge;
 		F.BodyZ.Set(-0.25f * (F.Feet[0].Lift + F.Feet[1].Lift));
 		F.HipTurn.Set(0.0f);
+		return;
+	}
+	if (F.bStride)
+	{
+		// on his way: the pelvis goes with him (the feet are placed for where it will be), carried a little towards
+		// the foot that bears him. Up and down with the stride: a walk is highest over the standing foot and lowest
+		// with both feet down; a jog is lowest over the foot and highest in the air. Never above what a planted leg
+		// reaches (the heel's rise at the push-off is counted).
+		float Period, Contact;
+		const float Speed = float(F.Vel.Size());
+		StrideTiming(Speed, F.StrideJog, F.Seed, Period, Contact);
+		const float Go = FMath::Clamp(Speed / 150.0f, 0.0f, 1.0f);
+		const float Ph = UE_TWO_PI * F.StridePhase;
+		const FVector2D Rt2 = Flat(RightOf(F.Yaw));
+		const FVector2D Target = F.Pos + F.Vel * 0.04f + Rt2 * (-FMath::Lerp(2.0f, 1.0f, F.StrideJog) * FMath::Sin(Ph) * Go);
+		Spring(F.Body.X, F.BodyVel.X, Target.X, 0.04f, Dt);
+		Spring(F.Body.Y, F.BodyVel.Y, Target.Y, 0.04f, Dt);
+		F.IntentVel = F.Vel;
+		F.IntentPrev = F.Pos;
+		const float Low = 0.5f * FMath::Clamp(Contact / (2.0f * Period), 0.3f, 0.7f);      // a jog's lowest: the middle of the stance
+		const float Bob = FMath::Lerp(-2.3f * FMath::Cos(2.0f * Ph), -2.6f * FMath::Cos(2.0f * (Ph - UE_TWO_PI * Low)), F.StrideJog) * Go;
+		float Drop = 0.0f;
+		for (int32 s = 0; s < 2; ++s)
+		{
+			FFoot& Ft = F.Feet[s];
+			Ft.Load += ((Ft.Swinging() ? 0.0f : 0.5f) - Ft.Load) * (1.0f - FMath::Exp(-Dt / 0.05f));
+			// a foot coming down counts more and more through the second half of its swing, so the pelvis is
+			// already where the leg will reach when it lands
+			const float Bears = Ft.Swinging() ? Smooth((Ft.U - 0.5f) / 0.5f) : 1.0f;
+			if (Bears <= 0.0f)
+			{
+				continue;
+			}
+			const FVector2D Hip = F.Body + Rt2 * (s == 0 ? -10.0f : 10.0f);
+			const float PR = FMath::DegreesToRadians(Ft.Pitch);
+			const FVector2D Toe = Flat(Fwd(Ft.Yaw));
+			// the ankle as Joints places it: about the ball with the heel up, about the heel with the toes up
+			const FVector2D AnkleAt = Ft.Pitch >= 0.0f ? Ft.Pos + Toe * (-12.0f * FMath::Cos(PR) + 8.0f * FMath::Sin(PR)) : Ft.Pos + Toe * (-18.0f + 6.0f * FMath::Cos(PR) + 8.0f * FMath::Sin(PR));
+			const float AnkleZ = Ft.Pitch >= 0.0f ? 12.0f * FMath::Sin(PR) + 8.0f * FMath::Cos(PR) : -6.0f * FMath::Sin(PR) + 8.0f * FMath::Cos(PR);
+			const float H = float(FVector2D::Distance(Hip, AnkleAt));
+			const float MaxZ = AnkleZ + Ft.Lift + FMath::Sqrt(FMath::Max(StrideReach * StrideReach - H * H, 100.0f));
+			Drop = FMath::Max(Drop, Bears * (P.PelvisZ + Bob - MaxZ));
+		}
+		F.BodyZ.Target = Bob - Drop;
+		F.BodyZ.Step(Dt, 0.03f);
+		F.HipTurn.Step(Dt, 0.06f);
+		UpdateBalance(F, Dt);
 		return;
 	}
 	// the support: between the ankles, by each foot's share of the weight (a foot about to lift has given it up)
@@ -2627,7 +4459,8 @@ void AColosseumArena::MoveBody(FFigure& F, float Dt) const
 			AnkleZ = 12.0f * FMath::Sin(PR) + 8.0f * FMath::Cos(PR);
 		}
 		const float H = float(FVector2D::Distance(Hip, AnkleAt));
-		const float Reach = 0.975f * 87.0f;
+		// (standing in the line the legs are all but straight)
+		const float Reach = FMath::Lerp(CrouchReach, StandReach, FMath::Clamp(F.Salute.Value * 4.0f, 0.0f, 1.0f));
 		const float MaxZ = AnkleZ + FMath::Sqrt(FMath::Max(Reach * Reach - H * H, 100.0f));
 		float Need = P.PelvisZ + Bob + Bounce + RunRise - MaxZ;
 		if (RunRise > 0.0f && FVector2D::DotProduct(AnkleAt - F.Body, F.Vel.GetSafeNormal()) < -20.0f)
@@ -2717,6 +4550,7 @@ void AColosseumArena::UpdateBalance(FFigure& F, float Dt) const
 	F.Unsteady = Outside > 0.0f ? F.Unsteady + Dt : FMath::Max(0.0f, F.Unsteady - 2.0f * Dt);
 	const bool bShoved = F.PushTime < 0.35f;     // only a blow or a shove unbalances him, at once; his own moves are his
 	const float Recover = (IsHeavy(F.Kind) ? 1.0f : F.Kind == EKind::Retiarius ? 1.5f : 1.25f) * 40.0f;   // the furthest a recovery step can catch
+	(void)Recover;                                // (no longer a fall: a stagger he always recovers from)
 	switch (F.Balance)
 	{
 	case EBalance::Steady:
@@ -2730,7 +4564,28 @@ void AColosseumArena::UpdateBalance(FFigure& F, float Dt) const
 		}
 		break;
 	case EBalance::Stumble:
-		if ((F.bKnockdown && F.BalanceTime > 0.12f) || Outside > Recover || F.Unsteady > 0.8f)
+		if (F.FallIn >= 0.0f)
+		{
+			// wounded: he reels, and his legs go under him a moment after the blow
+			F.FallIn -= Dt;
+			if (F.FallIn < 0.0f)
+			{
+				F.Balance = EBalance::Falling;
+				F.BalanceTime = 0.0f;
+				F.Action = &Reacts.FindChecked(F.Kind)[1];
+				F.ActionClock = 0.0f;
+				F.FallIn = -1.0f;
+				UE_LOG(LogTemp, Display, TEXT("BlowLog t=%.3f fig %d falls"), Clock, int32(&F - Figures.GetData()));
+				for (int32 b = 0; b < Bouts.Num(); ++b)
+				{
+					if (Bouts[b].A == int32(&F - Figures.GetData()) || Bouts[b].B == int32(&F - Figures.GetData()))
+					{
+						AddFightKey(b, FString::Printf(TEXT("fig %d falls"), int32(&F - Figures.GetData())));
+					}
+				}
+			}
+		}
+		else if (F.bKnockdown && F.BalanceTime > 0.12f)
 		{
 			F.Balance = EBalance::Falling;               // the recovery failed
 			F.BalanceTime = 0.0f;
@@ -2738,9 +4593,10 @@ void AColosseumArena::UpdateBalance(FFigure& F, float Dt) const
 			F.ActionClock = 0.0f;
 			F.bFallCounted = false;
 		}
-		else if (Outside < 0.0f && F.PushVel.Size() < 25.0f && F.BalanceTime > 0.5f)
+		else if ((Outside < 0.0f && F.PushVel.Size() < 25.0f && F.BalanceTime > 0.5f) || F.BalanceTime > 1.6f)
 		{
-			F.Balance = EBalance::Steady;                // caught himself
+			// caught himself (a shove or a shield blow staggers a man but does not put him down: only a wound does)
+			F.Balance = EBalance::Steady;
 			F.bKnockdown = false;
 		}
 		break;
@@ -2782,8 +4638,10 @@ void AColosseumArena::Joints(const FFigure& F, FSkel& S) const
 
 	// trunk: the pelvis over the feet, the spine leaning into the fight, the shoulders turned left-forward
 	// footwork (reference/footwork.md): the pelvis on its own damped path over the feet (MoveBody); the hands carried with it
-	const FVector Pelvis = FVector(F.Body, 0.0) + Up * (P.PelvisZ + F.BodyZ.Value);
-	const FVector BodyRoot = FVector(F.Body, 0.0) - Fw * P.Lunge;
+	// (raised by what it took last to keep every part of him above the sand: kneeling, falling, lying; see the end)
+	const float Lift = bOldFeet ? 0.0f : F.GroundLift;
+	const FVector Pelvis = FVector(F.Body, 0.0) + Up * (P.PelvisZ + F.BodyZ.Value + Lift);
+	const FVector BodyRoot = FVector(F.Body, 0.0) - Fw * P.Lunge + Up * Lift;
 	auto AtBody = [&](const FVector& L) { return BodyRoot + Fw * L.X - Rt * L.Y + Up * L.Z; };
 	const float HipRad = FMath::DegreesToRadians(-F.HipTurn.Value);
 	S.PelvisRt = Rt * FMath::Cos(HipRad) + Fw * FMath::Sin(HipRad);
@@ -2856,20 +4714,138 @@ void AColosseumArena::Joints(const FFigure& F, FSkel& S) const
 	{
 		S.Hand[0] = FMath::Lerp(S.Hand[0], Figures[F.Opp].GrabPoint, FMath::Clamp(P.Grab, 0.0f, 1.0f));
 	}
+	S.Blade = (P.Blade.X * Fw - P.Blade.Y * Rt + P.Blade.Z * Up).GetSafeNormal();
+	if (!bOldFeet)
+	{
+		// a blow steered onto its mark (AimBlow), the shield knocked back by a blow it caught, and what the contact solve
+		// moved this tick (a blade stopped where it meets, a shield held off a body)
+		if (F.AimW > 0.0f)
+		{
+			const float W = FMath::Clamp(F.AimW, 0.0f, 1.0f);
+			S.Hand[1] = FMath::Lerp(S.Hand[1], F.AimHand, W);
+			if (bRet && P.Net >= 0.5f)
+			{
+				S.Hand[0] = FMath::Lerp(S.Hand[0], F.AimHand + F.AimDir.GetSafeNormal() * 60.0f, W);   // the trident in both hands
+			}
+			S.Blade = FQuat::Slerp(FQuat::Identity, FQuat::FindBetweenNormals(S.Blade, F.AimDir.GetSafeNormal()), W).RotateVector(S.Blade).GetSafeNormal();
+		}
+		S.Hand[0] += F.JoltDir * F.Jolt.Value + F.BeatVec * F.BeatW;
+		S.Hand[0] += F.HandFix[0];
+		S.Hand[1] += F.HandFix[1];
+	}
+	if (!bOldFeet)
+	{
+		// the fists never below the sand; the trident held in both hands with its head clear of it (the fore hand raised)
+		for (int32 s = 0; s < 2; ++s)
+		{
+			S.Hand[s].Z = FMath::Max(S.Hand[s].Z, 5.3);
+		}
+		if (bRet && P.Net >= 0.5f)
+		{
+			const FVector A = S.Hand[0] - S.Hand[1];
+			const float Len = float(A.Size());
+			if (Len > 1.0f)
+			{
+				const float Need = (4.5f - float(S.Hand[1].Z)) * Len / 171.0f;
+				S.Hand[0].Z = S.Hand[1].Z + FMath::Max(float(A.Z), Need);
+			}
+		}
+	}
+	// shields: the grip in the left fist, 5 cm behind the middle of the face; facing forward, tipped by Tilt; the lower
+	// edge swung forward off his own knees (ShieldSwing); face down on the sand beside him when he lies, tipping over
+	// as he goes down and back as he rises; dropped flat on the sand in an appeal
+	S.bShieldDropped = F.Appeal.Value > 0.4f;
+	{
+		// (Tilt below 0 tips the top back and the face up: lying, the board is face up on the sand at his left side)
+		const float TiltRad = FMath::DegreesToRadians(P.Tilt) - (bOldFeet ? 0.0f : F.ShieldSwing);
+		const FVector U = Up * FMath::Cos(TiltRad) + Fs * FMath::Sin(TiltRad);
+		const FVector Fc = Fs * FMath::Cos(TiltRad) - Up * FMath::Sin(TiltRad);
+		S.ShieldU = S.bShieldDropped ? Fw : U.GetSafeNormal();
+		S.ShieldR = S.bShieldDropped ? Rt : Rs;
+		S.ShieldF = S.bShieldDropped ? Up : Fc.GetSafeNormal();
+		S.ShieldC = S.bShieldDropped ? World(F, FVector(45, 40, 9)) : S.Hand[0] + S.ShieldF * GripBack;
+		if (bOldFeet && !S.bShieldDropped)
+		{
+			S.ShieldC = S.Hand[0] + Fs * 7.0f;
+			S.ShieldF = Fs;
+		}
+		// no part of the board below the sand: a dropped board lies on its rim; a held one is lifted with the fist
+		FBoard Bd;
+		if (!bOldFeet && BoardOf(K, Bd))
+		{
+			if (S.bShieldDropped)
+			{
+				S.ShieldC.Z = Bd.Sag + Bd.Thick + 1.0f;
+			}
+			else
+			{
+				const FVector Fb = S.ShieldF.GetSafeNormal(), Ub = S.ShieldU.GetSafeNormal(), Rb = FVector::CrossProduct(Ub, Fb).GetSafeNormal();
+				const float Low = -FMath::Abs(float(Rb.Z)) * (Bd.W + 0.5f) - FMath::Abs(float(Ub.Z)) * (Bd.H + 1.0f)
+					+ FMath::Min(float(Fb.Z) * 0.5f, float(Fb.Z) * (-Bd.Sag - Bd.Thick - 0.5f));
+				const float Boss = float(Fb.Z) * Bd.BossF - Bd.BossR;
+				const float Below = 0.5f - (float(S.ShieldC.Z) + FMath::Min(Low, Boss));
+				if (Below > 0.0f)
+				{
+					S.Hand[0].Z += Below;
+					S.ShieldC.Z += Below;
+				}
+			}
+		}
+	}
+
 	for (int32 s = 0; s < 2; ++s)
 	{
 		const float Side = s == 0 ? -1.0f : 1.0f;
-		S.Elbow[s] = Bend(S.Sh[s], S.Hand[s], 29.0f, 27.0f, -Up + Rt * (0.6f * Side) - Fw * 0.3f, F.ArmSide[s], S.ArmSide[s]);
+		// the elbow's side: back, out and down (a hand drawn back to the hip or chest folds the arm with the elbow behind
+		// it, a thrust has it out and down), and out and forward when the hand is raised above the shoulder (a cut from
+		// above, a spear held high); a pole lying along the arm would leave the side to chance
+		const float Raised = FMath::Clamp(float(S.Hand[s].Z - S.Sh[s].Z) / 30.0f, 0.0f, 1.0f);
+		const FVector Low = -Up * 0.5f + Rt * (0.6f * Side) - Fw * 0.8f;
+		// (a hand carried back and out along that line, a spear drawn back, or across in front of him, the trident's
+		// fore hand: there the pole would lie along the arm; out and down instead)
+		const float Along = FMath::Abs(float(Low.GetSafeNormal() | (S.Hand[s] - S.Sh[s]).GetSafeNormal()));
+		const FVector LowSafe = FMath::Lerp(Low, Rt * Side - Up * 0.6f, FMath::SmoothStep(0.65f, 0.85f, Along));
+		const FVector Pole = FMath::Lerp(LowSafe, Rt * Side - Up * 0.35f + Fw * 0.15f, Raised);
+		S.Elbow[s] = Bend(S.Sh[s], S.Hand[s], 29.0f, 27.0f, Pole, F.ArmSide[s], S.ArmSide[s]);
 	}
-	S.Blade = (P.Blade.X * Fw - P.Blade.Y * Rt + P.Blade.Z * Up).GetSafeNormal();
-
-	// shields: on the left forearm, facing forward, tipped by Tilt; dropped flat on the sand in an appeal
-	S.bShieldDropped = F.Appeal.Value > 0.4f;
-	S.ShieldC = S.bShieldDropped ? World(F, FVector(45, 40, 9)) : S.Hand[0] + Fs * 7.0f;
-	const float TiltRad = FMath::DegreesToRadians(P.Tilt);
-	S.ShieldU = S.bShieldDropped ? Fw : (Up * FMath::Cos(TiltRad) + Fs * FMath::Sin(TiltRad));
-	S.ShieldR = S.bShieldDropped ? Rt : Rs;
-	S.ShieldF = S.bShieldDropped ? Up : Fs;
+	// the weapon in the fist: within what the wrist allows. A fist holds its grip across the palm, slanted 15 degrees
+	// along the knuckles (AGhostGladiator: the hole of the fist); with the wrist straight the blade leaves it 75 degrees
+	// from the forearm's line, with the wrist bent to the little finger's side (40 degrees at most) 35, bent the other
+	// way (20 at most) 95. Its edge faces where the knuckles do: the plane of the blade and the forearm.
+	{
+		const int32 h = bRet && P.Net < 0.5f ? 0 : 1;
+		const FVector Fore = (S.Hand[h] - S.Elbow[h]).GetSafeNormal();
+		if (!bOldFeet && !(bRet && P.Net >= 0.5f) && !Fore.IsNearlyZero())
+		{
+			const float Ang = FMath::Acos(FMath::Clamp(float(Fore | S.Blade), -1.0f, 1.0f));
+			const float Lo = FMath::DegreesToRadians(35.0f), Hi = FMath::DegreesToRadians(100.0f);
+			const FVector Across = (S.Blade - Fore * (Fore | S.Blade)).GetSafeNormal();
+			if (!Across.IsNearlyZero() && (Ang < Lo || Ang > Hi))
+			{
+				const float A = FMath::Clamp(Ang, Lo, Hi);
+				S.Blade = (Fore * FMath::Cos(A) + Across * FMath::Sin(A)).GetSafeNormal();
+			}
+		}
+		// the point and the butt clear of the sand: the weapon pitched no further down (or up, a long shaft's butt)
+		// than the fist's height allows
+		if (!bOldFeet && !(bRet && P.Net >= 0.5f))
+		{
+			const float Front = bRet ? 112.0f : K == EKind::Hoplomachus ? 132.0f : K == EKind::Thraex ? 46.0f : 48.0f;
+			const float BackL = bRet ? 76.0f : K == EKind::Hoplomachus ? 67.0f : 9.0f;
+			const float RF = bRet ? 4.0f : K == EKind::Hoplomachus ? 2.0f : 1.5f, RB = bRet ? 1.6f : K == EKind::Hoplomachus ? 1.4f : 3.0f;
+			// (with room for the drawn fist's turn, which lags a fast swing: AGhostGladiator's limit)
+			const float Room = bRet || K == EKind::Hoplomachus ? 6.0f : 2.5f;
+			const float Lo = -(float(S.Hand[h].Z) - RF - Room) / Front, Hi = (float(S.Hand[h].Z) - RB - Room) / BackL;
+			const FVector Flat2 = FVector(S.Blade.X, S.Blade.Y, 0.0);
+			if (Lo <= Hi && (S.Blade.Z < Lo || S.Blade.Z > Hi) && !Flat2.IsNearlyZero())
+			{
+				const float Z = FMath::Clamp(float(S.Blade.Z), Lo, Hi);
+				S.Blade = Flat2.GetSafeNormal() * FMath::Sqrt(FMath::Max(1.0f - Z * Z, 0.0f)) + Up * Z;
+			}
+		}
+		FVector Edge = Fore - S.Blade * (Fore | S.Blade);
+		S.BladeEdge = Edge.SizeSquared() > 1e-4 ? Edge.GetSafeNormal() : FVector::CrossProduct(S.Blade, Rt).GetSafeNormal();
+	}
 
 	// below the waist: legs by IK to the feet (the right one kneeling in an appeal)
 	for (int32 s = 0; s < 2; ++s)
@@ -2914,6 +4890,95 @@ void AColosseumArena::Joints(const FFigure& F, FSkel& S) const
 		const FVector Pole = FMath::Lerp((Dir + Fw).GetSafeNormal() + Rt * (0.12f * Side), -Up + Fw * 0.4f, bKneeling ? P.Kneel : 0.0f);
 		S.Knee[s] = Bend(S.Hip[s], S.Ankle[s], 44.0f, 43.0f, Pole, F.LegSide[s], S.LegSide[s]);
 	}
+	// nothing of him below the sand (the user's note: the legs of a falling man melted into it). Radii measured on the
+	// body and kit in the rest pose: the knee with its greave or the quilted legging's knee 11.8 cm, else 9.5; the thigh
+	// at the hip 13.4 (quilted) or 11; the trunk 13.5, the chest 10.5, the helmet as BuildShape, the upper arm 6.5.
+	// A knee that would go down into the sand as he sits or lies back swings up about the line from hip to ankle (the
+	// knee raised); if even that is too low, the foot under him slides out ahead until it clears. What is still too
+	// low, a kneeling knee, his seat, his back, lifts the whole body by as much (GroundLift, eased back down when it is
+	// no longer needed). AGhostGladiator keeps its drawn knees above the sand the same way.
+	if (!bOldFeet)
+	{
+		const bool bQuilt = K == EKind::Thraex || K == EKind::Hoplomachus;
+		const float KneeMin = bQuilt ? 11.8f : 9.5f;
+		for (int32 s = 0; s < 2; ++s)
+		{
+			const bool bKneeling = s == 1 && P.Kneel > 0.3f;
+			if (bKneeling || S.Knee[s].Z >= KneeMin)
+			{
+				continue;
+			}
+			// the knee for the foot where it is: the leg's own bend for that reach, its side kept as near the last as the
+			// sand allows (turned about the hip-ankle line); false if even the highest knee is too low
+			FVector Side = (S.Knee[s] - S.Hip[s]).GetSafeNormal();
+			auto Place = [&]() -> bool
+			{
+				const FVector D = S.Ankle[s] - S.Hip[s];
+				const float Dist = FMath::Clamp(float(D.Size()), 1.0f, 86.5f);
+				const FVector Axis = D.GetSafeNormal();
+				const float Along = (44.0f * 44.0f - 43.0f * 43.0f + Dist * Dist) / (2.0f * Dist);
+				const float Out = FMath::Sqrt(FMath::Max(44.0f * 44.0f - Along * Along, 0.0f));
+				const FVector C = S.Hip[s] + Axis * Along;
+				const FVector Ua = PerpTo(Up, Axis);
+				if (Ua.IsNearlyZero() || Out < 1.0f)
+				{
+					return float(C.Z) >= KneeMin;
+				}
+				FVector Was = PerpTo(Side, Axis);
+				Was = Was.IsNearlyZero() ? Ua : Was;
+				const FVector Va = FVector::CrossProduct(Axis, Ua);
+				const float Need = (KneeMin - float(C.Z)) / (Out * float(Ua.Z));
+				const float Lim = Need >= 1.0f ? 0.0f : Need <= -1.0f ? UE_PI : FMath::Acos(Need);
+				const float Th = FMath::Clamp(FMath::Atan2(float(Was | Va), float(Was | Ua)), -Lim, Lim);
+				Side = Ua * FMath::Cos(Th) + Va * FMath::Sin(Th);
+				S.Knee[s] = C + Side * Out;
+				return Need <= 1.0f;
+			};
+			// a man down with the foot under him: the foot slides out ahead of him, the leg straightening, until the
+			// knee clears the sand (he does not sit on his heel, nor float above the sand)
+			const FVector Way = (FVector(S.Ankle[s].X - S.Hip[s].X, S.Ankle[s].Y - S.Hip[s].Y, 0.0).GetSafeNormal() + Fw * 0.5f).GetSafeNormal();
+			for (int32 k = 0; k < 16 && !Place(); ++k)
+			{
+				if (FVector::Dist(S.Ankle[s], S.Hip[s]) > 84.0f)
+				{
+					break;
+				}
+				const FVector Step = Way * 5.0f;
+				S.Ankle[s] += Step;
+				S.Toe[s] += Step;
+				S.Ball[s] += Step;
+			}
+			F.LegSide[s] = Side;
+			S.LegSide[s] = Side;
+		}
+		const float HeadR = bRet ? 11.0f : K == EKind::Murmillo ? 14.5f : bQuilt ? 13.5f : 12.5f;
+		const FVector ChestC = S.Chest + S.Spine * 6.0f;
+		float Clear = FMath::Min(float(FMath::Min((S.Pelvis + S.Spine * 2.0f).Z, ChestC.Z)) - 13.5f,
+			float(FMath::Min((ChestC - S.Rs * 9.0f).Z, (ChestC + S.Rs * 9.0f).Z)) - 10.5f);
+		Clear = FMath::Min(Clear, float(FMath::Min((S.Head + S.HeadUp * 2.0f).Z, (S.Head + S.HeadUp * 9.0f).Z)) - HeadR);
+		for (int32 s = 0; s < 2; ++s)
+		{
+			Clear = FMath::Min(Clear, float(S.Hip[s].Z) - (bQuilt ? 13.4f : 11.0f));
+			// (a knee only as it kneels: a leg that is not kneeling clears the sand itself, above)
+			if (s == 1 && P.Kneel > 0.3f)
+			{
+				Clear = FMath::Min(Clear, float(S.Knee[s].Z) - KneeMin);
+			}
+			Clear = FMath::Min(Clear, float(FMath::Min(S.Sh[s].Z, S.Elbow[s].Z)) - 6.5f);
+		}
+		Clear -= 0.5f;
+		if (bAdvance)
+		{
+			if (Clear < -0.05f)
+			{
+				// (once more with the body raised; the second pass does not advance the clocks)
+				F.GroundLift = Lift - Clear;
+				Joints(F, S);
+				return;
+			}
+			F.GroundLift = FMath::Max(0.0f, Lift - FMath::Min(Clear, 40.0f * SideDt));
+		}
+	}
 	S.bGait = F.bGait;
 	S.Balance = int32(F.Balance);
 	// where the other may take hold: over his shield's rim, or (no shield) his weapon wrist
@@ -2931,6 +4996,20 @@ void AColosseumArena::Joints(const FFigure& F, FSkel& S) const
 	(void)bRet;
 }
 
+bool AColosseumArena::GetBoard(EKind Kind, float& HalfW, float& HalfH, float& Sag, float& Thick)
+{
+	FBoard Bd;
+	if (!BoardOf(Kind, Bd))
+	{
+		return false;
+	}
+	HalfW = Bd.W;
+	HalfH = Bd.H;
+	Sag = Bd.Sag;
+	Thick = Bd.Thick;
+	return true;
+}
+
 bool AColosseumArena::GetSkel(int32 Index, FSkel& Out) const
 {
 	if (!bReady || !Figures.IsValidIndex(Index))
@@ -2938,7 +5017,889 @@ bool AColosseumArena::GetSkel(int32 Index, FSkel& Out) const
 		return false;
 	}
 	Joints(Figures[Index], Out);
+	Settle(Figures[Index], Out);
 	return true;
+}
+
+void AColosseumArena::Settle(const FFigure& F, FSkel& S, bool bAgainstOther) const
+{
+	// The user's notes: "Face of gladiator in first shot goes through the shield", and blades that pass into what they
+	// hit. What the fight decides (its contact solve, the blows' judging) is left as it is, so that its course and the
+	// times of its hits and falls do not change; what is drawn of it is settled here, every frame, from the pose alone:
+	// the board moved off whatever of his own head, trunk, legs or sword arm it would pass into (the shortest way off,
+	// or slid along its face, below his eyes, off his thighs or aside, where the arm cannot hold it further out; a man
+	// down has it slid off his legs), and then his weapon drawn back along itself out of the other man's body and
+	// shield. The arms follow by IK, each elbow kept on the side the fight gave it.
+	static const bool bNoSettle = FParse::Param(FCommandLine::Get(), TEXT("ColosseumNoSettle"));     // (for measuring)
+	if (bOldFeet || bNoSettle)
+	{
+		return;
+	}
+	const EKind K = F.Kind;
+	const bool bRet = K == EKind::Retiarius;
+	if (F.SettleClock != Clock)
+	{
+		F.SettleDt = F.SettleClock >= 0.0f ? FMath::Clamp(Clock - F.SettleClock, 0.0f, 0.1f) : 0.0f;
+		F.SettleClock = Clock;
+		F.FixShownWas = F.FixShownNow;
+		F.FixVelWas = F.FixVelNow;
+		F.Fix1ShownWas = F.Fix1ShownNow;
+		F.Fix1VelWas = F.Fix1VelNow;
+		F.SwingShownWas = F.SwingShownNow;
+		F.SwingVelWas = F.SwingVelNow;
+		F.BoardHandWas = F.BoardHandNow;
+		F.BoardHandVelWas = F.BoardHandVelNow;
+		F.BoardRotWas = F.BoardRotNow;
+		F.BoardRotVelWas = F.BoardRotVelNow;
+		F.HeldCWas = F.HeldCNow;
+		F.HeldQWas = F.HeldQNow;
+		F.LieCWas = F.LieCNow;
+		F.LieQWas = F.LieQNow;
+		F.ShieldOffWas = F.ShieldOffNow;
+		F.ShieldTurnWas = F.ShieldTurnNow;
+		F.WeaponOffWas = F.WeaponOffNow;
+		for (int32 s = 0; s < 2; ++s)
+		{
+			F.HandWas[s][1] = F.HandWas[s][0];
+			F.HandWas[s][0] = F.HandNow[s];
+		}
+		F.BoardWas[1] = F.BoardWas[0];
+		F.BoardWas[0] = F.BoardNow;
+		F.BoardCWas[1] = F.BoardCWas[0];
+		F.BoardCWas[0] = F.BoardCNow;
+		for (int32 s = 0; s < 2; ++s)
+		{
+			F.OutWas[s][1] = F.OutWas[s][0];
+			F.OutWas[s][0] = F.OutNow[s];
+		}
+	}
+	// (from last tick's settling, eased off by a fifth: it lets go once it is no longer needed)
+	constexpr float Keep = 0.8f, MaxStep = 9.0f;
+	auto PerpTo = [](const FVector& V, const FVector& Axis) { return (V - Axis * FVector::DotProduct(V, Axis)).GetSafeNormal(); };
+	auto ReBend = [&S, &PerpTo](int32 s)
+	{
+		const FVector D = S.Hand[s] - S.Sh[s];
+		const float Dist = FMath::Clamp(float(D.Size()), 1.0f, 29.0f + 27.0f - 0.5f);
+		const FVector Axis = D.GetSafeNormal();
+		S.Hand[s] = S.Sh[s] + Axis * Dist;
+		const float Along = (29.0f * 29.0f - 27.0f * 27.0f + Dist * Dist) / (2.0f * Dist);
+		const float Out = FMath::Sqrt(FMath::Max(29.0f * 29.0f - Along * Along, 0.0f));
+		FVector Side = PerpTo(S.ArmSide[s], Axis);
+		Side = Side.IsNearlyZero() ? PerpTo(S.Elbow[s] - S.Sh[s], Axis) : Side;
+		// never bent the wrong way: the elbow's side kept within 78 degrees of where Joints' pole wants it (back, out
+		// and down; out and forward with the hand raised)
+		const float Sd = s == 0 ? -1.0f : 1.0f;
+		const FVector Upv = FVector::UpVector;
+		const float Raised = FMath::Clamp(float(S.Hand[s].Z - S.Sh[s].Z) / 30.0f, 0.0f, 1.0f);
+		const FVector Low = -Upv * 0.5f + S.Rt * (0.6f * Sd) - S.Fw * 0.8f;
+		const float AlongLow = FMath::Abs(float(Low.GetSafeNormal() | Axis));
+		const FVector LowSafe = FMath::Lerp(Low, S.Rt * Sd - Upv * 0.6f, FMath::SmoothStep(0.65f, 0.85f, AlongLow));
+		const FVector Pole = FMath::Lerp(LowSafe, S.Rt * Sd - Upv * 0.35f + S.Fw * 0.15f, Raised).GetSafeNormal();
+		const FVector Want = PerpTo(Pole, Axis);
+		const float Clear = float(FVector::CrossProduct(Pole, Axis).Size());
+		// (where the pole lies nearly along the arm, a folded arm, its side counts for less: the limit opens out smoothly
+		// as the pole comes within 3 to 9 degrees of the arm's line)
+		if (!Want.IsNearlyZero() && !Side.IsNearlyZero() && Clear > 0.05f)
+		{
+			const float MaxAng = FMath::DegreesToRadians(FMath::Lerp(180.0f, 78.0f, FMath::SmoothStep(0.05f, 0.15f, Clear)));
+			const float Ang = FMath::Acos(FMath::Clamp(float(Side | Want), -1.0f, 1.0f));
+			if (Ang > MaxAng)
+			{
+				// (turned about the arm's line towards the pole's side, the shorter way)
+				const FVector Bi = FVector::CrossProduct(Want, Side).GetSafeNormal();
+				const FVector Ax = (Bi | Axis) >= 0.0f ? Axis : -Axis;
+				Side = Want * FMath::Cos(MaxAng) + FVector::CrossProduct(Ax, Want) * FMath::Sin(MaxAng);
+			}
+		}
+		S.Elbow[s] = S.Sh[s] + Axis * Along + Side * Out;
+		S.ArmSide[s] = Side;
+	};
+	// the fists as shown never jerk: each one's change from tick to tick departs from the last tick's by at most 12 cm
+	// (the shield fist) or 20 (the weapon's), the jolts the fight's contact solve can give in one tick and take back
+	// in the next; the board goes with its fist (or, laid down, stays where it lies)
+	// (each of these follows the pose with a limited change of speed from tick to tick; where keeping its speed would
+	// carry it further from the pose than stopping would, it stops, so that it closes on the pose and never swings
+	// past it)
+	// (a weapon fist, and both of the retiarius', keep their speed regardless: they are let swing through, for the
+	// blade is settled after them)
+	auto Follow = [](const FVector& W0, const FVector& W1, const FVector& Raw, float L, bool bStop = true)
+	{
+		const FVector Guess = W0 + (W0 - W1) * 0.9f;
+		const FVector Out = Guess + (Raw - Guess).GetClampedToMaxSize(L);
+		const FVector Still = W0 + (Raw - W0).GetClampedToMaxSize(L);
+		return bStop && (Out - Raw).SizeSquared() > (Still - Raw).SizeSquared() ? Still : Out;
+	};
+	FBoard Bd;
+	const bool bHasBoard = BoardOf(K, Bd);
+	auto Smooth0 = [&]()
+	{
+		for (int32 s = 0; s < 2; ++s)
+		{
+			// (a shield fist and its board are not held to this: they are filtered together below, after the settling)
+			if (s == 0 && bHasBoard)
+			{
+				F.HandNow[0] = S.Hand[0];
+				continue;
+			}
+			if (!F.HandWas[s][1].IsNearlyZero() && !F.HandWas[s][0].IsNearlyZero())
+			{
+				const FVector Want = Follow(F.HandWas[s][0], F.HandWas[s][1], S.Hand[s], s == 0 ? 12.0f : 20.0f, s == 0 && !bRet);
+				const FVector D = Want - S.Hand[s];
+				S.Hand[s] += D;
+				if (s == 0 && !S.bShieldDropped)
+				{
+					S.ShieldC += D;
+				}
+			}
+			F.HandNow[s] = S.Hand[s];
+		}
+		// and the board turns no faster than it turned the tick before, and 8 degrees more
+		if (!bHasBoard && !S.ShieldF.IsNearlyZero() && !S.ShieldU.IsNearlyZero())
+		{
+			FQuat Q = FRotationMatrix::MakeFromXZ(S.ShieldF, S.ShieldU).ToQuat();
+			if (F.bBoardWas)
+			{
+				const float Was = F.BoardWas[0].AngularDistance(F.BoardWas[1]);
+				const float Max = Was + FMath::DegreesToRadians(8.0f);
+				const float Ang = F.BoardWas[0].AngularDistance(Q);
+				if (Ang > Max)
+				{
+					Q = FQuat::Slerp(F.BoardWas[0], Q, Max / Ang);
+					S.ShieldF = Q.GetAxisX();
+					S.ShieldU = Q.GetAxisZ();
+					S.ShieldR = FVector::CrossProduct(S.ShieldU, S.ShieldF).GetSafeNormal();
+					if (!S.bShieldDropped)
+					{
+						S.ShieldC = S.Hand[0] + S.ShieldF * GripBack;
+					}
+				}
+			}
+			F.BoardNow = Q;
+			F.bBoardWas = true;
+			// nor moves from its course by more than 14 cm a tick (laid down, it is let fall; taken up, it is lifted)
+			if (!F.BoardCWas[1].IsNearlyZero() && !F.BoardCWas[0].IsNearlyZero())
+			{
+				S.ShieldC = Follow(F.BoardCWas[0], F.BoardCWas[1], S.ShieldC, 14.0f);
+				S.ShieldC.Z = S.bShieldDropped && BoardOf(K, Bd) ? FMath::Max(float(S.ShieldC.Z), Bd.Sag + Bd.Thick + 1.0f) : S.ShieldC.Z;
+				if (!S.bShieldDropped)
+				{
+					S.Hand[0] = S.ShieldC - S.ShieldF.GetSafeNormal() * GripBack;     // (held: the fist with it)
+					F.HandNow[0] = S.Hand[0];
+				}
+			}
+			F.BoardCNow = S.ShieldC;
+		}
+	};
+	// and last, what the settling itself does to the fists is held to the same rule, a little looser (22 cm): a blade
+	// put right over two or three ticks rather than in one jump
+	auto Final = [&]()
+	{
+		for (int32 s = 0; s < 2; ++s)
+		{
+			if (!F.OutWas[s][1].IsNearlyZero() && !F.OutWas[s][0].IsNearlyZero())
+			{
+
+				// (not a fist that has just been moved to keep the board off his body or the blade out of the other man:
+				// that comes first)
+				const bool bWeaponMoved = (F.WeaponOffNow - F.WeaponOffWas).Size() > 0.5f && (s == 1 || (bRet && S.Net >= 0.5f));
+				const bool bBoardMoved = s == 0 && !S.bShieldDropped && F.ShieldOffNow.Size() >= 0.5f;
+				if (!(s == 0 && bHasBoard) && !bWeaponMoved && !bBoardMoved && !(bRet && s == 0 && (F.WeaponOffNow - F.WeaponOffWas).Size() > 0.5f))
+				{
+					S.Hand[s] = Follow(F.OutWas[s][0], F.OutWas[s][1], S.Hand[s], 22.0f, s == 0 && !bRet);
+				}
+			}
+		}
+		ReBend(0);
+		ReBend(1);
+		if (!S.bShieldDropped && BoardOf(K, Bd))
+		{
+			S.ShieldC = S.Hand[0] + S.ShieldF.GetSafeNormal() * GripBack;
+		}
+		// no part of the board below the sand, whatever the settling and the smoothing have done to it (the same
+		// measure as Joints': its lowest rim or boss); held, the fist is lifted with it
+		if (BoardOf(K, Bd))
+		{
+			auto Below = [&]()
+			{
+				const FVector Fb = S.ShieldF.GetSafeNormal(), Ub = S.ShieldU.GetSafeNormal(), Rb = FVector::CrossProduct(Ub, Fb).GetSafeNormal();
+				const float Low = -FMath::Abs(float(Rb.Z)) * (Bd.W + 0.5f) - FMath::Abs(float(Ub.Z)) * (Bd.H + 1.0f)
+					+ FMath::Min(float(Fb.Z) * 0.5f, float(Fb.Z) * (-Bd.Sag - Bd.Thick - 0.5f));
+				const float Boss = float(Fb.Z) * Bd.BossF - Bd.BossR;
+				return 0.5f - (float(S.ShieldC.Z) + FMath::Min(Low, Boss));
+			};
+			const float B0 = Below();
+			if (B0 > 0.0f)
+			{
+				S.ShieldC.Z += B0;
+				if (!S.bShieldDropped)
+				{
+					S.Hand[0].Z += B0;
+					ReBend(0);
+					S.ShieldC = S.Hand[0] + S.ShieldF.GetSafeNormal() * GripBack;
+					S.ShieldC.Z += FMath::Max(Below(), 0.0f);     // (and where the arm cannot reach so far, the board a little up in the grip)
+				}
+			}
+		}
+		F.OutNow[0] = S.Hand[0];
+		F.OutNow[1] = S.Hand[1];
+	};
+	// the board laid down for an appeal and taken up again without a jump: before it is let go it is carried down to
+	// where it will lie, and before it is taken up the fist goes down to it
+	// (a lambda: the physics bodies are given it too)
+	auto AppealBoard = [&]()
+	{
+		if (BoardOf(K, Bd) && S.Appeal > 0.2f && S.Appeal < 0.6f)
+		{
+			FVector DC = World(F, FVector(45, 40, 9));
+			DC.Z = Bd.Sag + Bd.Thick + 1.0f;
+			const FVector DF = FVector::UpVector, DU = S.Fw;
+			if (S.bShieldDropped)
+			{
+				const float W = 1.0f - FMath::SmoothStep(0.4f, 0.6f, S.Appeal);
+				S.Hand[0] = FMath::Lerp(S.Hand[0], DC - DF * GripBack, W);
+			}
+			else
+			{
+				const float W = FMath::SmoothStep(0.2f, 0.4f, S.Appeal);
+				const FQuat Q = FQuat::Slerp(FQuat::Identity, FQuat::FindBetweenNormals(S.ShieldF.GetSafeNormal(), DF), W);
+				S.ShieldF = Q.RotateVector(S.ShieldF);
+				S.ShieldU = Q.RotateVector(S.ShieldU);
+				const FQuat Q2 = FQuat::Slerp(FQuat::Identity, FQuat::FindBetweenNormals(PerpTo(S.ShieldU, DF), DU), W);
+				S.ShieldF = Q2.RotateVector(S.ShieldF).GetSafeNormal();
+				S.ShieldU = Q2.RotateVector(S.ShieldU).GetSafeNormal();
+				S.ShieldR = FVector::CrossProduct(S.ShieldU, S.ShieldF).GetSafeNormal();
+				S.ShieldC = FMath::Lerp(S.ShieldC, DC, W);
+				S.Hand[0] = S.ShieldC - S.ShieldF * GripBack;
+			}
+		}
+	};
+	// The user's note after film 4: "shields also shake significantly for no reason, and so does attacker left arm".
+	// Measured (renders/glad_shake): the shield fist's pose is smooth, but the contact solve's correction of it
+	// (HandFix[0]) and its swing of the board off his knees (ShieldSwing) flip to and fro from tick to tick, by up to
+	// 30 cm and 18 degrees a tick squared, as the solve pushes and lets go on alternate ticks. The fight keeps its own
+	// values; what is shown takes them through a critically damped filter (70 ms), which passes their course and
+	// drops the flicker. What that leaves of the board in his body is settled below.
+	{
+		auto Damp = [](float X, float V, float Target, float Dt, float Smooth, float& OutV)
+		{
+			const float W = 2.0f / Smooth, E = FMath::Exp(-W * Dt), D = X - Target, Tmp = (V + W * D) * Dt;
+			OutV = (V - W * Tmp) * E;
+			return Target + (D + Tmp) * E;
+		};
+		constexpr float FixSmooth = 0.07f, SwingSmooth = 0.07f;
+		const FVector RawFix = F.HandFix[0], RawFix1 = F.HandFix[1];
+		const float RawSwing = F.ShieldSwing;
+		// every man is drawn through Chaos (UGladiatorPhysRig; -ColosseumNoPhysBodies: not), which is given the pose
+		// without the contact solve's own moves of the fists and of the board (they are what contact the bodies
+		// themselves now settle), and none of the settling below; but while he lays his board down for an appeal and
+		// takes it up again (S.Appeal from 0.05), all of it as for any man: the board is then carried on the pose, clear of
+		// him (taken up on the raw pose, it went through his face, up to 13 cm, as it rose)
+		static const bool bPhysBodies = !FParse::Param(FCommandLine::Get(), TEXT("ColosseumNoPhysBodies"));
+		if (bPhysBodies && S.Appeal < 0.05f)
+		{
+			S.Hand[0] -= RawFix;
+			S.Hand[1] -= RawFix1;
+			for (int32 h = 0; h < 2; ++h)
+			{
+				S.Hand[h].Z = FMath::Max(S.Hand[h].Z, 5.3);
+			}
+			ReBend(0);
+			ReBend(1);
+			if (!S.bShieldDropped && bHasBoard)
+			{
+				if (FMath::Abs(RawSwing) > 1e-5f)
+				{
+					const FQuat Q(S.Rs.GetSafeNormal(), RawSwing);
+					S.ShieldF = Q.RotateVector(S.ShieldF).GetSafeNormal();
+					S.ShieldU = Q.RotateVector(S.ShieldU).GetSafeNormal();
+					S.ShieldR = FVector::CrossProduct(S.ShieldU, S.ShieldF).GetSafeNormal();
+				}
+				S.ShieldC = S.Hand[0] + S.ShieldF * GripBack;
+			}
+			// (the board laid down and taken up as below, the fist carried to it)
+			AppealBoard();
+			ReBend(0);
+			return;
+		}
+		if (!F.bShownInit || F.SettleDt <= 0.0f)
+		{
+			if (!F.bShownInit)
+			{
+				F.Fix1ShownWas = RawFix1;
+				F.Fix1VelWas = FVector::ZeroVector;
+				F.FixShownWas = RawFix;
+				F.SwingShownWas = RawSwing;
+				F.FixVelWas = FVector::ZeroVector;
+				F.SwingVelWas = 0.0f;
+				F.bShownInit = true;
+			}
+			F.FixShownNow = F.FixShownWas;
+			F.FixVelNow = F.FixVelWas;
+			F.Fix1ShownNow = F.Fix1ShownWas;
+			F.Fix1VelNow = F.Fix1VelWas;
+			F.SwingShownNow = F.SwingShownWas;
+			F.SwingVelNow = F.SwingVelWas;
+		}
+		else
+		{
+			for (int32 c = 0; c < 3; ++c)
+			{
+				float V;
+				F.FixShownNow[c] = Damp(float(F.FixShownWas[c]), float(F.FixVelWas[c]), float(RawFix[c]), F.SettleDt, FixSmooth, V);
+				F.FixVelNow[c] = V;
+				F.Fix1ShownNow[c] = Damp(float(F.Fix1ShownWas[c]), float(F.Fix1VelWas[c]), float(RawFix1[c]), F.SettleDt, FixSmooth, V);
+				F.Fix1VelNow[c] = V;
+			}
+			float V;
+			F.SwingShownNow = Damp(F.SwingShownWas, F.SwingVelWas, RawSwing, F.SettleDt, SwingSmooth, V);
+			F.SwingVelNow = V;
+		}
+		if (!bOldFeet)
+		{
+			// (the weapon fist's the same way: the solve stops a blade on what it meets and lets it go again on alternate
+			// ticks; the trident in both hands is moved as one, by the weapon fist's, or the shaft would turn between them)
+			const bool bTwoH = bRet && S.Net >= 0.5f;
+			const FVector D1 = F.Fix1ShownNow - RawFix1;
+			const FVector D = bTwoH ? D1 : F.FixShownNow - RawFix;
+			S.Hand[0] += D;
+			S.Hand[1] += D1;
+			for (int32 h = 0; h < 2; ++h)
+			{
+				S.Hand[h].Z = FMath::Max(S.Hand[h].Z, 5.3);     // (never below the sand, as Joints keeps them)
+			}
+			if (!S.bShieldDropped)
+			{
+				// the board turned about the shoulders' right by what the shown swing differs from the fight's (Joints:
+				// the tilt less the swing, a turn about Rs)
+				const float Phi = RawSwing - F.SwingShownNow;
+				if (FMath::Abs(Phi) > 1e-5f)
+				{
+					const FQuat Q(S.Rs.GetSafeNormal(), Phi);
+					S.ShieldF = Q.RotateVector(S.ShieldF).GetSafeNormal();
+					S.ShieldU = Q.RotateVector(S.ShieldU).GetSafeNormal();
+					S.ShieldR = FVector::CrossProduct(S.ShieldU, S.ShieldF).GetSafeNormal();
+				}
+				S.ShieldC = S.Hand[0] + S.ShieldF * GripBack;
+			}
+		}
+	}
+	F.ShieldOffNow = FVector::ZeroVector;
+	F.ShieldTurnNow = FQuat::Identity;
+	AppealBoard();
+	// (the fists' jerks smoothed first, on the pose as the fight gives it; what is settled below is added to that)
+	Smooth0();
+	if (!S.bShieldDropped && BoardOf(K, Bd))
+	{
+		constexpr float OwnM = 1.0f;
+		const float Reach = 29.0f + 27.0f - 0.5f;
+		const bool bDown = F.Balance >= EBalance::Falling;
+		bool bMoved = false;
+		// (the board where the fist is: Joints places it before the arm's reach has drawn the fist back)
+		ReBend(0);
+		S.ShieldC = S.Hand[0] + S.ShieldF.GetSafeNormal() * GripBack;
+		// his body as the board must clear it: the solve's capsules, and the head, crest, chest and sword arm again a
+		// little further back, where the drawn body carries them (its spine leans less: measured 7 to 9 cm behind)
+		FShape X;
+		BuildShape(S, X);
+		TArray<FCap, TInlineAllocator<24>> Body;
+		for (const FCap& C : X.Caps)
+		{
+			if (C.Part == PUpperL || C.Part == PForeL || C.Part == PFistL || C.Part == PBoss || C.Part == PWeapon)
+			{
+				continue;     // the arm that holds it, its boss, and his weapon (which the fight keeps off it)
+			}
+			// (the head, helmet and trunk kept a centimetre further off: the user's first note)
+			// (and lying, his legs a good deal further: the drawn knee can fall some way from the solve's)
+			const bool bLeg = C.Part == PThighL || C.Part == PThighR || C.Part == PShinL || C.Part == PShinR;
+			const float R = C.R + (C.Part == PHead || C.Part == PCrest || C.Part == PTrunk || C.Part == PChest ? 1.0f : 0.0f) + (bDown && bLeg ? 6.0f : 0.0f);
+			Body.Add({C.A, C.B, R, C.Part});
+			if (C.Part == PHead || C.Part == PCrest || C.Part == PChest || C.Part == PUpperR || C.Part == PTrunk)
+			{
+				const FVector Back = -S.Fs * (C.Part == PUpperR ? 8.0f : 7.5f);
+				Body.Add({C.Part == PTrunk ? C.A : C.A + Back, C.B + Back, R, C.Part});
+			}
+		}
+		// how far into the board the body goes with the board moved by Off: the sum over the parts, and the worst
+		// how far into the board the body goes with the board moved by Off and turned by Q about the fist: the sum
+		// over the parts, and the worst
+		const FVector Grip = S.Hand[0];
+		auto Into = [&](const FVector& Off, const FQuat& Q, float& Worst, FVector& WN, FVector& WAt, float& WR)
+		{
+			float Sum = 0.0f;
+			Worst = 1e9f;
+			TArray<FSlab, TInlineAllocator<5>> Moved;
+			for (FSlab Sl : X.Slabs)
+			{
+				Sl.C = Grip + Off + Q.RotateVector(Sl.C - Grip);
+				Sl.X = Q.RotateVector(Sl.X); Sl.Y = Q.RotateVector(Sl.Y); Sl.Z = Q.RotateVector(Sl.Z);
+				Moved.Add(Sl);
+			}
+			for (const FCap& C : Body)
+			{
+				float G = 1e9f;
+				FVector N0 = FVector::UpVector, At0 = C.A;
+				for (const FSlab& Sl : Moved)
+				{
+					FVector N, At;
+					const float Gi = CapSlab(C, Sl, N, At);
+					if (Gi < G)
+					{
+						G = Gi; N0 = N; At0 = At;
+					}
+				}
+				Sum += FMath::Max(0.0f, OwnM - G);
+				if (G < Worst)
+				{
+					Worst = G; WN = N0; WAt = At0; WR = C.R;
+				}
+			}
+			return Sum;
+		};
+		const FVector Start = F.ShieldOffWas * Keep;
+		const FQuat StartTurn = FQuat::Slerp(FQuat::Identity, F.ShieldTurnWas, Keep);
+		FVector Total = Start;
+		FQuat Turn = StartTurn;
+		for (int32 Iter = 0; Iter < 8; ++Iter)
+		{
+			float Worst, WR;
+			FVector WN, WAt;
+			const float Now = Into(Total, Turn, Worst, WN, WAt, WR);
+			if (Worst >= OwnM)
+			{
+				break;
+			}
+			// the ways off: straight out of the worst contact, forward along the face's normal, slid along the face past
+			// one of its edges, or the board turned in the fist (tipped, swung or spun); each scored by what is left
+			// inside and how far it goes, the fist kept within the arm's reach
+			const FVector Fb = Turn.RotateVector(S.ShieldF.GetSafeNormal()), Ub = Turn.RotateVector(S.ShieldU.GetSafeNormal());
+			const FVector Rb = FVector::CrossProduct(Ub, Fb).GetSafeNormal();
+			const float Depth = OwnM - Worst + 0.25f;
+			const FVector L = WAt - (Grip + Total + Turn.RotateVector(S.ShieldC - Grip));
+			const float Z = float(L | Ub), Y = float(L | Rb);
+			const float EdgeZ = Bd.H + 1.0f + WR + OwnM + 0.25f, EdgeY = Bd.W + 0.5f + WR + OwnM + 0.25f;
+			const FVector Cand[6] = {-WN * Depth, Fb * Depth, Ub * (Z - EdgeZ), Ub * (Z + EdgeZ), Rb * (Y - EdgeY), Rb * (Y + EdgeY)};
+			float BestScore = Now * 4.0f;
+			FVector BestV = FVector::ZeroVector;
+			FQuat BestQ = FQuat::Identity;
+			auto Try = [&](const FVector& V0, const FQuat& Q0, float Cost)
+			{
+				// (the fist goes no further than the arm reaches: the move as the arm can make it)
+				FVector T = Total + V0;
+				const FVector D = S.Hand[0] + T - S.Sh[0];
+				if (D.Size() > Reach)
+				{
+					T = S.Sh[0] + D.GetSafeNormal() * Reach - S.Hand[0];
+				}
+				const FQuat Q = Q0 * Turn;
+				float W2, R2;
+				FVector N2, A2;
+				const float Left = Into(T, Q, W2, N2, A2, R2);
+				// (a man down has it slid off his legs rather than lifted over them)
+				const float Lift = bDown ? FMath::Max(0.0f, float(T.Z)) : 0.0f;
+				// (nor raised over his head: the fist kept below a hand's breadth above the shoulder where it can be)
+				const float High = FMath::Max(0.0f, float(S.Hand[0].Z + T.Z - S.Sh[0].Z) - 10.0f);
+				// (and how far from where it was shown last tick: what is shown does not jump)
+				const float Score = Left * 4.0f + float((T - Total).Size()) * 0.15f + Lift * 0.5f + High * 1.5f + Cost
+					+ FMath::Max(0.0f, float((T - F.ShieldOffWas).Size()) - MaxStep) * 2.0f;
+				if (Score < BestScore)
+				{
+					BestScore = Score;
+					BestV = T - Total;
+					BestQ = Q0;
+				}
+			};
+			for (const FVector& V0 : Cand)
+			{
+				if (V0.Size() <= 60.0f)
+				{
+					Try(V0, FQuat::Identity, 0.0f);
+				}
+			}
+			for (const FVector& Ax : {Rb, Fb, Ub})
+			{
+				for (float Deg : {-25.0f, -12.0f, 12.0f, 25.0f})
+				{
+					Try(FVector::ZeroVector, FQuat(Ax, FMath::DegreesToRadians(Deg)), FMath::Abs(Deg) * 0.35f);
+				}
+			}
+			if (BestV.SizeSquared() < 1e-4f && BestQ.Equals(FQuat::Identity, 1e-5f))
+			{
+				break;
+			}
+			Total += BestV;
+			Turn = BestQ * Turn;
+		}
+		// (this is where the board should be; what is shown is brought there by the filter below, not in one jump)
+		F.ShieldOffNow = Total;
+		F.ShieldTurnNow = Turn;
+		S.ShieldF = Turn.RotateVector(S.ShieldF);
+		S.ShieldU = Turn.RotateVector(S.ShieldU);
+		S.ShieldR = Turn.RotateVector(S.ShieldR);
+		S.Hand[0] += Total;
+		S.ShieldC = Grip + Total + Turn.RotateVector(S.ShieldC - Grip);
+		bMoved = true;
+		if (bMoved)
+		{
+			ReBend(0);
+			S.ShieldC = S.Hand[0] + S.ShieldF.GetSafeNormal() * GripBack;
+			// (and still clear of the sand)
+			const FVector Fb = S.ShieldF.GetSafeNormal(), Ub = S.ShieldU.GetSafeNormal(), Rb = FVector::CrossProduct(Ub, Fb).GetSafeNormal();
+			const float Low = -FMath::Abs(float(Rb.Z)) * (Bd.W + 0.5f) - FMath::Abs(float(Ub.Z)) * (Bd.H + 1.0f)
+				+ FMath::Min(float(Fb.Z) * 0.5f, float(Fb.Z) * (-Bd.Sag - Bd.Thick - 0.5f));
+			const float Boss = float(Fb.Z) * Bd.BossF - Bd.BossR;
+			const float Below = 0.5f - (float(S.ShieldC.Z) + FMath::Min(Low, Boss));
+			if (Below > 0.0f)
+			{
+				S.Hand[0].Z += Below;
+				S.ShieldC.Z += Below;
+				ReBend(0);
+			}
+		}
+	}
+	// The shield fist and the board as shown: the settled pose above is where they should be, and the shown pose follows
+	// it critically damped (50 ms), in the frame of his chest (so his own turning and falling pass straight through),
+	// the fist's place from the shoulder and the board's turn alike. Before (film 4) each tick took the settling's
+	// answer as it came, and its answers flip between ways off his body (out, along, turned 12 or 25 degrees) from
+	// tick to tick: the board shook. Laid down, the board stays where it lies, but the filter keeps following it, so
+	// that it is taken up again without a jump.
+	if (bHasBoard)
+	{
+		auto Damp = [](float X, float V, float Target, float Dt, float Smooth, float& OutV)
+		{
+			const float W = 2.0f / Smooth, E = FMath::Exp(-W * Dt), D = X - Target, Tmp = (V + W * D) * Dt;
+			OutV = (V - W * Tmp) * E;
+			return Target + (D + Tmp) * E;
+		};
+		constexpr float BoardSmooth = 0.05f;
+		const FQuat Bq = FRotationMatrix::MakeFromZY(S.Spine, S.Rs).ToQuat();
+		const FVector HandT = Bq.UnrotateVector(S.Hand[0] - S.Sh[0]);
+		FQuat RotT = Bq.Inverse() * FRotationMatrix::MakeFromXZ(S.ShieldF, S.ShieldU).ToQuat();
+		if (!F.bBoardShownInit || F.SettleDt <= 0.0f)
+		{
+			if (!F.bBoardShownInit)
+			{
+				F.BoardHandWas = HandT;
+				F.BoardHandVelWas = FVector::ZeroVector;
+				F.BoardRotWas = RotT;
+				F.BoardRotVelWas = FVector::ZeroVector;
+				F.bBoardShownInit = true;
+			}
+			F.BoardHandNow = F.BoardHandWas;
+			F.BoardHandVelNow = F.BoardHandVelWas;
+			F.BoardRotNow = F.BoardRotWas;
+			F.BoardRotVelNow = F.BoardRotVelWas;
+		}
+		else
+		{
+			for (int32 c = 0; c < 3; ++c)
+			{
+				float V;
+				F.BoardHandNow[c] = Damp(float(F.BoardHandWas[c]), float(F.BoardHandVelWas[c]), float(HandT[c]), F.SettleDt, BoardSmooth, V);
+				F.BoardHandVelNow[c] = V;
+			}
+			// (the turn as the rotation from the target to what was shown, damped to nothing)
+			FQuat Was = F.BoardRotWas;
+			if ((Was | RotT) < 0.0f)
+			{
+				Was = -Was;
+			}
+			const FVector Off = (Was * RotT.Inverse()).GetNormalized().ToRotationVector();
+			FVector OffNow, VelNow;
+			for (int32 c = 0; c < 3; ++c)
+			{
+				float V;
+				OffNow[c] = Damp(float(Off[c]), float(F.BoardRotVelWas[c]), 0.0f, F.SettleDt, BoardSmooth, V);
+				VelNow[c] = V;
+			}
+			F.BoardRotNow = (FQuat::MakeFromRotationVector(OffNow) * RotT).GetNormalized();
+			F.BoardRotVelNow = VelNow;
+			// (taken up again after an appeal: the carry above has the fist go down to where the board lies, and what
+			// is shown must be exactly there when he takes it up, or it jumps; laid down, see below)
+			if (S.Appeal > 0.2f && S.Appeal < 0.6f && F.Appeal.Target < 0.5f)
+			{
+				const float Snap = S.bShieldDropped ? 1.0f : FMath::SmoothStep(0.2f, 0.36f, S.Appeal);
+				F.BoardHandNow = FMath::Lerp(F.BoardHandNow, HandT, Snap);
+				F.BoardHandVelNow *= 1.0f - Snap;
+				F.BoardRotNow = FQuat::Slerp(F.BoardRotNow, RotT, Snap).GetNormalized();
+				F.BoardRotVelNow *= 1.0f - Snap;
+			}
+		}
+		S.Hand[0] = S.Sh[0] + Bq.RotateVector(F.BoardHandNow);
+		if (!S.bShieldDropped)
+		{
+			const FQuat Qw = Bq * F.BoardRotNow;
+			S.ShieldF = Qw.GetAxisX();
+			S.ShieldU = Qw.GetAxisZ();
+			S.ShieldR = FVector::CrossProduct(S.ShieldU, S.ShieldF).GetSafeNormal();
+			ReBend(0);
+			S.ShieldC = S.Hand[0] + S.ShieldF * GripBack;
+			// what lags behind may not come into his head, helmet, trunk or legs: pushed straight out of the worst
+			// contact (a pose's continuous function, it adds no flicker of its own; it is not fed back into the filter)
+			for (int32 Iter = 0; Iter < 3; ++Iter)
+			{
+				FShape X;
+				BuildShape(S, X);
+				float Worst = 0.0f;
+				FVector WN = FVector::ZeroVector;
+				for (const FCap& C0 : X.Caps)
+				{
+					const bool bLegPart = C0.Part == PThighL || C0.Part == PThighR || C0.Part == PShinL || C0.Part == PShinR;
+					const bool bArmPart = C0.Part == PUpperR || C0.Part == PForeR || C0.Part == PFistR;
+					const bool bHeadPart = C0.Part == PHead || C0.Part == PCrest;
+					if (!bHeadPart && C0.Part != PTrunk && C0.Part != PChest && !bLegPart && !bArmPart)
+					{
+						continue;
+					}
+					// (with a margin for the drawn body, which the bones' turn limit and reach keep a little off the
+					// arena's: the most for the head, and again where the drawn body carries the head, helmet and chest;
+					// the legs and the weapon arm once)
+					const FVector Back = -S.Fs * 7.5f;
+					const float R = C0.R + (bHeadPart ? 2.5f : bArmPart ? 0.5f : 1.0f);
+					const bool bOnce = bLegPart || bArmPart;
+					const FCap Cs2[2] = {{C0.A, C0.B, R, C0.Part}, {C0.Part == PTrunk ? C0.A : C0.A + Back, C0.B + Back, R, C0.Part}};
+					for (int32 c = 0; c < (bOnce ? 1 : 2); ++c)
+					{
+						const FCap& C = Cs2[c];
+						for (const FSlab& Sl : X.Slabs)
+						{
+							FVector N, At;
+							const float G = CapSlab(C, Sl, N, At);
+							if (G < Worst)
+							{
+								Worst = G;
+								WN = N;
+							}
+						}
+					}
+				}
+				if (Worst >= 0.0f || WN.IsNearlyZero())
+				{
+					break;
+				}
+				S.Hand[0] += -WN * (-Worst + 0.1f);
+				ReBend(0);
+				S.ShieldC = S.Hand[0] + S.ShieldF * GripBack;
+			}
+			F.HeldCNow = S.ShieldC;
+			F.HeldQNow = FRotationMatrix::MakeFromXZ(S.ShieldF, S.ShieldU).ToQuat();
+			F.LieCNow = F.LieCWas;
+			F.LieQNow = F.LieQWas;
+			// taken up again after an appeal: his fist does not reach down to where it lies, so it comes up from there
+			// into his fist over the next few ticks (as the appeal goes on from 0.38 to 0.22), shown as not yet held
+			if (F.Appeal.Target < 0.5f && S.Appeal > 0.22f && S.Appeal < 0.45f && !F.LieCWas.IsNearlyZero())
+			{
+				const float Rise = FMath::SmoothStep(0.22f, 0.38f, S.Appeal);
+				const FQuat Q = FQuat::Slerp(F.HeldQNow, F.LieQWas, Rise).GetNormalized();
+				S.ShieldC = FMath::Lerp(F.HeldCNow, F.LieCWas, Rise);
+				S.ShieldF = Q.GetAxisX();
+				S.ShieldU = Q.GetAxisZ();
+				S.ShieldR = FVector::CrossProduct(S.ShieldU, S.ShieldF).GetSafeNormal();
+				S.bShieldDropped = true;
+			}
+		}
+		else
+		{
+			ReBend(0);
+			// laid down for an appeal: let go where it was last shown in his fist, it goes down to where it lies over the
+			// next few ticks (as the appeal goes on from 0.4 to 0.55), rather than jumping there in one
+			F.HeldCNow = F.HeldCWas;
+			F.HeldQNow = F.HeldQWas;
+			if (F.Appeal.Target >= 0.5f && !F.HeldCWas.IsNearlyZero())
+			{
+				const float Dn = FMath::SmoothStep(0.4f, 0.55f, S.Appeal);
+				const FQuat Lie = FRotationMatrix::MakeFromXZ(S.ShieldF, S.ShieldU).ToQuat();
+				const FQuat Q = FQuat::Slerp(F.HeldQWas, Lie, Dn).GetNormalized();
+				S.ShieldC = FMath::Lerp(F.HeldCWas, S.ShieldC, Dn);
+				S.ShieldF = Q.GetAxisX();
+				S.ShieldU = Q.GetAxisZ();
+				S.ShieldR = FVector::CrossProduct(S.ShieldU, S.ShieldF).GetSafeNormal();
+			}
+			F.LieCNow = S.ShieldC;
+			F.LieQNow = FRotationMatrix::MakeFromXZ(S.ShieldF, S.ShieldU).ToQuat();
+		}
+	}
+	// his weapon out of the other man (as he is shown: his own shield settled too)
+	if (!bAgainstOther || !Figures.IsValidIndex(F.Opp) || FVector2D::Distance(F.Body, Figures[F.Opp].Body) > 420.0f)
+	{
+		if (bAgainstOther)
+		{
+			F.WeaponOffNow = FVector::ZeroVector;
+		}
+		Final();
+		return;
+	}
+	// (the other man as he is shown; what that leaves of his own record for the next tick is put back as it was)
+	const FFigure& O = Figures[F.Opp];
+	FSkel OS;
+	Joints(O, OS);
+	{
+		const float Clk = O.SettleClock;
+		const FVector SO = O.ShieldOffNow, WO = O.WeaponOffNow, H0 = O.HandNow[0], H1 = O.HandNow[1], BC = O.BoardCNow, Q0 = O.OutNow[0], Q1 = O.OutNow[1];
+		const FQuat ST = O.ShieldTurnNow, BQ = O.BoardNow;
+		const bool bBW = O.bBoardWas;
+		const FVector Fx1N = O.Fix1ShownNow, Fv1N = O.Fix1VelNow;
+		const FVector FxN = O.FixShownNow, FvN = O.FixVelNow, BhN = O.BoardHandNow, BhvN = O.BoardHandVelNow, BrvN = O.BoardRotVelNow;
+		const FQuat BrN = O.BoardRotNow, HqN = O.HeldQNow, LqN = O.LieQNow;
+		const FVector HcN = O.HeldCNow, LcN = O.LieCNow;
+		const float SwN = O.SwingShownNow, SvN = O.SwingVelNow;
+		Settle(O, OS, false);
+		if (Clk == Clock)
+		{
+			O.Fix1ShownNow = Fx1N;
+			O.Fix1VelNow = Fv1N;
+			O.FixShownNow = FxN;
+			O.FixVelNow = FvN;
+			O.SwingShownNow = SwN;
+			O.SwingVelNow = SvN;
+			O.BoardHandNow = BhN;
+			O.BoardHandVelNow = BhvN;
+			O.BoardRotNow = BrN;
+			O.BoardRotVelNow = BrvN;
+			O.HeldCNow = HcN;
+			O.HeldQNow = HqN;
+			O.LieCNow = LcN;
+			O.LieQNow = LqN;
+			O.ShieldOffNow = SO;
+			O.WeaponOffNow = WO;
+			O.HandNow[0] = H0;
+			O.HandNow[1] = H1;
+			O.BoardCNow = BC;
+			O.ShieldTurnNow = ST;
+			O.BoardNow = BQ;
+			O.bBoardWas = bBW;
+			O.OutNow[0] = Q0;
+			O.OutNow[1] = Q1;
+		}
+	}
+	FShape XO;
+	BuildShape(OS, XO);
+	// his board out of the other man's (as that one is shown): each man's own settling moves his half of the way
+	if (bHasBoard && !S.bShieldDropped && !XO.Slabs.IsEmpty())
+	{
+		for (int32 Iter = 0; Iter < 2; ++Iter)
+		{
+			FShape XS;
+			BuildShape(S, XS);
+			TArray<FContact, TInlineAllocator<16>> Cs;
+			Contacts(XS, XO, 0.5f, [](int32 A, int32 B) { return IsShieldPart(A) && IsShieldPart(B); }, Cs);
+			float Worst = 0.5f;
+			FVector WN = FVector::ZeroVector;
+			for (const FContact& C : Cs)
+			{
+				if (C.Gap < Worst)
+				{
+					Worst = C.Gap;
+					WN = C.N;
+				}
+			}
+			if (WN.IsNearlyZero())
+			{
+				break;
+			}
+			S.Hand[0] += WN * (0.5f * (0.5f - Worst) + 0.05f);
+			ReBend(0);
+			S.ShieldC = S.Hand[0] + S.ShieldF.GetSafeNormal() * GripBack;
+		}
+	}
+	const bool bTwo = bRet && S.Net >= 0.5f;
+	const int32 h = bRet && !bTwo ? 0 : 1;
+	// how far his weapon is inside the other man with its hand (both hands, the trident in both) moved by V: the sum,
+	// and the worst contact's gap and normal
+	auto WeaponInto = [&](const FVector& V, float& Worst, FVector& WN) -> float
+	{
+		FSkel T = S;
+		T.Hand[h] += V;
+		if (bTwo)
+		{
+			T.Hand[0] += V;
+		}
+		FShape X;
+		BuildShape(T, X);
+		// (gaps counted from a margin: 0.8 cm off a body, 2.5 off a board, which the drawn blade, turning a little
+		// behind the fist, can close; Worst is the gap less its margin)
+		float Sum = 0.0f;
+		Worst = 1e9f;
+		FVector N, At;
+		for (const FCap& W : X.Caps)
+		{
+			if (W.Part != PWeapon)
+			{
+				continue;
+			}
+			auto Take = [&](float G, float M)
+			{
+				Sum += FMath::Max(0.0f, M - G);
+				if (G - M < Worst)
+				{
+					Worst = G - M;
+					WN = N;
+				}
+			};
+			for (const FCap& C : XO.Caps)
+			{
+				if (C.Part != PWeapon)
+				{
+					Take(CapCap(W, C, N, At), C.Part == PBoss ? 2.5f : 0.8f);
+				}
+			}
+			for (const FSlab& Sl : XO.Slabs)
+			{
+				Take(CapSlab(W, Sl, N, At), 2.5f);
+			}
+		}
+		return Sum;
+	};
+	FVector Total = F.WeaponOffWas * Keep;
+	for (int32 Iter = 0; Iter < 5; ++Iter)
+	{
+		float Worst;
+		FVector WN = FVector::UpVector;
+		const float Now = WeaponInto(Total, Worst, WN);
+		if (Worst >= 0.0f)
+		{
+			break;
+		}
+		// drawn back along itself (the hand can always come back), pushed on along it, or moved straight out: whichever
+		// leaves the least inside him, the least far
+		const FVector Bl = bTwo ? (S.Hand[0] - S.Hand[1]).GetSafeNormal() : S.Blade;
+		const float Need = -Worst + 0.2f;
+		const float Along = FMath::Max(float(FMath::Abs(Bl | WN)), 0.25f);
+		const FVector Cand[4] = {-Bl * FMath::Min(Need / Along, 35.0f), -Bl * FMath::Min(2.0f * Need / Along, 35.0f), Bl * FMath::Min(Need / Along, 20.0f), WN * Need};
+		float Best = Now * 4.0f;
+		FVector BestV = FVector::ZeroVector;
+		for (const FVector& V : Cand)
+		{
+			float W2;
+			FVector N2;
+			const float Score = WeaponInto(Total + V, W2, N2) * 4.0f + float(V.Size()) * 0.1f
+				+ FMath::Max(0.0f, float((Total + V - F.WeaponOffWas).Size()) - MaxStep) * 2.0f;
+			if (Score < Best)
+			{
+				Best = Score;
+				BestV = V;
+			}
+		}
+		if (BestV.IsNearlyZero())
+		{
+			break;
+		}
+		Total += BestV;
+	}
+	// (as the board: at most 20 cm on from last tick's, unless held to that the blade would be in him)
+	{
+		const FVector T = F.WeaponOffWas + (Total - F.WeaponOffWas).GetClampedToMaxSize(20.0f);
+		float W0, W1;
+		FVector N0, N1;
+		const float Free = WeaponInto(Total, W0, N0);
+		Total = WeaponInto(T, W1, N1) <= Free + 0.5f ? T : Total;
+	}
+	F.WeaponOffNow = Total;
+	S.Hand[h] += Total;
+	if (bTwo)
+	{
+		S.Hand[0] += Total;
+	}
+	Final();
 }
 
 void AColosseumArena::SetMist(int32 Index, bool bOn, float Density, float Glow)
@@ -2980,6 +5941,9 @@ void AColosseumArena::StartAtHome(int32 Bout)
 		F.Pos = F.Goal = B.Mid + Line * (B.Gap * (s == 0 ? -0.5f : 0.5f));
 		F.Vel = FVector2D::ZeroVector;
 		F.bFeetKnown = false;
+		F.bStride = false;
+		F.Travel = 0.0f;
+		F.Carry.Set(0.0f);
 		F.Salute.Set(0.0f);
 	}
 	Fig[0]->Yaw = Fig[0]->GoalYaw = YawTo(Fig[0]->Pos, Fig[1]->Pos);
@@ -3266,6 +6230,44 @@ void AColosseumArena::PlaceQuad(FFigure& F, const TArray<FPrim>& Prims, const FV
 	Mist->SetScalarParameterValue(TEXT("Count"), float(Prims.Num()));
 }
 
+bool AColosseumArena::IsLandingBlow(int32 Fig) const
+{
+	for (const FBout& B : Bouts)
+	{
+		if (B.A == Fig || B.B == Fig)
+		{
+			return B.Phase == EPhase::Attack && B.bWillHit && (B.Attacker == 0 ? B.A : B.B) == Fig;
+		}
+	}
+	return false;
+}
+
+uint32 AColosseumArena::GetFightKey(int32 Fig) const
+{
+	for (int32 b = 0; b < Bouts.Num(); ++b)
+	{
+		if (Bouts[b].A == Fig || Bouts[b].B == Fig)
+		{
+			return FightKeys.IsValidIndex(b) ? FightKeys[b] : 0u;
+		}
+	}
+	return 0u;
+}
+
+void AColosseumArena::AddFightKey(int32 Bout, const FString& What) const
+{
+	if (Bout < 0)
+	{
+		return;
+	}
+	if (FightKeys.Num() <= Bout)
+	{
+		FightKeys.SetNumZeroed(Bout + 1);
+	}
+	const FTCHARToUTF8 Utf(*What);
+	FightKeys[Bout] = FCrc::MemCrc32(Utf.Get(), Utf.Length(), FightKeys[Bout]);
+}
+
 void AColosseumArena::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
@@ -3297,6 +6299,20 @@ void AColosseumArena::Tick(float DeltaSeconds)
 		StepFeet(F, Dt);
 		MoveBody(F, Dt);
 	}
+	// nothing of one man through the other, or through his own shield; a blade stopped where it meets
+	{
+		const double T0 = FPlatformTime::Seconds();
+		for (FBout& B : Bouts)
+		{
+			SolveContact(B, Dt);
+		}
+		SolveTime += (float(FPlatformTime::Seconds() - T0) * 1000.0f - SolveTime) * 0.02f;
+		static const bool bSolveLog = FParse::Param(FCommandLine::Get(), TEXT("ColosseumRunLog"));
+		if (bSolveLog || FMath::FloorToInt(Clock / 10.0f) != FMath::FloorToInt((Clock - Dt) / 10.0f))
+		{
+			UE_LOG(LogTemp, Display, TEXT("Colosseum: contact solve %.3f ms a tick (running mean)"), SolveTime);
+		}
+	}
 	// -ColosseumRunLog: every frame of a walk or run, for checking the gait (speed, pelvis, both knees' bend, and each
 	// foot's ankle behind the pelvis as it leaves the ground)
 	static const bool bRunLog = FParse::Param(FCommandLine::Get(), TEXT("ColosseumRunLog"));
@@ -3322,6 +6338,69 @@ void AColosseumArena::Tick(float DeltaSeconds)
 				Line += FString::Printf(TEXT(" f%d planted %d knee %.0f behind %.0f lift %d over %.1f"), s, int32(!Ft.Swinging()), Knee, Behind, int32(bLift), Over);
 			}
 			UE_LOG(LogTemp, Display, TEXT("%s"), *Line);
+		}
+	}
+	// -ColosseumRunLog also writes every figure every frame (FigLog): where he stands and is going, and each foot's
+	// ball, pitch, progress through its step, knee and ankle, for checking that planted feet and knees are still in the
+	// line and that the walk and the jog to their places keep their cadence
+	if (bRunLog)
+	{
+		for (int32 i = 0; i < Figures.Num(); ++i)
+		{
+			const FFigure& F = Figures[i];
+			FSkel S;
+			Joints(F, S);
+			{
+				// (and the pose before the settling, RawLog: what the fight gives, for telling its own jerks from the
+				// settling's)
+				FString Raw = FString::Printf(TEXT("RawLog t=%.3f fig %d"), Clock, i);
+				const TPair<const TCHAR*, FVector> RawJ[] = {{TEXT("h0"), S.Hand[0]}, {TEXT("h1"), S.Hand[1]}, {TEXT("e0"), S.Elbow[0]}, {TEXT("e1"), S.Elbow[1]},
+					{TEXT("s0"), S.Sh[0]}, {TEXT("sc"), S.ShieldC}, {TEXT("sf"), S.ShieldF}, {TEXT("su"), S.ShieldU}, {TEXT("bl"), S.Blade}, {TEXT("pv"), S.Pelvis}};
+				for (const TPair<const TCHAR*, FVector>& Pt : RawJ)
+				{
+					Raw += FString::Printf(TEXT(" %s %.2f %.2f %.2f"), Pt.Key, Pt.Value.X, Pt.Value.Y, Pt.Value.Z);
+				}
+				Raw += FString::Printf(TEXT(" jolt %.2f beat %.2f aim %.2f fix %.2f %.2f swing %.3f grab %.2f"), F.Jolt.Value, F.BeatW, F.AimW, F.HandFix[0].Size(), F.HandFix[1].Size(), F.ShieldSwing, F.Shown.Grab);
+				const FVector JoltV = F.JoltDir * F.Jolt.Value, BeatV = F.BeatVec * F.BeatW;
+				Raw += FString::Printf(TEXT(" pl %.2f %.2f %.2f pr %.2f %.2f %.2f hf0 %.2f %.2f %.2f hf1 %.2f %.2f %.2f jv %.2f %.2f %.2f bv %.2f %.2f %.2f ah %.2f %.2f %.2f tilt %.2f lean %.2f lf %.2f bd %.2f %.2f"),
+					F.Shown.L.X, F.Shown.L.Y, F.Shown.L.Z, F.Shown.R.X, F.Shown.R.Y, F.Shown.R.Z, F.HandFix[0].X, F.HandFix[0].Y, F.HandFix[0].Z, F.HandFix[1].X, F.HandFix[1].Y, F.HandFix[1].Z,
+					JoltV.X, JoltV.Y, JoltV.Z, BeatV.X, BeatV.Y, BeatV.Z, F.AimHand.X, F.AimHand.Y, F.AimHand.Z, F.Shown.Tilt, F.Shown.Lean, F.Shown.LeftFwd, F.Body.X, F.Body.Y);
+				UE_LOG(LogTemp, Display, TEXT("%s"), *Raw);
+			}
+			Settle(F, S);     // (as shown)
+			FString Line = FString::Printf(TEXT("FigLog t=%.3f fig %d ph %d sal %.3f live %.3f gait %d trav %d pos %.2f %.2f yaw %.2f vel %.2f %.2f body %.2f %.2f pz %.3f lean %.2f"), Clock, i,
+				int32(Bouts[F.Bout].Phase), F.Salute.Value, F.Live, int32(F.bGait), int32(F.bStride), F.Pos.X, F.Pos.Y, F.Yaw, F.Vel.X, F.Vel.Y, F.Body.X, F.Body.Y, S.Pelvis.Z, F.Shown.Lean);
+			for (int32 s = 0; s < 2; ++s)
+			{
+				const FFoot& Ft = F.Feet[s];
+				Line += FString::Printf(TEXT(" f%d b %.3f %.3f %.3f pitch %.2f u %.3f k %d pl %d kn %.3f %.3f %.3f an %.3f %.3f %.3f"), s, S.Ball[s].X, S.Ball[s].Y, S.Ball[s].Z, S.FootPitch[s], Ft.U,
+					int32(Ft.Kind), int32(S.Planted[s]), S.Knee[s].X, S.Knee[s].Y, S.Knee[s].Z, S.Ankle[s].X, S.Ankle[s].Y, S.Ankle[s].Z);
+			}
+			UE_LOG(LogTemp, Display, TEXT("%s"), *Line);
+			// and his arms and kit (ArmLog): the hands, elbows and shoulders, the shield's middle and frame, the
+			// weapon's direction, the neck and the head's up, for checking that no shield or weapon passes through a
+			// body and that no joint snaps
+			FString Arm = FString::Printf(TEXT("ArmLog t=%.3f fig %d kind %d"), Clock, i, int32(F.Kind));
+			const TPair<const TCHAR*, FVector> Points[] = {{TEXT("hl"), S.Hand[0]}, {TEXT("hr"), S.Hand[1]}, {TEXT("el"), S.Elbow[0]}, {TEXT("er"), S.Elbow[1]},
+				{TEXT("sl"), S.Sh[0]}, {TEXT("sr"), S.Sh[1]}, {TEXT("sc"), S.ShieldC}, {TEXT("su"), S.ShieldU}, {TEXT("sx"), S.ShieldR}, {TEXT("sf"), S.ShieldF},
+				{TEXT("bl"), S.Blade}, {TEXT("nk"), S.Neck}, {TEXT("hu"), S.HeadUp}, {TEXT("pv"), S.Pelvis}};
+			for (const TPair<const TCHAR*, FVector>& Pt : Points)
+			{
+				Arm += FString::Printf(TEXT(" %s %.2f %.2f %.2f"), Pt.Key, Pt.Value.X, Pt.Value.Y, Pt.Value.Z);
+			}
+			UE_LOG(LogTemp, Display, TEXT("%s"), *Arm);
+			// and every joint the contact solve builds his shape from (SkelLog), for measuring the clearances apart from it
+			FString Sk = FString::Printf(TEXT("SkelLog t=%.3f fig %d kind %d drop %d net %.2f bal %d app %.3f"), Clock, i, int32(F.Kind), int32(S.bShieldDropped), S.Net, int32(F.Balance), S.Appeal);
+			const TPair<const TCHAR*, FVector> Joint[] = {{TEXT("hd"), S.Head}, {TEXT("hu"), S.HeadUp}, {TEXT("fs"), S.Fs}, {TEXT("rs"), S.Rs}, {TEXT("pv"), S.Pelvis},
+				{TEXT("ch"), S.Chest}, {TEXT("sp"), S.Spine}, {TEXT("s0"), S.Sh[0]}, {TEXT("s1"), S.Sh[1]}, {TEXT("e0"), S.Elbow[0]}, {TEXT("e1"), S.Elbow[1]},
+				{TEXT("h0"), S.Hand[0]}, {TEXT("h1"), S.Hand[1]}, {TEXT("p0"), S.Hip[0]}, {TEXT("p1"), S.Hip[1]}, {TEXT("k0"), S.Knee[0]}, {TEXT("k1"), S.Knee[1]},
+				{TEXT("a0"), S.Ankle[0]}, {TEXT("a1"), S.Ankle[1]}, {TEXT("t0"), S.Toe[0]}, {TEXT("t1"), S.Toe[1]}, {TEXT("bl"), S.Blade}, {TEXT("be"), S.BladeEdge},
+				{TEXT("sc"), S.ShieldC}, {TEXT("su"), S.ShieldU}, {TEXT("sf"), S.ShieldF}, {TEXT("yf"), S.Fw}, {TEXT("yr"), S.Rt}};
+			for (const TPair<const TCHAR*, FVector>& Pt : Joint)
+			{
+				Sk += FString::Printf(TEXT(" %s %.2f %.2f %.2f"), Pt.Key, Pt.Value.X, Pt.Value.Y, Pt.Value.Z);
+			}
+			UE_LOG(LogTemp, Display, TEXT("%s"), *Sk);
 		}
 	}
 	// -ColosseumArenaLog: once a second, where each bout and figure is (Blender metres: x, -y), against what is drawn
@@ -3369,6 +6448,10 @@ void AColosseumArena::Tick(float DeltaSeconds)
 	{
 		return;
 	}
+	// (What follows draws the mist, and with the living fighters no mist is shown. It is run all the same: Build
+	// goes through Joints, which also keeps each figure's damped elbow and knee sides and its GrabPoint (where the
+	// other man's hand takes hold) up to date before the bodies read them. Leaving it out was tried on 2026-12-16
+	// and made the frame no shorter: 15.26 against 15.25 ms.)
 
 	FVector Camera = FVector::ZeroVector;
 	FVector CameraForward = FVector::ForwardVector;

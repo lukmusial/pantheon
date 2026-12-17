@@ -83,6 +83,10 @@ TAKES = {
                                "Mediterranean morning", seconds=30, loop=True)),
     "city_modern": ("sfx", dict(text="Distant modern city traffic hum, far away cars and a scooter, Rome",
                                 seconds=30, loop=True)),
+    # the Meta Sudans (blender/meta_sudans.py): many small falls from its cornice into the pool
+    "fountain": ("sfx", dict(text="Stone fountain outdoors: water falling continuously from many small spouts and "
+                                  "splashing into a wide shallow stone basin, steady and even, close, no birds, "
+                                  "no people, no wind, no music", seconds=30, loop=True)),
 }
 
 
@@ -132,6 +136,11 @@ def convert(src, dest):
     subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(src), "-ar", "48000", str(dest)], check=True)
 
 
+def solo(src, dest):
+    """One voice alone, at the loudness layer() gives a mix."""
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(src), "-af", "loudnorm", "-ac", "1", "-ar", "48000", str(dest)], check=True)
+
+
 def main():
     key = os.environ.get("ELEVEN_LABS")
     if not key:
@@ -148,7 +157,11 @@ def main():
             convert(made[name], OUT / ("announcer%s.wav" % take))
     salutes = [made[n] for n in made if n.startswith("salute_")]
     if salutes:
-        layer(salutes, OUT / "salute.wav")
+        layer(salutes, OUT / "salute.wav")                  # one track of all four: tools/film_mix.py
+        # the engine plays the salute from four places a few hundredths of a second apart: the same track from
+        # each made a comb echo (a buzz), so each place gets a voice of its own
+        for i, s in enumerate(sorted(salutes)):
+            solo(s, OUT / ("salute_%d.wav" % (i + 1)))
     for c in CALLS:
         voices = [made[n] for n in made if n.startswith(c + "_")]
         if voices:

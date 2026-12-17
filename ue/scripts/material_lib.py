@@ -1210,6 +1210,14 @@ def _alpha(g, e, x, y):
 # 2 basalt: polygonal blocks of CellSize metres drawn here, each dished in the middle, cart ruts a gauge of
 #   1.45 m apart, dark joints, grass in them and blocks missing (Missing) on the old road
 # 3 slabs: blocks BlockLength long along a kerb, in rows SlabWidth wide on a pavement, splashed low down
+# Junction 1 (off by default, and then UV1.y is not read): the second UV set's V says how near a junction is
+# (surroundings.py Mouth: 0 none, 1 in its mouth, the sign the side of the lane towards it; Unreal turns V over
+# on import, so it is read as 1 - UV1.y). On asphalt the lane lines stop short of the junction behind a
+# pedestrian crossing and a stop line on the lane towards it, and the tyre tracks run on through the mouth to
+# where the value climbs from 1 to 2, giving way there to even wear; on basalt the ruts fade; on a square of
+# setts it is how much asphalt (Second, SecondTile, SecondTint, SecondRoughness: the mean of the asphalt's
+# roughness map, which the square's material does not carry) has run in from a street's mouth, the line between
+# the two broken up by noise.
 ROAD_COMMON = """
 float2 xy = P.xy / 100.0;
 float3 nv = normalize(VN);
@@ -1226,6 +1234,7 @@ float3 tilt = ax * tn.x + ay * tn.y;
 float t = UV0.x, s = UV0.y, x = abs(t);
 float hw = abs(UV1.x) > 0.05 ? abs(t / UV1.x) : 99.0;
 float ed = EdgeUV1 > 0.5 ? UV1.x : hw - x;                // metres in from the edge
+float jn = Junction > 0.5 ? 1.0 - UV1.y : 0.0, ja = min(abs(jn), 1.0), je = saturate(abs(jn) - 1.0);
 """ + hlsl_noise("n1", "xy / 3.1") + hlsl_noise("n1x", "(xy + float2(0.15, 0.0)) / 3.1") + hlsl_noise("n1y", "(xy + float2(0.0, 0.15)) / 3.1") + \
     hlsl_noise("n2", "xy / 0.7 + 3.3") + hlsl_noise("n3", "xy / 23.0 + 7.7") + """
 float3 grassc = Texture2DSample(G, GSampler, xy / 0.9).rgb * GrassTint;
@@ -1234,12 +1243,19 @@ float lm = fmod(x, 3.5);
 float dtr = min(abs(lm - 0.9), abs(lm - 2.6));            // to the nearest wheel track: lanes 3.5 m wide from the middle
 if (Mode < 0.5)
 {
-    float track = exp(-dtr * dtr / 0.12) * step(0.4, ed);
+    float track = lerp(exp(-dtr * dtr / 0.12) * step(0.4, ed), 0.6, je);      // at a mouth's far edge wheels go every way: worn all over
     col *= lerp(1.0, LaneDark, track * (0.7 + 0.6 * n1));
     r = lerp(r, r * Polish, track);
     float lb = min(lm, 3.5 - lm);
     float dash = step(frac(s / 9.0), 0.45) * (1.0 - smoothstep(0.06, 0.09, lb)) * step(4.5, hw) * step(0.5, x);
     float eline = 1.0 - smoothstep(0.06, 0.09, abs(ed - 0.45));
+    if (ja > 0.001)
+    {
+        float dj = 16.0 * (1.0 - ja);                      // metres back from the junction's throat (surroundings.py APPROACH)
+        float zebra = step(1.5, dj) * step(dj, 5.5) * step(frac(x + 0.25), 0.5) * step(0.7, ed);
+        float halt = step(6.4, dj) * step(dj, 6.9) * step(jn * t, 0.0) * step(0.6, ed);
+        dash = max(dash * step(7.5, dj), max(zebra, halt));
+    }
     float mark = saturate(max(dash, eline)) * Marking * smoothstep(0.3, 0.7, 0.6 * n2 + 0.6 * n1);
     col = lerp(col, float3(0.55, 0.55, 0.52), mark);
     r = lerp(r, 0.6, mark);
@@ -1267,6 +1283,13 @@ else if (Mode < 1.5)
     float gz = JointGrass * (1.0 - smoothstep(0.0, GrassEdge, ed)) * smoothstep(0.35, 0.65, 0.7 * n1 + 0.5 * n2 - 0.1);
     col = lerp(col * lerp(1.0, 0.75, joint * Grime), grassc, joint * saturate(gz * 1.5));
     r = lerp(r, 0.9, joint * gz);
+    if (ja > 0.001)
+    {
+        float am = smoothstep(0.42, 0.58, ja + (n1 - 0.5) * 0.35 + (n2 - 0.5) * 0.2);
+        col = lerp(col, Texture2DSample(B, BSampler, xy / Tile2).rgb * Tint2 * (0.92 + 0.16 * n3), am);
+        r = lerp(r, Rough2, am);
+        tilt *= 1.0 - 0.85 * am;
+    }
 }
 else if (Mode < 2.5)
 {
@@ -1279,7 +1302,7 @@ else if (Mode < 2.5)
     float lane = hw > 3.6 ? hw * 0.5 : 0.0;
     float c1 = abs(lane - 0.72), c2 = lane + 0.72;
     float c = abs(x - c1) < abs(x - c2) ? c1 : c2;
-    float rut = exp(-(x - c) * (x - c) / 0.02) * Ruts * step(0.5, ed) * (1.0 - step(0.5, EdgeUV1));
+    float rut = exp(-(x - c) * (x - c) / 0.02) * Ruts * step(0.5, ed) * (1.0 - step(0.5, EdgeUV1)) * (1.0 - ja);
     col *= 1.0 - 0.3 * rut;
     r = lerp(r, r * Polish, rut);
     float3 dpx = ddx(P), dpy = ddy(P);                    // across the street: the gradient of UV0.x on the surface
@@ -1316,9 +1339,10 @@ ROAD_COLOUR = ROAD_COMMON + "return float4(saturate(col * Bright), saturate(r));
 ROAD_NORMAL = ROAD_COMMON + "return normalize(nv + tilt - dot(tilt, nv) * nv);"
 ROAD_SCALARS = (("Mode", 0.0), ("Tile", 3.0), ("Bright", 1.0), ("Rough", 1.0), ("NS", 0.5), ("LaneDark", 0.8), ("Marking", 0.0), ("Cracks", 0.0),
                 ("Patches", 0.0), ("JointGrass", 0.0), ("GrassEdge", 1.0), ("Ruts", 0.0), ("Dish", 0.0), ("Cell", 0.8), ("Missing", 0.0),
-                ("Polish", 0.8), ("EdgeUV1", 0.0), ("Grime", 0.3), ("BlockLen", 1.0), ("SlabW", 100.0), ("Uneven", 0.0))
+                ("Polish", 0.8), ("EdgeUV1", 0.0), ("Grime", 0.3), ("BlockLen", 1.0), ("SlabW", 100.0), ("Uneven", 0.0), ("Junction", 0.0),
+                ("Tile2", 3.0), ("Rough2", 0.5))
 ROAD_NAMES = {"Bright": "Brightness", "Rough": "Roughness", "NS": "NormalStrength", "Cell": "CellSize", "EdgeUV1": "EdgeFromUV1",
-              "BlockLen": "BlockLength", "SlabW": "SlabWidth", "Tile": "TileSize"}
+              "BlockLen": "BlockLength", "SlabW": "SlabWidth", "Tile": "TileSize", "Tile2": "SecondTile", "Rough2": "SecondRoughness"}
 
 
 def build_road_master(path, white, flat):
@@ -1336,6 +1360,7 @@ def build_road_master(path, white, flat):
         ins[n] = (g.scalar(ROAD_NAMES.get(n, n), v, -1700, 100 * i), "")
     ins["Tint"] = (g.vector("BaseColor", (1.0, 1.0, 1.0), -1700, 2200), "")
     ins["GrassTint"] = (g.vector("GrassTint", (0.62, 0.70, 0.42), -1700, 2300), "")
+    ins["Tint2"] = (g.vector("SecondTint", (1.0, 1.0, 1.0), -1700, 2400), "")
     col = custom_node(g, ROAD_COLOUR, F4, ins, -800, 0, "RoadColour")
     g.out(g.mask(col, -500, 0, r=True, g=True, b=True), unreal.MaterialProperty.MP_BASE_COLOR)
     g.out(_alpha(g, col, -500, 120), unreal.MaterialProperty.MP_ROUGHNESS)

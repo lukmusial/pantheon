@@ -75,9 +75,9 @@ bout 46
 follow 46 62 both 0.0 -10.5 0
 hit 56 0
 follow 63 74 both -23.5 -2.5 1
-hit 66 1
+hit 64 1
 follow 80 86 both 23.5 -2.5 2
-hit 83 2
+hit 81.5 2
 follow 110 118 look 0.0 -10.5 0
-hit 113 0
+hit 110.5 0
 ruin 131.3

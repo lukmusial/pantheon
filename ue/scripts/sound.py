@@ -21,7 +21,7 @@ DEST = "/Game/Runtime/Sound"
 AT = unreal.AssetToolsHelpers.get_asset_tools()
 EAL = unreal.EditorAssetLibrary
 
-LOOPS = ("crowd_murmur", "crowd_cheer", "city_ancient", "wind", "birds", "city_modern")
+LOOPS = ("crowd_murmur", "crowd_cheer", "city_ancient", "wind", "birds", "city_modern", "fountain")
 SUBMIX = {"crowd": "SM_Crowd", "call": "SM_Crowd", "announcer": "SM_Voices", "salute": "SM_Voices", "clash": "SM_Arena"}
 
 

@@ -123,6 +123,9 @@ private:
 	TObjectPtr<USoundWave> Announcer;
 	UPROPERTY()
 	TObjectPtr<USoundWave> SaluteVoices;
+	/** One voice each (salute_1..4): what the four pairs call with, so that no two sources play the same wave. */
+	UPROPERTY()
+	TArray<TObjectPtr<USoundWave>> SaluteSolo;
 	UPROPERTY()
 	TArray<TObjectPtr<USoundWave>> Clashes;
 	UPROPERTY()
@@ -147,6 +150,8 @@ private:
 	UPROPERTY()
 	TObjectPtr<USoundAttenuation> BirdAtt;
 	UPROPERTY()
+	TObjectPtr<USoundAttenuation> FountainAtt;
+	UPROPERTY()
 	TArray<TObjectPtr<UReverbEffect>> Rooms;   // by ERoom - 1
 
 	// the loops
@@ -167,6 +172,8 @@ private:
 	TObjectPtr<UAudioComponent> RuinWind;
 	UPROPERTY()
 	TObjectPtr<UAudioComponent> HighWind;
+	UPROPERTY()
+	TObjectPtr<UAudioComponent> Fountain;    // the Meta Sudans's water (the past)
 	UPROPERTY()
 	TObjectPtr<UAudioComponent> Herald;
 	TArray<TWeakObjectPtr<UAudioComponent>> Shots[3];  // one-shots playing, by group, for a cut

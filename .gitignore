@@ -59,3 +59,8 @@ assets/emperor/
 # secrets
 .env
 .env.*
+
+# MakeHuman audience: downloaded sources and generated figures, rebuilt by tools/crowd_build.sh
+assets/crowd/full/
+assets/crowd/mh/src/
+assets/crowd/mh/cast/

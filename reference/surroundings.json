@@ -138,7 +138,16 @@
    ],
    "basin": 25.0,
    "base": 17.0,
-   "height": 17.0
+   "height": 17.0,
+   "basin_past": 16.0,
+   "depth": 1.4,
+   "core": 7.0,
+   "drum": 8.8,
+   "drum_height": 4.7,
+   "niches": 8,
+   "paved_ring": 2.6,
+   "finial": 1.0,
+   "note": "basin, base: the footprint visible today (the ruin's ring), taken as the pool widened in the 4th century; basin_past, depth: the Flavian pool, 16 m across and 1.4 m deep (inference: the two published widths are two phases); height: recorded (17 m, here to the top of the finial's seat); core: the recorded 7 m of the central body, used as the cone's width at its foot; drum, drum_height (to the cornice's top, plinth included), niches, paved_ring, finial: estimates"
   },
   {
    "type": "colossus_base",
@@ -314,7 +323,8 @@
     63.0,
     42.0
    ],
-   "note": "whole complex about 60 x 90 m on the Marble Plan; drawn larger so its 63 x 42 m arena fits (estimate)"
+   "note": "whole complex about 60 x 90 m on the Marble Plan; drawn larger so its 63 x 42 m arena fits (estimate); today only the part in the block between Via Labicana and Via di San Giovanni in Laterano is drawn, as a dig 'sunk' metres below the streets (depth: estimate; the real excavation lies about 5 m down)",
+   "sunk": 3.0
   },
   {
    "type": "massing",
@@ -649,11 +659,15 @@
       -58
      ],
      [
-      160.0,
-      -22
+      153.8,
+      -20.2
+     ],
+     [
+      165.3,
+      24.0
      ]
     ],
-    "note": "curves round the south of the piazza; route from OSM, curves drawn through its bends; widths estimates"
+    "note": "curves round the south and east of the piazza and on to Via Labicana, as the roadway of Piazza del Colosseo does (OSM), keeping west of the Ludus Magnus; route from OSM, curves drawn through its bends; widths estimates; starts on Via di San Gregorio, ends on Via Labicana"
    },
    {
     "name": "Labicana",
@@ -705,8 +719,8 @@
     "lanes": 2,
     "line": [
      [
-      160.0,
-      -22
+      153.8,
+      -20.2
      ],
      [
       222.0,
@@ -725,7 +739,7 @@
       -320
      ]
     ],
-    "note": "sampietrini; route from OSM, curves drawn through its bends; widths estimates"
+    "note": "sampietrini; route from OSM, curves drawn through its bends; widths estimates; starts on Via Celio Vibenna"
    },
    {
     "name": "Nicola Salvi",
@@ -739,12 +753,16 @@
     "lanes": 2,
     "line": [
      [
-      -101.0,
-      117.0
+      -124.3,
+      124.2
      ],
      [
-      -74.0,
-      139
+      -109.3,
+      143.4
+     ],
+     [
+      -74.8,
+      145.3
      ],
      [
       -22.0,
@@ -767,15 +785,15 @@
       68
      ],
      [
-      138.0,
-      44
+      155.1,
+      48.1
      ],
      [
-      133.0,
-      35.0
+      155.0,
+      26.3
      ]
     ],
-    "note": "climbs round the north side; route from OSM, curves drawn through its bends; widths estimates; starts on Via dei Fori Imperiali, ends on Via Labicana"
+    "note": "climbs round the north side; route from OSM, curves drawn through its bends; widths estimates; starts on Via dei Fori Imperiali and ends on Via Labicana, each junction some 25 m clear of the piazza's edge so that it has room for its own kerb returns"
    },
    {
     "name": "Via Sacra",

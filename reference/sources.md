@@ -87,6 +87,96 @@ Photos from Wikimedia Commons, looked at, not built in (renders beside them: the
 The brick facing (assets/textures/Latericium_4K) is drawn by tools/latericium_texture.py; brick and joint sizes
 are estimates from these photos.
 
+## Road junctions round the piazza (blender/surroundings.py Mouth), compared 2026-12-16
+OpenStreetMap, the extract of 2026-12-15 already used for the positions (bbox 12.4870-12.4975 E, 41.8870-41.8935 N,
+© OpenStreetMap contributors, ODbL; reference/surroundings_research.md), read again for how the streets meet:
+- Piazza del Colosseo and the ground west of the building are pedestrian ways tagged surface=sett; Via dei Fori
+  Imperiali (asphalt, 3 lanes) runs into them from the north-west; Via Sacra is a pedestrian way of setts.
+- The roadway of Piazza del Colosseo east of the building (secondary, asphalt) carries Via Celio Vibenna on
+  north to Via Labicana; Via di San Giovanni in Laterano (cobblestone) joins it from the east. The model's Via
+  Celio Vibenna now does the same (it stopped 45 m short of Via Labicana, in an elbow with San Giovanni).
+- Via Nicola Salvi (secondary, asphalt, 2 lanes) comes down to Via Labicana about 40 m east of the piazza, and a
+  pedestrian stretch of it comes down to Via dei Fori Imperiali some 50 m north-west of the piazza's edge: the
+  model's two junctions were moved to about those places.
+Kerb radii (6 m and more), the crossings and stop lines, and how far the asphalt runs into the setts are
+estimates, not measured. No photographs were consulted for this.
+
+## Meta Sudans (blender/meta_sudans.py, ue/scripts/fountain.py), compared 2026-12-16
+Texts (what each gives: reference/surroundings_research.md, "1. Meta Sudans"):
+- https://en.wikipedia.org/wiki/Meta_Sudans: up to 17 m high; a pool 16 m wide and 1.4 m deep; the water "sweated"
+  out at the top and ran down; the core over 9 m high into the 20th century.
+- https://it.wikipedia.org/wiki/Meta_Sudans: 17, perhaps 18 m; a bronze ball pierced with holes on top; the coin.
+- https://cultura.gov.it/luogo/parco-archeologico-del-colosseo-meta-sudans (Ministry of Culture): a marble-clad base
+  cylinder, perhaps with niches, under a cone with a flower or a sphere; a concentric perimeter of the 4th century.
+- Molari, citing Panella 1996, https://amsacta.unibo.it/7948/1/molari-7948.pdf: the central body 7 m across at
+  its base, a lead pipe of about 90 cm. His own thesis (a water tower 45-50 m high) and his 18 m shell are not used.
+Pictures, looked at beside the renders (renders/meta_sudans/evidence.jpg), not built in and not kept in the
+repository, because their sources' licences were not recorded:
+- two photographs of the stripped core, 1860 and 1865 (Altobelli and Molins): the tiers, the pipe's shaft, the kerb;
+- Piranesi's view of 1756, the shaft labelled "Vacuo del tubo";
+- a sestertius of Titus, 80-81: the slender cone with its finial on a base, left of the amphitheatre;
+- a modern reconstruction picture on Wikimedia, author not known: the general arrangement only, no statues taken.
+Nothing in the model is copied from a picture: the drum's size, the eight niches, the mouldings, the parapet and
+the finial's size are estimates, and the two widths of the pool as two phases (16 m about 130 AD, 25 m from the
+4th century) is an inference. The water's noise picture (assets/textures/Fountain/FountainFlow.png) is drawn by
+tools/fountain_texture.py; the marble is the arches' (ambientCG Marble021, CC0).
+Its sound (assets/sound/fountain.wav) is one effect generated with ElevenLabs on 2026-12-16 (prompt in
+tools/elevenlabs_sound.py; reference/sound.md).
+
+## The gladiators as living men (reference/gladiator_kit.md), researched 2026-12-16
+Texts (what each gives, and what is attested as against reconstructed or estimated: reference/gladiator_kit.md):
+- M. Junkelmann, "Familia Gladiatoria", in Köhne and Ewigleben (eds), *Gladiators and Caesars* (2000), read as the
+  scanned text at https://archive.org/details/bub_gb_5pzs975hnpoC (page numbers may be one out): the Pompeii finds,
+  the kit of each type, manica, leg wraps, belt, shields, net, breastplate.
+- https://pompeiiinpictures.com/pompeiiinpictures/R8/8%2007%2016%20p7.htm: Naples inventory numbers of the barracks'
+  helmets and greaves and what is embossed on them.
+- https://penelope.uchicago.edu/encyclopaedia_romana/gladiators/galerus.html, .../ocrea.html, .../provocator.html,
+  .../hoplomachus.html (Encyclopaedia Romana).
+- https://www.collezionegalleriaborghese.it/en/opere/floor-mosaic-with-gladiators-and-hunters-3 (Galleria Borghese's
+  catalogue): the only colours we have in words (loincloths, belts, one shield); 3rd to 4th century.
+- Kanz and Grossschmidt, *Forensic Science International* 160 (2006) 207-216; Lösch and others, *PLoS ONE* 2014,
+  https://pmc.ncbi.nlm.nih.gov/articles/PMC4198250: the Ephesus gladiators' age, height and diet.
+No picture of a find, mosaic or fresco was downloaded, copied or traced. Every texture of the kit and the body
+(assets/gladiators/textures) is computed by tools/gladiator_textures.py; the embossed and painted designs are our
+own drawings after the descriptions.
+What the skin is made of:
+- The face: assets/emperor/textures/T_GuardA_Head_BC.png and T_Head_N/R.png, the project's own bake of the head scan
+  by Lee Perry-Smith (Infinite-Realities), CC BY 3.0, made for Hadrian and the guards; credit: "Head scan by Lee
+  Perry-Smith, www.ir-ltd.net, CC BY 3.0". T_Glad_Head_BC/R/M are derived from it.
+- The body mesh, the eyes', teeth's and lashes' materials, the strand hair material, and (used in place, not copied
+  into the repository) the body's colour variation, normal and pore detail: Epic's MetaHuman content
+  (MetaHumanCharacter plugin and its Optional library, installed with the engine), under the Unreal Engine licence;
+  usable in Unreal projects only.
+
+## The audience's figures (2026-12-16)
+Nothing was downloaded for them. They are made by `blender/crowd_real.py` from what the emperor's party and the
+gladiators already use, so the same credits and limits apply:
+- bodies, the seated toga and tunic: assets/emperor/hadrian/SK_Hadrian.fbx and assets/gladiators/Gladiator_FullBody.fbx
+  (Epic's MetaHuman content, Unreal Engine licence, usable in Unreal projects only);
+- heads: mixes of the three faces of Hadrian and the two guards, with their colour textures (the bake of Lee
+  Perry-Smith's head scan, CC BY 3.0, credited as above);
+- hair, beards and brows: the same characters' grooms (assets/emperor, Alembic), thickened into a surface;
+- all other dress (tunics, cloaks, stola, palla, the standing figures' wrap) is cut and dropped here by cloth
+  simulation.
+What they wear and where they sit, with the ancient and modern sources: reference/audience.md.
+
+## The audience's figures on MakeHuman (2026-12-16, evening)
+They replace the figures above. Made by `blender/crowd_mh_cast.py` (base figures) and `blender/crowd_mh.py`
+(pose, dress, export) from MakeHuman assets; the files kept are in assets/crowd/mh/src, with every asset's author,
+licence and source in assets/crowd/mh/LICENSES.md. In short:
+- base mesh, face and body targets, game-engine rig, skins, eyes, brows, lashes, five hair styles (short01, short02,
+  short04, afro01, braid01): MakeHuman system assets, CC0 (makehumancommunity.org; used through MPFB 2.0.18, whose
+  code is GPL and is not part of the project);
+- hair: culturalibre_hair_02 (culturalibre, CC0, makehumancommunity.org/node/2892) and rehmanpolanski_hair_bun_brown
+  (RehmanPolanski, CC0, node/2477);
+- beards: culturalibre_faun_beard (culturalibre, CC0, node/2356), grinsegold_beard_sigmund_wip (grinsegold, CC0,
+  node/877), and two under CC BY 4.0 that must be credited: "Full beard" by grinsegold (node/188) and "Scruffy beard 1"
+  by Elvaerwyn (node/2611), from the MakeHuman community asset repository;
+- all dress (tunic with its clavi, stola, palla, paenula, hood, the toga) is made here and settled by cloth
+  simulation; nothing else was downloaded.
+Some community files carry a stale "AGPL3" template line in their headers; the repository and its pack metadata give
+the licences above.
+
 ## Left out on purpose
 Two complete models made from Google Earth pictures (Sketchfab "rjgarnicap", Zenodo 10345265): the uploader's
 licence probably does not cover Google's images.

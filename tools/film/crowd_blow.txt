@@ -1,0 +1,7 @@
+# A fixed look from above the sand up a wedge of the stands while the crowd is roused once, for judging how it rises and sits down again
+# (ue/film.sh with FILM_PATH): the pairs stand before the emperor's box, at 4 s they raise their weapons and the crowd
+# answers (the arena adds 0.45 to the excitement at once and starts a wave); nothing else happens, so it dies away.
+0    12.0 19.0 5.5   14.0 44.0 16.0   60
+16   12.0 19.0 5.5   14.0 44.0 16.0   60
+salute 0
+raise 4

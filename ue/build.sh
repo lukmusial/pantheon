@@ -1,5 +1,6 @@
 #!/bin/bash
 # Build the Unreal content: ue/build.sh [runtime] [gladiators] [materials] [statues] [emperor] [sound] [past] [ruin] [shared]   (nothing named: all)
+# "crowd" alone builds the audience's part of "runtime"; CROWD_LOOK=0 ue/build.sh crowd builds the old capsule ghosts instead.
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 export COLOSSEUM_BUILD="$*"
 "/Users/Shared/Epic Games/UE_5.9/Engine/Binaries/Mac/UnrealEditor-Cmd" "$ROOT/ue/Colosseum/Colosseum.uproject" -run=pythonscript \

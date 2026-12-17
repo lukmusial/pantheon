@@ -85,6 +85,8 @@ public:
 	bool IsSaluteRaised() const { return bSaluteRaised; }
 
 	enum class EKind : uint8 { Murmillo, Thraex, Retiarius, Secutor, Hoplomachus, Provocator };
+	/** Where a blow is aimed on the other man (FMove::Aim); it lands there only when his cover is beaten. */
+	enum class EAim : uint8 { None, Shield, RightThigh, LeftKnee, Flank, Shoulder, Face, Shin };
 
 	/** A pose in the stance's frame: x forward to the opponent, y to the fighter's left, z up from the ground,
 	 * from the middle between his feet; cm and degrees. */
@@ -125,6 +127,8 @@ public:
 		bool bRelative = false;   // played on top of whatever guard he holds (the feints, probes and answers to them)
 		float Push = 0.0f;        // contact: the speed (cm/s) it drives the other's body with at Impact
 		uint8 Contact = 0;        // 0 none, 1 a push or bash, 2 the leading leg hooked, 3 a throw from the clinch
+		uint8 Aim = 0;            // a blow's mark on the other when it lands (EAim); 0: none (a shield blow, a cover)
+		float AimFrom = 0.0f;     // when the hand starts to be steered to the mark (s; it is there at Impact)
 		float Length() const { return Keys.Num() ? Keys.Last().Key : 0.0f; }
 		FPose Sample(float T) const;
 	};
@@ -149,7 +153,8 @@ public:
 		bool bGait = false;                          // walking or running: the feet pass each other
 		int32 Balance = 0;                           // EBalance: 0 steady, 1 stumbling, 2 falling, 3 down, 4 getting up
 		FVector Blade;                               // the weapon's direction from the weapon hand
-		FVector ShieldC, ShieldU, ShieldR, ShieldF;  // the shield's middle and frame
+		FVector BladeEdge;                           // across the blade, the side the knuckles face: the gladius's edge, the sica's inner (concave) edge
+		FVector ShieldC, ShieldU, ShieldR, ShieldF;  // the shield's middle (of its face; the grip is 5 cm behind it, in the fist) and frame
 		bool bShieldDropped = false;
 		float Kneel = 0.0f, Appeal = 0.0f, Rest = 0.0f, Net = 0.0f;
 		float Lean = 0.0f, Tilt = 0.0f;
@@ -169,6 +174,18 @@ public:
 	/** GhostMH, for tests: a bout's phase (EPhase as a number: 1 approach, 2 circling, 3 closing, 4 attacking,
 	 * 5 breaking off, 7 resting) and the move a figure is playing (empty for none). */
 	int32 GetBoutPhase(int32 Bout) const;
+	/** The arena's own clock (seconds it has ticked), as its logs print it. */
+	float GetClock() const { return Clock; }
+	/** What the fight of figure Fig's bout has decided so far, as a number: a CRC of its BlowLog decisions in order (each
+	 * blow's attacker, move, mark and intent, and each fall), without their times or gaps. The physics recording
+	 * (UGladiatorPhysRig) is only replayed while this is what it was when recorded. */
+	uint32 GetFightKey(int32 Fig) const;
+	/** Whether this figure is making a blow that is to land (the attack of a bout whose blow will hit): what is drawn
+	 * of his weapon then passes the other man's board, as the arena's own contact solve lets it, to reach its mark. */
+	bool IsLandingBlow(int32 Fig) const;
+	/** A held shield's board by type, as the contact solve has it (cm): half width, half height, how far its edges curve
+	 * back, its thickness; false for a type with none. */
+	static bool GetBoard(EKind Kind, float& HalfW, float& HalfH, float& Sag, float& Thick);
 	FString GetActionName(int32 Index) const;
 
 protected:
@@ -252,6 +269,7 @@ private:
 		float Yaw = 0.0f;                          // degrees
 		FVector2D Goal = FVector2D::ZeroVector;
 		float GoalYaw = 0.0f;
+		float YawVel = 0.0f;                       // the turn's rate, degrees a second (eased in and out, not jumped to)
 		float MaxSpeed = 150.0f;
 		FFoot Feet[2];                             // left (front), right (rear)
 		float SinceStep = 0.0f;
@@ -268,6 +286,37 @@ private:
 		mutable FVector ArmSide[2] = {FVector::ZeroVector, FVector::ZeroVector};
 		mutable FVector LegSide[2] = {FVector::ZeroVector, FVector::ZeroVector};
 		mutable float SideClock = -1.0f;
+		mutable float GroundLift = 0.0f;     // cm the whole body is raised so nothing of it goes below the sand (Joints)
+		// what Settle did to him as shown: the shield's move and turn in the fist and the weapon hand's move, last tick's
+		// (Was) and this tick's (Now); each tick starts from the last, so that what is shown moves on smoothly
+		mutable float SettleClock = -1.0f;
+		mutable FVector ShieldOffWas = FVector::ZeroVector, ShieldOffNow = FVector::ZeroVector;
+		mutable FQuat ShieldTurnWas = FQuat::Identity, ShieldTurnNow = FQuat::Identity;
+		mutable FVector WeaponOffWas = FVector::ZeroVector, WeaponOffNow = FVector::ZeroVector;
+		mutable FVector HandWas[2][2] = {{FVector::ZeroVector, FVector::ZeroVector}, {FVector::ZeroVector, FVector::ZeroVector}};   // the fists as shown,
+		mutable FVector HandNow[2] = {FVector::ZeroVector, FVector::ZeroVector};                                                 // last ticks and this
+		mutable FQuat BoardWas[2] = {FQuat::Identity, FQuat::Identity};   // the board's turn as shown, last two ticks
+		mutable FQuat BoardNow = FQuat::Identity;
+		mutable bool bBoardWas = false;
+		mutable FVector OutWas[2][2] = {{FVector::ZeroVector, FVector::ZeroVector}, {FVector::ZeroVector, FVector::ZeroVector}};   // the fists as finally shown,
+		mutable FVector OutNow[2] = {FVector::ZeroVector, FVector::ZeroVector};                                                  // last ticks and this
+		mutable FVector BoardCWas[2] = {FVector::ZeroVector, FVector::ZeroVector}, BoardCNow = FVector::ZeroVector;   // and its middle
+		// the contact solve's own moves of the shield fist (HandFix[0]) and of the board's lower edge (ShieldSwing) as
+		// shown: the fight's values filtered (critically damped), for they jump to and fro from tick to tick as the solve
+		// pushes and lets go; and the same for the settling's own move and turn of the board (Settle)
+		mutable float SettleDt = 0.0f;
+		mutable bool bShownInit = false;
+		mutable FVector FixShownWas = FVector::ZeroVector, FixShownNow = FVector::ZeroVector, FixVelWas = FVector::ZeroVector, FixVelNow = FVector::ZeroVector;
+		mutable FVector Fix1ShownWas = FVector::ZeroVector, Fix1ShownNow = FVector::ZeroVector, Fix1VelWas = FVector::ZeroVector, Fix1VelNow = FVector::ZeroVector;
+		mutable float SwingShownWas = 0.0f, SwingShownNow = 0.0f, SwingVelWas = 0.0f, SwingVelNow = 0.0f;
+		mutable bool bBoardShownInit = false;
+		mutable FVector BoardHandWas = FVector::ZeroVector, BoardHandNow = FVector::ZeroVector, BoardHandVelWas = FVector::ZeroVector, BoardHandVelNow = FVector::ZeroVector;
+		mutable FQuat BoardRotWas = FQuat::Identity, BoardRotNow = FQuat::Identity;
+		mutable FVector BoardRotVelWas = FVector::ZeroVector, BoardRotVelNow = FVector::ZeroVector;
+		mutable FVector HeldCWas = FVector::ZeroVector, HeldCNow = FVector::ZeroVector;   // the board as last shown in his fist
+		mutable FQuat HeldQWas = FQuat::Identity, HeldQNow = FQuat::Identity;
+		mutable FVector LieCWas = FVector::ZeroVector, LieCNow = FVector::ZeroVector;     // and as last shown lying
+		mutable FQuat LieQWas = FQuat::Identity, LieQNow = FQuat::Identity;
 		int32 Opp = -1;                            // the other man of the pair
 		FVector2D PushVel = FVector2D::ZeroVector; // the stance carried by a shove (cm/s), dying away
 		float PushTime = 10.0f;                    // seconds since the last shove
@@ -315,6 +364,33 @@ private:
 		float BreathTime = 0.0f;                   // seconds left of the pause for breath
 		const FMove* Answer = nullptr;             // his answer to the other's feint, after his reaction time
 		float AnswerIn = 0.0f;
+		// on his way to a place (from the line to the pair's part of the arena, and back to the line): a walk or a
+		// jog with a cadence of its own (StepStride), upright, facing the way he goes, weapon and shield carried
+		float Travel = 0.0f;                       // cm/s: the pace he means to keep (0: not on his way)
+		FEase Carry;                               // 0..1: the carried pose over the guard
+		bool bStride = false;                      // the feet keep the stride's cycle, not the fighting steps
+		float StridePhase = 0.0f;                  // cycles: the left foot lands at whole numbers, the right at halves
+		float StrideLift[2] = {0.0f, 0.0f};        // where in its own cycle (0 at its landing) each foot left the ground
+		float StrideJog = 1.0f;                    // 0 a walk, 1 a jog
+		float StrideSwing = 0.0f;                  // the arms' swing, -1..1: + the right arm forward (with the left foot)
+		float StrideEnd = 0.0f;                    // seconds since he came to his place (stepping round into his stance)
+		float Settle = 0.0f;                       // 0..1 through the last strides to his place: turning in to the other man, sinking towards his guard
+		FEase SpearLow;                            // hoplomachus: 0 the spear on his shoulder (while he turns to go), 1 lowered to the slope
+		// the contact solve (SolveContact, applied in Joints): what keeps the two men, their shields and their blades out
+		// of each other and out of their own shields, and steers a blow onto its mark
+		mutable FVector HandFix[2] = {FVector::ZeroVector, FVector::ZeroVector};   // world offsets of the hands this tick
+		FVector AimHand = FVector::ZeroVector;     // the weapon hand where the blow puts its point on the mark
+		FVector AimDir = FVector::ForwardVector;   // and the blade's direction there
+		float AimW = 0.0f;                         // 0..1: how far the hand is steered to it
+		FVector AimMark = FVector::ZeroVector;     // the point on the other (his skin, or his shield's face) the blow is put on
+		int32 AimPart = -1;                        // which of the other's parts that is (the contact solve's numbering; 32 and up his shield)
+		FEase Jolt;                                // a blow caught on the shield: the board knocked back (cm)
+		FVector BeatVec = FVector::ZeroVector;     // a blow that is to land: his shield hand carried off its line (the guard beaten), world cm
+		float BeatW = 0.0f;                        // 0..1, with the blow's timing
+		FVector JoltDir = FVector::ZeroVector;
+		float ShieldSwing = 0.0f;                  // radians: the board's lower edge swung forward, clear of his own knees
+		float FallIn = -1.0f;                      // hit hard: seconds until his legs go under him (below 0: none)
+		float Hurt = 0.0f;                         // 0..1: the flinch of a wound, dying away
 		// the shown pose, eased towards the target
 		FEase PelvisZ, Lunge, Front, Rear, Lean, LeftFwd, Head, Kneel, Tilt, Net, Side;
 		FEase3 R, L, Blade;
@@ -339,6 +415,12 @@ private:
 		FVector2D Home = FVector2D::ZeroVector;    // the part of the arena the pair fight in
 		FVector2D MidGoal = FVector2D::ZeroVector;
 		float ApproachSpeed = 140.0f;              // cm/s: their jog from the salute line to their place
+		float Pace = 0.0f;                         // cm/s: how fast the planned middle goes there now (it sets off and slows with them)
+		float Depart = 0.0f;                       // seconds after the call that this pair turn to go (the pairs do not all leave at once)
+		float Far = 0.0f;                          // cm: how far their place was when they set off
+		float Arc = -1.0f;                         // radians through the quarter turn that ends their way (below 0: not yet turning in)
+		FVector2D ArcDir = FVector2D::ZeroVector;  // the way they were going as they began to turn in
+		float ArcGap = 0.0f;                       // cm: how far apart they were then
 		float MidTimer = 0.0f;
 		float Gap = 200.0f;
 		float GapGoal = 200.0f;
@@ -352,7 +434,23 @@ private:
 		float Burst = 0.0f;                        // rad/s: a quick circling step to take the angle, dying away
 		EPhase Was = EPhase::Salute;               // the phase last tick (a breath after each exchange)
 		FRandomStream Rand;
+		bool bWillHit = false;                     // this blow is to land (decided as the exchange starts: the defender's cover is beaten)
+		float Need = 0.0f;                         // a landing blow: how much further his hand must reach the mark (cm; AimBlow)
+		const FMove* IntentFor = nullptr;          // the move bWillHit was decided for (decided as he starts to close in)
+		bool bDecisive = false;                    // and to bring him down
+		float GiveGround = 0.0f;                   // seconds left of the defender giving ground under a blow
+		FVector2D GiveDir = FVector2D::ZeroVector;
+		float Clear = 1e9f;                        // the nearest the two men came this tick (cm, below 0: through), for the log
+		float Short = 0.0f;                        // cm: how much nearer the attacker must be for his blow to reach its mark
+		float Judge = -1.0f;                       // seconds until the blow that has arrived is judged (hit, caught, short)
+		float BladeGap = 1e9f;                     // the nearest the blade came to its mark (or the shield) since Impact
+		float ShieldGap = 1e9f;
+		bool bMarkSeen = false;                    // the mark was open to the blade (not behind his shield) as it arrived
 	};
+	void ResetFights();
+	void SolveContact(FBout& B, float Dt);
+	void AimBlow(FBout& B, FFigure& Att, FFigure& Def, float Dt);
+	void Wound(FBout& B, FFigure& Att, FFigure& Def, bool bDecisive);
 
 	void BuildMoves();
 	void SpawnFigure(int32 Index, EKind Kind, int32 Bout, const FVector2D& Pos, float Yaw);
@@ -366,10 +464,14 @@ private:
 	void Move(FFigure& F, float Dt) const;
 	void StepFeet(FFigure& F, float Dt) const;
 	void StepFeetOld(FFigure& F, float Dt) const;
+	void StepStride(FFigure& F, float Dt) const;
 	void PlanStep(FFigure& F, int32 s, const FVector2D Home[2], const float HomeYaw[2], bool bDrag) const;
 	void MoveBody(FFigure& F, float Dt) const;
 	FStance StanceOf(EKind Kind) const;
 	void Joints(const FFigure& F, FSkel& S) const;
+	/** What is shown and logged of a man once his joints are placed: his shield off his own body, his weapon stopped at
+	 * the other man's surface. Read only from the figures as they stand; the fight's course does not see it. */
+	void Settle(const FFigure& F, FSkel& S, bool bAgainstOther = true) const;
 	void Build(const FFigure& F, TArray<FPrim>& Out) const;
 	void PlaceQuad(FFigure& F, const TArray<FPrim>& Prims, const FVector& Camera, const FVector& CameraForward) const;
 	FPose GuardOf(EKind Kind) const;
@@ -377,6 +479,8 @@ private:
 
 	TArray<FFigure> Figures;
 	TArray<FBout> Bouts;
+	mutable TArray<uint32> FightKeys;      // per bout (GetFightKey)
+	void AddFightKey(int32 Bout, const FString& What) const;
 	TMap<EKind, TArray<FMove>> Attacks;
 	TMap<EKind, TArray<FMove>> Covers;              // 0 high, 1 middle, 2 low, 3 step back
 	TMap<EKind, TArray<FMove>> Reacts;              // 0 stagger, 1 fall, 2 rise, 3 rise to a knee, 4 stand over
@@ -405,6 +509,7 @@ private:
 	void TickProgramme(float Dt);
 	bool bSaluteRaised = false;
 	float Clock = 0.0f;
+	float SolveTime = 0.0f;   // ms a tick the contact solve takes (a running mean)
 	float Excitement = 0.15f;
 	float WaveAngle = 0.0f;
 	float WaveStrength = 0.0f;

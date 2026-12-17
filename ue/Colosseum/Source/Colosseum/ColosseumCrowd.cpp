@@ -2,9 +2,10 @@
 
 #include "Camera/PlayerCameraManager.h"
 #include "Components/InstancedStaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/Texture.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
-#include "Engine/StaticMesh.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "Misc/CommandLine.h"
@@ -17,19 +18,19 @@ namespace
 	constexpr int32 Wedges = 20;
 	constexpr int32 Tiers = 5;
 	constexpr int32 Shares = 3;
-	constexpr int32 CustomFloats = 5;   // random, kind, yaw (radians), tier, azimuth (radians)
-	constexpr int32 Kinds = 8;
+	constexpr int32 Kinds = 8;                // the old look's figures
+	constexpr int32 Classes = 7;              // the full look's classes
+	// a card's custom data: random, figure (old look: kind), yaw (radians), class (old look: tier), azimuth (radians),
+	// size, how late the seat follows the mood (0-1), and the full look's drop (how much deeper the step below the
+	// seat is than the figures' 0.44 m, in metres: the materials draw a seated figure's legs out to it)
+	constexpr int32 CardFloats = 8;
+	constexpr int32 NearFloats = 6;           // a near figure's: random, class (old look: kind), weight, size, yaw (radians), drop
+	// The full look: no two seats this close (cm) show the same figure, as far as the class's figures allow
+	constexpr float SameFaceApart = 200.0f;
 	constexpr float CellSize = 300.0f;
 	constexpr float NearReach = 800.0f;
 
 	FIntPoint CellOf(const FVector& P) { return FIntPoint(FMath::FloorToInt(P.X / CellSize), FMath::FloorToInt(P.Y / CellSize)); }
-
-	/** How much a spectator cheers now: the cards' rule (build_scene.crowd_material). */
-	float CheerOf(float Random, float Azimuth, float Excitement, float WaveAngle, float WaveStrength)
-	{
-		const float W = WaveStrength * FMath::Pow(FMath::Max(0.0f, FMath::Cos(Azimuth - WaveAngle)), 10.0f);
-		return FMath::Clamp((Excitement * 1.15f + W - FMath::Frac(Random * 31.7f)) * 5.0f, 0.0f, 1.0f);
-	}
 
 	int32 CheeringKind(int32 Kind) { return Kind == 6 ? 7 : (Kind == 0 ? 1 : 3); }
 
@@ -37,6 +38,8 @@ namespace
 	{
 		float X, Y, Z, Yaw, Tier, Random;
 	};
+
+	float Follow(float Shown, float Target, float Dt, float Seconds) { return Shown + (Target - Shown) * (1.0f - FMath::Exp(-Dt / Seconds)); }
 }
 
 AColosseumCrowd::AColosseumCrowd()
@@ -59,6 +62,50 @@ int32 AColosseumCrowd::KindFor(float Random, int32 Tier)
 	}
 }
 
+int32 AColosseumCrowd::ClassFor(float Random, int32 Tier, float Height)
+{
+	// The seating law (reference/audience.md): 0 senators on the podium's chairs, 1 knights in the first tier behind
+	// them, 2 citizens in the toga in the second, with 3 men in the tunic and 4 the poor in dark cloaks more and more
+	// towards the top, 5 the women in the wooden gallery, 6 standing room on its roof.
+	const float R = FMath::Frac(Random * 7.31f + 0.17f);
+	switch (Tier)
+	{
+	case 0:  return Height < 470.0f ? 0 : (R < 0.90f ? 1 : 2);
+	case 1:  return R < 0.62f ? 2 : (R < 0.85f ? 3 : 4);
+	case 2:  return R < 0.10f ? 2 : (R < 0.55f ? 3 : 4);
+	case 3:  return R < 0.86f ? 5 : (R < 0.95f ? 3 : 4);
+	default: return 6;
+	}
+}
+
+float AColosseumCrowd::CheerOf(float Random, float Azimuth, float Lag, int32 Class) const
+{
+	// How much a spectator cheers now: the cards' rule (build_scene.py: crowd_material for the old look, CHEER_HLSL
+	// for the full one, where each seat follows its own mix of the quick and the slow mood, and is on its way up or
+	// down while its threshold lies between the mood RiseSeconds ago and the mood now).
+	const float W = ShownWave * FMath::Pow(FMath::Max(0.0f, FMath::Cos(Azimuth - MoodWaveAngle)), 10.0f);
+	const float Threshold = FMath::Frac(Random * 31.7f);
+	if (!bFull)
+	{
+		return FMath::Clamp((ShownQuick * 1.15f + W - Threshold) * 5.0f, 0.0f, 1.0f);
+	}
+	if (FMath::Frac(Random * 13.9f + 0.47f) < (Class == 0 ? 0.34f : 0.22f))
+	{
+		return 0.0f;                         // one in five keeps his seat whatever happens, of the senators one in three
+	}
+	const float Now = (FMath::Lerp(ShownQuick, ShownSlow, Lag) - 0.1f) * 1.28f + W;
+	const float Was = (FMath::Lerp(WasQuick, WasSlow, Lag) - 0.1f) * 1.28f + WasWave * FMath::Pow(FMath::Max(0.0f, FMath::Cos(Azimuth - WasWaveAngle)), 10.0f);
+	if (Threshold <= FMath::Min(Now, Was))
+	{
+		return 1.0f;
+	}
+	if (Threshold >= FMath::Max(Now, Was))
+	{
+		return 0.0f;
+	}
+	return Now > Was ? (Now - Threshold) / (Now - Was) : (Was - Threshold) / (Was - Now);
+}
+
 void AColosseumCrowd::BeginPlay()
 {
 	Super::BeginPlay();
@@ -73,6 +120,48 @@ void AColosseumCrowd::BeginPlay()
 		UE_LOG(LogTemp, Error, TEXT("Colosseum: crowd not built (card %d, material %d, seats %d)"), Card != nullptr, Base != nullptr, bRead);
 		return;
 	}
+	// the full look's figures: "<number> <class>" a line, in the atlas's order
+	TArray<FString> Lines;
+	FiguresOfClass.SetNum(Classes);
+	if (FFileHelper::LoadFileToStringArray(Lines, *(FPaths::ProjectContentDir() / TEXT("Data") / TEXT("crowd_figures.txt"))))
+	{
+		for (const FString& Line : Lines)
+		{
+			TArray<FString> W;
+			if (Line.ParseIntoArrayWS(W) == 2)
+			{
+				const int32 Class = FMath::Clamp(FCString::Atoi(*W[1]), 0, Classes - 1);
+				FiguresOfClass[Class].Add(FigureNumber.Num());
+				FigureNumber.Add(FCString::Atoi(*W[0]));
+				FigureClass.Add(Class);
+			}
+		}
+	}
+	bFull = FigureNumber.Num() > 0;
+	if (bFull)
+	{
+		// knights and citizens wear the same toga: each of the two classes also draws on the other's figures, its own
+		// counted twice (more faces in the lower tiers, where one sees them best)
+		const TArray<int32> Knights = FiguresOfClass[1], Citizens = FiguresOfClass[2];
+		FiguresOfClass[1].Append(Knights);
+		FiguresOfClass[1].Append(Citizens);
+		FiguresOfClass[2].Append(Citizens);
+		FiguresOfClass[2].Append(Knights);
+		// a class without a figure of its own borrows its neighbour's (a partial build)
+		for (int32 c = 0; c < Classes; ++c)
+		{
+			for (int32 d = 1; FiguresOfClass[c].IsEmpty() && d < Classes; ++d)
+			{
+				for (int32 o : {c - d, c + d})
+				{
+					if (FiguresOfClass.IsValidIndex(o) && !FiguresOfClass[o].IsEmpty() && FiguresOfClass[c].IsEmpty())
+					{
+						FiguresOfClass[c] = FiguresOfClass[o];
+					}
+				}
+			}
+		}
+	}
 	Material = UMaterialInstanceDynamic::Create(Base, this);
 	// -ColosseumCrowdGlow= / -ColosseumCrowdOpacity=: try the cards' look without a content build
 	float Tune = 0.0f;
@@ -84,8 +173,25 @@ void AColosseumCrowd::BeginPlay()
 	{
 		Material->SetScalarParameterValue(TEXT("Opacity"), Tune);
 	}
+	// -ColosseumCrowdSolid=: the full look's figures thinned to this share of their pixels (1: whole), cards and near figures
+	FParse::Value(FCommandLine::Get(), TEXT("ColosseumCrowdSolid="), Solid);
+	Material->SetScalarParameterValue(TEXT("Solid"), Solid);
 	const FSeat* Data = reinterpret_cast<const FSeat*>(Bytes.GetData());
 	Seats = Bytes.Num() / sizeof(FSeat);
+	// How the full look's audience really sits (tools/crowd_places.py): per seat a shift along the row and fore and
+	// aft (cm), a turn (degrees) and whether the place is empty. -ColosseumCrowdGrid: everyone on his grid place.
+	struct FPlace
+	{
+		float Along, Fore, Turn, Empty;
+	};
+	TArray<uint8> PlaceBytes;
+	const FPlace* PlacesOf = nullptr;
+	if (bFull && !FParse::Param(FCommandLine::Get(), TEXT("ColosseumCrowdGrid")) && File == TEXT("seats.bin")
+		&& FFileHelper::LoadFileToArray(PlaceBytes, *(FPaths::ProjectContentDir() / TEXT("Data") / TEXT("crowd_places.bin")), FILEREAD_Silent)
+		&& PlaceBytes.Num() == Seats * static_cast<int32>(sizeof(FPlace)))
+	{
+		PlacesOf = reinterpret_cast<const FPlace*>(PlaceBytes.GetData());
+	}
 
 	const int32 NumGroups = Wedges * Tiers * Shares;
 	TArray<TArray<FTransform>> Places;
@@ -102,11 +208,81 @@ void AColosseumCrowd::BeginPlay()
 		const int32 Share = ShareRandom < 0.5f ? 0 : (ShareRandom < 0.75f ? 1 : 2);
 		const int32 Group = (FMath::Min(FMath::FloorToInt(Turn * Wedges), Wedges - 1) * Tiers + Tier) * Shares + Share;
 		const float Size = 0.92f + 0.16f * FMath::Frac(S.Random * 17.0f);
-		const int32 Kind = KindFor(S.Random, Tier);
-		Places[Group].Emplace(FRotator(0.0f, S.Yaw, 0.0f), FVector(S.X, S.Y, S.Z), FVector(Size));
-		Custom[Group].Append({S.Random, static_cast<float>(Kind), FMath::DegreesToRadians(S.Yaw), static_cast<float>(Tier), Azimuth});
-		SeatCells.FindOrAdd(CellOf(FVector(S.X, S.Y, S.Z))).Add(AllSeats.Num());
-		AllSeats.Add({FVector(S.X, S.Y, S.Z), S.Yaw, S.Random, Azimuth, Size, Kind, Share});
+		// the upper tiers hear and see a blow a little later, and everyone in his own time
+		const float Lag = FMath::Clamp(0.10f + 0.60f * FMath::Frac(S.Random * 23.7f) + 0.07f * Tier, 0.0f, 1.0f);
+		int32 Kind = KindFor(S.Random, Tier), Class = Tier;
+		float Yaw = S.Yaw;
+		FVector Pos(S.X, S.Y, S.Z);
+		bool bMirror = false;
+		float Drop = 0.0f;
+		if (bFull)
+		{
+			Class = ClassFor(S.Random, Tier, S.Z);
+			// the rows of the second and third tiers rise 0.54 m, the gallery's 0.40 (blender/grid.py), the figures' legs 0.44
+			Drop = (Tier == 1 || Tier == 2) ? 0.10f : (Tier == 3 ? -0.04f : 0.0f);
+			// half of those not in a toga are their figure's mirror image (the materials' rule; a toga lies over the left shoulder only)
+			bMirror = Class > 2 && FMath::Frac(S.Random * 5.37f + 0.11f) > 0.5f;
+			if (PlacesOf)
+			{
+				const FPlace& P = PlacesOf[i];
+				if (P.Empty > 0.5f)
+				{
+					continue;                    // an empty place, at every quality
+				}
+				const float C = FMath::Cos(FMath::DegreesToRadians(S.Yaw)), Sn = FMath::Sin(FMath::DegreesToRadians(S.Yaw));
+				Pos += FVector(Sn, -C, 0.0f) * P.Along + FVector(C, Sn, 0.0f) * P.Fore;      // to the figure's left, and towards the arena
+				Yaw += P.Turn;
+			}
+		}
+		if (bFull)
+		{
+			// The figure: the seat's own pick from its class, unless a seat close by (placed before it) already shows
+			// that figure; then the next of the class that none close by shows, or failing that the one shown
+			// farthest away. A row of ten heads seen from the next row has no face twice.
+			const TArray<int32>& Of = FiguresOfClass[Class];
+			const int32 Start = FMath::Min(FMath::FloorToInt(FMath::Frac(S.Random * 113.3f + 0.61f) * Of.Num()), Of.Num() - 1);
+			TMap<int32, float> Nearest;
+			const FIntPoint Here = CellOf(Pos);
+			for (int32 dx = -1; dx <= 1; ++dx)
+			{
+				for (int32 dy = -1; dy <= 1; ++dy)
+				{
+					if (const TArray<int32>* Cell = SeatCells.Find(Here + FIntPoint(dx, dy)))
+					{
+						for (int32 j : *Cell)
+						{
+							const float D = FVector::Dist(AllSeats[j].Pos, Pos);
+							if (D < SameFaceApart)
+							{
+								float& N = Nearest.FindOrAdd(AllSeats[j].Kind, D);
+								N = FMath::Min(N, D);
+							}
+						}
+					}
+				}
+			}
+			Kind = Of[Start];
+			float Best = -1.0f;
+			for (int32 k = 0; k < Of.Num(); ++k)
+			{
+				const int32 Candidate = Of[(Start + k) % Of.Num()];
+				const float* N = Nearest.Find(Candidate);
+				const float Apart = N ? *N : SameFaceApart * 10.0f;
+				if (Apart > Best)
+				{
+					Best = Apart;
+					Kind = Candidate;
+				}
+				if (!N)
+				{
+					break;
+				}
+			}
+		}
+		Places[Group].Emplace(FRotator(0.0f, Yaw, 0.0f), Pos, FVector(Size));
+		Custom[Group].Append({S.Random, static_cast<float>(Kind), FMath::DegreesToRadians(Yaw), static_cast<float>(Class), Azimuth, Size, Lag, Drop});
+		SeatCells.FindOrAdd(CellOf(Pos)).Add(AllSeats.Num());
+		AllSeats.Add({Pos, Yaw, S.Random, Azimuth, Size, Lag, Kind, Share, Class, bMirror, Drop});
 	}
 	for (int32 g = 0; g < NumGroups; ++g)
 	{
@@ -119,7 +295,7 @@ void AColosseumCrowd::BeginPlay()
 		C->SetMobility(EComponentMobility::Movable);
 		C->SetStaticMesh(Card);
 		C->SetMaterial(0, Material);
-		C->NumCustomDataFloats = CustomFloats;
+		C->NumCustomDataFloats = CardFloats;
 		C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		C->SetCastShadow(false);
 		C->bAffectDynamicIndirectLighting = false;
@@ -131,7 +307,7 @@ void AColosseumCrowd::BeginPlay()
 		C->AddInstances(Places[g], false, true);
 		for (int32 i = 0; i < Places[g].Num(); ++i)
 		{
-			C->SetCustomData(i, MakeArrayView(&Custom[g][i * CustomFloats], CustomFloats), false);
+			C->SetCustomData(i, MakeArrayView(&Custom[g][i * CardFloats], CardFloats), false);
 		}
 		C->MarkRenderStateDirty();
 		Groups.Add(C);
@@ -139,9 +315,44 @@ void AColosseumCrowd::BeginPlay()
 	}
 	if (UMaterialInterface* NearBase = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Runtime/M_NearGhost.M_NearGhost")))
 	{
-		NearMaterial = UMaterialInstanceDynamic::Create(NearBase, this);
+		if (bFull)
+		{
+			BuildNearFull(NearBase);
+		}
+		else
+		{
+			NearMaterials.Add(UMaterialInstanceDynamic::Create(NearBase, this));
+			BuildNearOld();
+		}
 	}
-	for (int32 k = 0; k < Kinds && NearMaterial; ++k)
+	UE_LOG(LogTemp, Log, TEXT("Colosseum: crowd of %d in %d groups, %s look, %d figures, %d near meshes"), Seats, Groups.Num(),
+		bFull ? TEXT("full") : TEXT("old"), bFull ? FigureNumber.Num() : Kinds, NearKinds.Num());
+	ApplyVisibility();
+}
+
+namespace
+{
+	UInstancedStaticMeshComponent* NearComponent(AActor* Owner, UStaticMesh* Mesh, UMaterialInterface* Mat)
+	{
+		UInstancedStaticMeshComponent* C = NewObject<UInstancedStaticMeshComponent>(Owner);
+		C->SetupAttachment(Owner->GetRootComponent());
+		C->SetMobility(EComponentMobility::Movable);
+		C->SetStaticMesh(Mesh);
+		C->SetMaterial(0, Mat);
+		C->NumCustomDataFloats = NearFloats;
+		C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		C->SetCastShadow(false);
+		C->bAffectDynamicIndirectLighting = false;
+		C->bAffectDistanceFieldLighting = false;
+		C->bVisibleInRayTracing = false;
+		C->bReceivesDecals = false;
+		return C;
+	}
+}
+
+void AColosseumCrowd::BuildNearOld()
+{
+	for (int32 k = 0; k < Kinds; ++k)
 	{
 		UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, *FString::Printf(TEXT("/Game/Runtime/Ghost%d.Ghost%d"), k, k));
 		if (!Mesh)
@@ -150,23 +361,53 @@ void AColosseumCrowd::BeginPlay()
 			NearKinds.Reset();
 			break;
 		}
-		UInstancedStaticMeshComponent* C = NewObject<UInstancedStaticMeshComponent>(this);
-		C->SetupAttachment(RootComponent);
-		C->SetMobility(EComponentMobility::Movable);
-		C->SetStaticMesh(Mesh);
-		C->SetMaterial(0, NearMaterial);
-		C->NumCustomDataFloats = 3;   // random, kind, weight (the seated and the cheering mesh cross-fade)
-		C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-		C->SetCastShadow(false);
-		C->bAffectDynamicIndirectLighting = false;
-		C->bAffectDistanceFieldLighting = false;
-		C->bVisibleInRayTracing = false;
-		C->bReceivesDecals = false;
+		UInstancedStaticMeshComponent* C = NearComponent(this, Mesh, NearMaterials[0]);
 		C->RegisterComponent();
 		NearKinds.Add(C);
 	}
-	UE_LOG(LogTemp, Log, TEXT("Colosseum: crowd of %d in %d groups, %d near kinds"), Seats, Groups.Num(), NearKinds.Num());
-	ApplyVisibility();
+}
+
+void AColosseumCrowd::BuildNearFull(UMaterialInterface* Base)
+{
+	for (int32 f = 0; f < FigureNumber.Num(); ++f)
+	{
+		for (int32 State = 0; State < 2; ++State)
+		{
+			const FString Name = FString::Printf(TEXT("/Game/Runtime/Crowd/Fig%02d_%d"), FigureNumber[f], State);
+			UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, *(Name + TEXT(".") + FPaths::GetBaseFilename(Name)));
+			// the figure's texture for both states (the MakeHuman figures, whose normals are the mesh's), or failing
+			// that one of the state's own with its normals (the figures before them)
+			const FString Shared = FString::Printf(TEXT("/Game/Runtime/Crowd/Fig%02d_C.Fig%02d_C"), FigureNumber[f], FigureNumber[f]);
+			UTexture* Colour = LoadObject<UTexture>(nullptr, *Shared, nullptr, LOAD_NoWarn | LOAD_Quiet);
+			UTexture* Normal = nullptr;
+			if (!Colour)
+			{
+				Colour = LoadObject<UTexture>(nullptr, *(Name + TEXT("_C.") + FPaths::GetBaseFilename(Name) + TEXT("_C")), nullptr, LOAD_NoWarn | LOAD_Quiet);
+				Normal = LoadObject<UTexture>(nullptr, *(Name + TEXT("_N.") + FPaths::GetBaseFilename(Name) + TEXT("_N")), nullptr, LOAD_NoWarn | LOAD_Quiet);
+			}
+			if (!Mesh || !Colour)
+			{
+				UE_LOG(LogTemp, Error, TEXT("Colosseum: near figure %s missing (mesh %d, colour %d)"), *Name, Mesh != nullptr, Colour != nullptr);
+				NearKinds.Reset();
+				NearMaterials.Reset();
+				return;
+			}
+			UMaterialInstanceDynamic* M = UMaterialInstanceDynamic::Create(Base, this);
+			M->SetTextureParameterValue(TEXT("Colour"), Colour);
+			if (Normal)
+			{
+				M->SetTextureParameterValue(TEXT("Normal"), Normal);
+			}
+			M->SetScalarParameterValue(TEXT("State"), State);
+			M->SetScalarParameterValue(TEXT("Solid"), Solid);
+			NearMaterials.Add(M);
+			UInstancedStaticMeshComponent* C = NearComponent(this, Mesh, M);
+			// real figures sit in the scene's light: the near ones throw shadows (-ColosseumCrowdNoShadow: not, to measure)
+			C->SetCastShadow(!FParse::Param(FCommandLine::Get(), TEXT("ColosseumCrowdNoShadow")));
+			C->RegisterComponent();
+			NearKinds.Add(C);
+		}
+	}
 }
 
 void AColosseumCrowd::ApplyVisibility()
@@ -210,24 +451,67 @@ void AColosseumCrowd::SetMood(float Excitement, float WaveAngle, float WaveStren
 	MoodExcitement = Excitement;
 	MoodWaveAngle = WaveAngle;
 	MoodWaveStrength = WaveStrength;
-	if (Material)
+	if (!bMoodSet)
 	{
-		Material->SetScalarParameterValue(TEXT("Excitement"), Excitement);
-		Material->SetScalarParameterValue(TEXT("WaveAngle"), WaveAngle);
-		Material->SetScalarParameterValue(TEXT("WaveStrength"), WaveStrength);
+		// the first mood is taken as it is: nothing to ease from
+		bMoodSet = true;
+		ShownQuick = ShownSlow = WasQuick = WasSlow = Excitement;
+		ShownWave = WasWave = WaveStrength;
+		WasWaveAngle = WaveAngle;
+		MoodHistory.Reset();
 	}
 }
 
 void AColosseumCrowd::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
-	if (bShown && NearKinds.Num() == Kinds)
+	// The crowd follows the arena's mood eased: a blow raises the excitement at once (by 0.12 to 0.55), and shown as
+	// it is a large part of the stands stood up within one frame. Two followers, a quick and a slow one; each seat
+	// reads its own mix (its lag), so the cheering spreads over a second or two. The wave's strength is eased too.
+	// (-ColosseumCrowdInstant: no easing and no time to rise, as it was.)
+	const float Dt = FMath::Min(DeltaSeconds, 0.1f);
+	static const bool bInstant = FParse::Param(FCommandLine::Get(), TEXT("ColosseumCrowdInstant"));   // as it was: for a before and after
+	ShownQuick = bInstant ? MoodExcitement : Follow(ShownQuick, MoodExcitement, Dt, 0.9f);
+	ShownSlow = bInstant ? MoodExcitement : Follow(ShownSlow, MoodExcitement, Dt, 2.4f);
+	ShownWave = bInstant ? MoodWaveStrength : Follow(ShownWave, MoodWaveStrength, Dt, 0.7f);
+	// the mood RiseSeconds ago
+	MoodClock += Dt;
+	MoodHistory.Add({MoodClock, ShownQuick, ShownSlow, MoodWaveAngle, ShownWave});
+	const float Then = MoodClock - RiseSeconds;
+	int32 Old = 0;
+	while (Old + 1 < MoodHistory.Num() && MoodHistory[Old + 1].Time <= Then)
 	{
-		UpdateNear();
+		++Old;
+	}
+	if (Old > 0)
+	{
+		MoodHistory.RemoveAt(0, Old, EAllowShrinking::No);
+	}
+	const FMoodSample& A = MoodHistory[0];
+	const FMoodSample& B = MoodHistory[FMath::Min(1, MoodHistory.Num() - 1)];
+	const float Part = B.Time > A.Time ? FMath::Clamp((Then - A.Time) / (B.Time - A.Time), 0.0f, 1.0f) : 0.0f;
+	WasQuick = bInstant ? ShownQuick : FMath::Lerp(A.Quick, B.Quick, Part);
+	WasSlow = bInstant ? ShownSlow : FMath::Lerp(A.Slow, B.Slow, Part);
+	WasWave = bInstant ? ShownWave : FMath::Lerp(A.Wave, B.Wave, Part);
+	WasWaveAngle = bInstant ? MoodWaveAngle : A.WaveAngle + FMath::FindDeltaAngleRadians(A.WaveAngle, B.WaveAngle) * Part;
+	if (Material)
+	{
+		Material->SetScalarParameterValue(TEXT("ExcitementWas"), WasQuick);
+		Material->SetScalarParameterValue(TEXT("ExcitementSlowWas"), WasSlow);
+		Material->SetScalarParameterValue(TEXT("WaveAngleWas"), WasWaveAngle);
+		Material->SetScalarParameterValue(TEXT("WaveStrengthWas"), WasWave);
+		Material->SetScalarParameterValue(TEXT("Excitement"), ShownQuick);
+		Material->SetScalarParameterValue(TEXT("ExcitementSlow"), ShownSlow);
+		Material->SetScalarParameterValue(TEXT("WaveAngle"), MoodWaveAngle);
+		Material->SetScalarParameterValue(TEXT("WaveStrength"), ShownWave);
+	}
+	if (bShown && NearKinds.Num() > 0)
+	{
+		UpdateNear(Dt);
 	}
 }
 
-void AColosseumCrowd::UpdateNear()
+void AColosseumCrowd::UpdateNear(float DeltaSeconds)
 {
 	const APlayerController* PC = GetWorld()->GetFirstPlayerController();
 	if (!PC || !PC->PlayerCameraManager)
@@ -267,28 +551,45 @@ void AColosseumCrowd::UpdateNear()
 		Cut = FMath::Min(Cut, Found[MaxNear].Key);
 		Found.SetNum(MaxNear);
 	}
-	const float Width = FMath::Clamp(Cut * 0.6f, 60.0f, 500.0f);
-	for (UMaterialInstanceDynamic* M : {Material.Get(), NearMaterial.Get()})
+	// The full look's figures nearly match their cards. Each seat changes from card to mesh at once, at its own
+	// distance within the band (the materials test the seat's pivot against NearFade + NearWidth x its own share), so
+	// the band is a scatter of single seats changing, not a screen of dots; it is 30 to 60 cm, crossed in a third of a
+	// second at a walk. The old look's ghosts differed from their cards and needed a long, dithered one.
+	const float Width = bFull ? FMath::Clamp(Cut * 0.12f, 30.0f, 60.0f) : FMath::Clamp(Cut * 0.6f, 60.0f, 500.0f);
+	if (Material)
 	{
-		if (M)
-		{
-			M->SetScalarParameterValue(TEXT("NearFade"), Cut - Width);
-			M->SetScalarParameterValue(TEXT("NearWidth"), Width);
-		}
+		Material->SetScalarParameterValue(TEXT("NearFade"), Cut - Width);
+		Material->SetScalarParameterValue(TEXT("NearWidth"), Width);
 	}
-	// a spectator rising to cheer is the seated mesh fading into the cheering one, as the cards blend two cells
+	for (UMaterialInstanceDynamic* M : NearMaterials)
+	{
+		M->SetScalarParameterValue(TEXT("NearFade"), Cut - Width);
+		M->SetScalarParameterValue(TEXT("NearWidth"), Width);
+	}
+	// A spectator rising to cheer: in the old look the mesh at rest fades into the cheering one as the cards blend.
+	// In the full look the mesh at rest gives way to the standing one early in the rise (the two exist together
+	// only about that moment), and the standing one grows from a crouch to its height (the materials do that
+	// from the weight given here, as the cards do).
+	const int32 Total = AllSeats.Num();
 	TArray<TPair<int32, float>> Shown;
 	for (const TPair<float, int32>& F : Found)
 	{
 		const FNearSeat& S = AllSeats[F.Value];
-		const float Cheer = CheerOf(S.Random, S.Azimuth, MoodExcitement, MoodWaveAngle, MoodWaveStrength);
-		if (Cheer < 0.99f)
+		float Cheer = CheerOf(S.Random, S.Azimuth, S.Lag, S.Class);
+		int32 Rest = S.Kind, Up = CheeringKind(S.Kind);
+		if (bFull)
 		{
-			Shown.Emplace(F.Value * Kinds + S.Kind, 1.0f - Cheer);
+			Cheer = FMath::RoundToFloat(Cheer * 64.0f) / 64.0f;
+			Rest = S.Kind * 2;
+			Up = S.Kind * 2 + 1;
 		}
-		if (Cheer > 0.01f)
+		if (Cheer < (bFull ? 0.36f : 0.99f))
 		{
-			Shown.Emplace(F.Value * Kinds + CheeringKind(S.Kind), Cheer);
+			Shown.Emplace(Rest * Total + F.Value, 1.0f - Cheer);
+		}
+		if (Cheer > (bFull ? 0.24f : 0.01f))
+		{
+			Shown.Emplace(Up * Total + F.Value, Cheer);
 		}
 	}
 	Shown.Sort([](const TPair<int32, float>& A, const TPair<int32, float>& B) { return A.Key < B.Key; });
@@ -296,20 +597,53 @@ void AColosseumCrowd::UpdateNear()
 	{
 		return;
 	}
+	// only the components whose figures changed are filled again
+	TArray<bool> Changed;
+	Changed.Init(false, NearKinds.Num());
+	TMap<int32, float> Before;
+	for (const TPair<int32, float>& Code : NearShown)
+	{
+		Before.Add(Code.Key, Code.Value);
+	}
+	TSet<int32> Now;
+	for (const TPair<int32, float>& Code : Shown)
+	{
+		Now.Add(Code.Key);
+		const float* Was = Before.Find(Code.Key);
+		if (!Was || *Was != Code.Value)
+		{
+			Changed[Code.Key / Total] = true;
+		}
+	}
+	for (const TPair<int32, float>& Code : NearShown)
+	{
+		if (!Now.Contains(Code.Key))
+		{
+			Changed[Code.Key / Total] = true;
+		}
+	}
 	NearShown = Shown;
 	TArray<TArray<FTransform>> Places;
 	TArray<TArray<float>> Data;
-	Places.SetNum(Kinds);
-	Data.SetNum(Kinds);
+	Places.SetNum(NearKinds.Num());
+	Data.SetNum(NearKinds.Num());
 	for (const TPair<int32, float>& Code : Shown)
 	{
-		const FNearSeat& S = AllSeats[Code.Key / Kinds];
-		const int32 K = Code.Key % Kinds;
-		Places[K].Emplace(FRotator(0.0f, S.Yaw, 0.0f), S.Pos, FVector(S.Size));
-		Data[K].Append({S.Random, static_cast<float>(S.Kind), Code.Value});
+		const int32 K = Code.Key / Total;
+		if (!Changed[K])
+		{
+			continue;
+		}
+		const FNearSeat& S = AllSeats[Code.Key % Total];
+		Places[K].Emplace(FRotator(0.0f, S.Yaw, 0.0f), S.Pos, FVector(S.Size, S.bMirror ? -S.Size : S.Size, S.Size));
+		Data[K].Append({S.Random, static_cast<float>(bFull ? S.Class : S.Kind), Code.Value, S.Size, FMath::DegreesToRadians(S.Yaw), S.Drop});
 	}
-	for (int32 K = 0; K < Kinds; ++K)
+	for (int32 K = 0; K < NearKinds.Num(); ++K)
 	{
+		if (!Changed[K])
+		{
+			continue;
+		}
 		UInstancedStaticMeshComponent* C = NearKinds[K];
 		C->ClearInstances();
 		if (Places[K].IsEmpty())
@@ -319,7 +653,7 @@ void AColosseumCrowd::UpdateNear()
 		C->AddInstances(Places[K], false, true);
 		for (int32 i = 0; i < Places[K].Num(); ++i)
 		{
-			C->SetCustomData(i, MakeArrayView(&Data[K][i * 3], 3), false);
+			C->SetCustomData(i, MakeArrayView(&Data[K][i * NearFloats], NearFloats), false);
 		}
 		C->MarkRenderStateDirty();
 	}

@@ -24,12 +24,14 @@
 #include "GameFramework/Actor.h"
 #include "GhostGladiator.generated.h"
 
+class UMaterialInstanceDynamic;
 class UMaterialInterface;
 class UPoseableMeshComponent;
 class UPrimitiveComponent;
 class USkeletalMesh;
 class UStaticMesh;
 class UStaticMeshComponent;
+class UGladiatorPhysRig;
 
 UCLASS()
 class COLOSSEUM_API AGhostGladiator : public AActor
@@ -56,9 +58,16 @@ public:
 	void SetMaterials(UMaterialInterface* BodyMaterial, UMaterialInterface* KitMaterial);
 	/** For fitting the kit: the reference pose, stood at the figure's place. */
 	void SetRefPose(bool bIn) { bRefPose = bIn; }
+	/** Forget the last pose (the hands' last turn, the fingers' roll): the arena has started its fights afresh. */
+	void ResetMotion() { bHavePrev = false; ShieldTilt = 0.0f; ShaftSign[0] = ShaftSign[1] = 1.0f; }
 	void SetShown(bool bShown);
 	/** Custom depth and stencil for the "front surface only" translucency (the stencil tells the figures apart). */
 	void SetCustomDepth(bool bOn, int32 Stencil);
+	/** The living man (the default look; the ghost's is SetMaterials + SetCustomDepth): skin, eyes and the kit's own
+	 * materials as built by ue/scripts/gladiator_look.py, shadows cast and received, and what differs from man to
+	 * man by Seed (the figure's index): skin tone, build, body hair, beard, scars, sweat, the shield's painting,
+	 * the loincloth's and the plume's dye, a tinned helmet. Call after Dress. */
+	void SetLook(AColosseumArena::EKind Kind, int32 Seed);
 
 	TArray<UPrimitiveComponent*> GetPrimitives() const;
 	UPoseableMeshComponent* GetBody() const { return Body; }
@@ -69,8 +78,39 @@ public:
 	/** A bone's world transform this tick (for the motion trace). */
 	FTransform BoneWorld(FName BoneName) const;
 
+	/** the pose as the physics rig left it, drawn after the physics step (UGladiatorPhysRig). */
+	void PhysPost(float DeltaSeconds);
+
 private:
 	void Solve(const AColosseumArena::FSkel& S);
+	/** The bones (CS) onto the mesh, and the kit and hair that ride on them (the end of Solve). */
+	void WritePose();
+	/** The joints moved onto the bones as pose S has just been solved (Solve(S)): where the physics rig's bodies go. */
+	void DrawnJoints(const AColosseumArena::FSkel& S, AColosseumArena::FSkel& D) const;
+	/** The physics body that carries bone i (UGladiatorPhysRig::EBody), or -1: it keeps its place on its parent. */
+	int32 BodyOfBone(int32 i) const;
+	/** the shield hand and the board of the target eased through their fastest moves, before
+	 * physics (a critically damped follow of the arena's own motion, its velocity fed forward, so it does not lag a
+	 * steady move: only the sharpest changes of speed are spread over a few ticks). -ColosseumPhysSmooth=<Hz>, 4 by
+	 * default, 0 for none; -ColosseumPhysSmoothFF= the share of the velocity fed forward, 0.6. */
+	void SmoothTarget(AColosseumArena::FSkel& S, float Dt);
+	// the target as solved (bones, the component's place, the weapon's and the shield's), which the bodies' moves apply to
+	TArray<FTransform> PhysCS;
+	FTransform PhysC2W, PhysShieldT, PhysWeaponT;
+	bool bSmoothHave = false;
+	FVector SmoothRawP = FVector::ZeroVector, SmoothP = FVector::ZeroVector, SmoothV = FVector::ZeroVector;
+	FQuat SmoothRawQ = FQuat::Identity, SmoothQ = FQuat::Identity;
+	FVector SmoothW = FVector::ZeroVector;
+	// while he falls and lies the rig's joints stay where they were on the bodies, and so does what is drawn: each
+	// bone kept where it was on its body (and on its parent's body, for the gap logged) when he went down, and following
+	// back to the live pose as he rises, exactly as the joints follow back (critically damped, 2 Hz; DownVel its rate)
+	TArray<FTransform> DownRel, DownRelP;
+	TArray<FVector> DownVel, DownVelP;
+	/** -ColosseumRunLog: the bones as drawn (BodyLog). */
+	void LogBody();
+	UPROPERTY()
+	TObjectPtr<UGladiatorPhysRig> PhysRig;
+	bool bPhys = false;               // drawn through the physics rig: the drawn kit is where its bodies are
 	int32 Bone(const TCHAR* Name) const;
 
 	UPROPERTY(VisibleAnywhere)
@@ -91,10 +131,44 @@ private:
 	TArray<TObjectPtr<UStaticMeshComponent>> KitParts;
 	TArray<int32> KitBones;
 	TArray<FTransform> KitOffsets;
+	// The man's build (SetLook): each bone of trunk, arms and legs scaled across its length (Girth: the scale in the
+	// bone's own axes, 1 along it), so chest, arms and legs are a few per cent fuller or leaner while joints, bone
+	// lengths, hands, feet and head stay where the pose puts them; a piece of kit takes its bone's scale whole
+	// (KitGirth), since a rigid piece cannot be scaled across a bone that is not along one of its own axes.
+	TArray<FVector> Girth;
+	TArray<float> KitGirth;
+	void SetBuild(float Trunk, float Arms, float Legs);
+	UPROPERTY()
+	TArray<TObjectPtr<UMaterialInstanceDynamic>> LookMaterials;
+	/** The bare head's hair, beard growth and brows: grooms (strands) modelled in the body's mesh space and carried
+	 * on the head bone as a helmet is; the face does not move, so they need no binding to the skin. */
+	UPROPERTY()
+	TArray<TObjectPtr<USceneComponent>> HeadHair;
+	void AddHeadHair(const TCHAR* GroomPath, float StrandWidth);
+	bool bHairLogged = false;
+	/** (Unused since 2026-12-16: the arena's contact solve now swings the board's lower edge off his knees, and the
+	 * shield is drawn in the arena's frame, its grip bar in the drawn left fist.) */
+	float ShieldTilt = 0.0f;
+	/** A shaft through the fist (the spear, the trident) may leave it either way: +1 the point on the thumb's side,
+	 * -1 on the little finger's, whichever keeps the wrist nearer straight (kept until the other is clearly better). */
+	float ShaftSign[2] = {1.0f, 1.0f};
+	float LastDelta = 0.0f;
+	/** Sand kicked up (only with -ColosseumSandPuffs; unproven, see SetLook): a few soft discs a man, turned to the
+	 * camera, one let go where a foot lands at a run and two where he falls; each swells, rises a little and fades. */
+	UPROPERTY()
+	TArray<TObjectPtr<UStaticMeshComponent>> PuffQuads;
+	TArray<float> PuffAge, PuffLife, PuffSize;
+	TArray<FVector> PuffAt;
+	bool bWasPlanted[2] = {true, true};
+	int32 WasBalance = 0;
+	FVector WasPelvis = FVector::ZeroVector;
+	void Puff(const FVector& At, float Size, float Life);
+	void TickPuffs(float DeltaSeconds, const AColosseumArena::FSkel& S);
 
 	TWeakObjectPtr<AColosseumArena> Arena;
 	int32 Index = 0;
 	bool bCurvedWeapon = false;
+	FVector BladeFixV = FVector::ZeroVector, BladeFixVel = FVector::ZeroVector;   // the drawn blade's turn off his own board (Solve)
 	bool bRefPose = false;
 
 	// the reference skeleton

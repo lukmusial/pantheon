@@ -99,13 +99,13 @@ c = HOME[1]
 key(63.5, (-8, -6, 4.5), (-20, -3, 1.6), 60, land=38)
 for i in range(4):
     key(65.5 + i * 2.4, around(c, 9.5, -10 - i * 40, 2.6), (c[0], c[1], 1.1), 58, land=34)
-events += [("follow", 63, 74, "both", *c, 1), ("hit", 66, 1)]
+events += [("follow", 63, 74, "both", *c, 1), ("hit", 64, 1)]
 
 # 8 (74-82): up and across the whole arena, all four pairs below: from the west end high along the long axis
 key(76, (-40, -3, 16), (0, 0, 0), 66)
 key(79, (-10, 6, 22), (25, -2, 0), 68)
 key(81.5, (12, 3, 9), (23.5, -2.5, 1.2), 62)
-events += [("follow", 80, 86, "both", *HOME[2], 2), ("hit", 83, 2)]
+events += [("follow", 80, 86, "both", *HOME[2], 2), ("hit", 81.5, 2)]
 
 # 9 (82-86): the hoplomachus and his murmillo at the east end, the spear's reach
 key(84, (15.5, -8, 2.6), (23.5, -2.5, 1.2), 58, land=40)
@@ -131,7 +131,7 @@ key(111.5, (0.3, -25.4, 7.1), (0, -12.0, 2.5), 44, land=36)
 # landscape: the box's front columns stand about 20 degrees either side of this view, so its angle across stays 34
 key(114.5, (0.14, -28.5, 6.55), (0, -11.5, 1.0), 52, land=34)
 key(116.2, (0.14, -28.45, 6.6), (0, -11.5, 1.0), 52, land=34)
-events += [("follow", 110, 118, "look", *HOME[0], 0), ("hit", 113, 0)]
+events += [("follow", 110, 118, "look", *HOME[0], 0), ("hit", 110.5, 0)]
 
 # 13 (116-131): his eyes lift from the sand and pan the whole building: the west end, the north side across the
 # arena, the east end, and back to hold on the north cavea and its attic, the side that still stands today. The

@@ -75,8 +75,9 @@ def arch(f, d, state):
 
 
 def meta_sudans(f, d, state):
-    """The Flavian fountain: a round basin, a drum and a tall cone. In the ruin, its footprint in the paving."""
-    rb, r, hgt = d["basin"] / 2, d["base"] / 2, d["height"]
+    """The Flavian fountain: a round basin, a drum and a tall cone, running (meta_sudans.py). In the ruin, its
+    footprint in the paving: the ring of "basin", which is the pool as widened in the 4th century (see the data)."""
+    rb, r = d["basin"] / 2, d["base"] / 2
     n = 48
     if state == "ruin":
         m = mesh("MetaSudansTrace", "TravertineOld", joints=False)
@@ -88,16 +89,10 @@ def meta_sudans(f, d, state):
             m.prism([f(u, v, -.2) for u, v in pts], [f(u, v, .12) for u, v in pts])
         turned(m, f, 0, 0, [(0, -.2), (r, -.2), (r, .3), (0, .3)], 36)
         return
-    m = mesh("MetaSudans", "Brick", joints=False)
-    s = mesh("MetaSudansStone", "Marble", joints=False, bevel=.02)
-    for i in range(n):                                                 # the basin's rim
-        a0, a1 = TAU * i / n, TAU * (i + 1) / n
-        pts = [(q * math.cos(a), q * math.sin(a)) for q, a in ((rb - .5, a0), (rb, a0), (rb, a1), (rb - .5, a1))]
-        s.prism([f(u, v, -.2) for u, v in pts], [f(u, v, .9) for u, v in pts])
-    turned(m, f, 0, 0, [(0, -.2), (r, -.2), (r, hgt * .22), (r * .62, hgt * .26), (r * .55, hgt * .62), (r * .2, hgt * .95), (r * .12, hgt), (0, hgt)], 36)
-    turned(s, f, 0, 0, [(0, hgt - .2), (r * .2, hgt - .2), (r * .14, hgt + .9), (0, hgt + 1.3)], 24)     # the crowning knob
-    water = mesh("MetaSudansWater", "Water", joints=False)
-    turned(water, f, 0, 0, [(0, -.1), (rb - .5, -.1), (rb - .5, .6), (0, .6)], 48)
+    import meta_sudans
+    import surroundings as S
+    h = S.height_fn(state)
+    meta_sudans.build(f, d, lambda u, v: h(f.x + u, f.y + v) + S.AREA_LIFT)     # the top of the valley's paving round it
 
 
 def colossus_base(f, d, state):
@@ -191,51 +186,177 @@ def temple(f, d, state):
                [(3, 2, 1, 0), (0, 4, 5, 3), (2, 5, 4, 1), (1, 4, 0), (3, 5, 2)])
 
 
+PITS = []               # outlines (x, y) of ground dug away today: surroundings.terrain() cuts them out of the ground
+
+
 def ludus(f, d, state):
-    """The Ludus Magnus: cells round a courtyard with a small oval arena and its seats. Today the excavated
-    north half lies below the street: low walls, the curve of the arena."""
+    """The Ludus Magnus: cells round a courtyard with a small oval arena and its seats. Today: ludus_today()."""
+    if state == "ruin":
+        return ludus_today(f, d)
     w, dp, hgt = d["width"], d["depth"], d["height"]
-    old = state == "ruin"
-    m = mesh("Ludus", "BrickOld" if old else "Stucco", joints=False)
-    z0 = -d.get("sunk", 0.0) if old else 0.0
+    m = mesh("Ludus", "Stucco", joints=False)
     th = 9.0
-    hh = 2.5 if old else hgt
-    for u0, u1, v0, v1 in ((-w / 2, w / 2, -dp / 2, -dp / 2 + th), (-w / 2, w / 2, dp / 2 - th, dp / 2),
-                           (-w / 2, -w / 2 + th, -dp / 2 + th, dp / 2 - th), (w / 2 - th, w / 2, -dp / 2 + th, dp / 2 - th)):
-        if old and v1 < 0:
-            continue
-        box(m, f, u0, u1, v0 if not old else max(v0, 0.0), v1, z0 - .5, z0 + hh)
-    if not old:
-        dark = mesh("LudusOpenings", "Window", joints=False)
-        for side in (-1, 1):                                        # doors of the cells below, small windows above
-            for i in range(int(w // 4.0)):
-                u = -w / 2 + 2.0 + i * 4.0
-                v0, v1 = sorted((side * dp / 2, side * (dp / 2 + .05)))
-                box(dark, f, u - .7, u + .7, v0, v1, 0, 2.6)
-                box(dark, f, u - .5, u + .5, v0, v1, 5.6, 7.0)
-            for i in range(int(dp // 4.0)):
-                v = -dp / 2 + 2.0 + i * 4.0
-                u0, u1 = sorted((side * w / 2, side * (w / 2 + .05)))
-                box(dark, f, u0, u1, v - .7, v + .7, 0, 2.6)
-                box(dark, f, u0, u1, v - .5, v + .5, 5.6, 7.0)
-        roof = mesh("LudusRoof", "RoofTiles", joints=False)
-        for u0, u1, v0, v1 in ((-w / 2, w / 2, -dp / 2, -dp / 2 + th), (-w / 2, w / 2, dp / 2 - th, dp / 2),
-                               (-w / 2, -w / 2 + th, -dp / 2 + th, dp / 2 - th), (w / 2 - th, w / 2, -dp / 2 + th, dp / 2 - th)):
-            box(roof, f, u0 - .4, u1 + .4, v0 - .4, v1 + .4, hgt, hgt + .5)
+    wings = ((-w / 2, w / 2, -dp / 2, -dp / 2 + th), (-w / 2, w / 2, dp / 2 - th, dp / 2),
+             (-w / 2, -w / 2 + th, -dp / 2 + th, dp / 2 - th), (w / 2 - th, w / 2, -dp / 2 + th, dp / 2 - th))
+    for u0, u1, v0, v1 in wings:
+        box(m, f, u0, u1, v0, v1, -.5, hgt)
+    dark = mesh("LudusOpenings", "Window", joints=False)
+    for side in (-1, 1):                                        # doors of the cells below, small windows above
+        for i in range(int(w // 4.0)):
+            u = -w / 2 + 2.0 + i * 4.0
+            v0, v1 = sorted((side * dp / 2, side * (dp / 2 + .05)))
+            box(dark, f, u - .7, u + .7, v0, v1, 0, 2.6)
+            box(dark, f, u - .5, u + .5, v0, v1, 5.6, 7.0)
+        for i in range(int(dp // 4.0)):
+            v = -dp / 2 + 2.0 + i * 4.0
+            u0, u1 = sorted((side * w / 2, side * (w / 2 + .05)))
+            box(dark, f, u0, u1, v - .7, v + .7, 0, 2.6)
+            box(dark, f, u0, u1, v - .5, v + .5, 5.6, 7.0)
+    roof = mesh("LudusRoof", "RoofTiles", joints=False)
+    for u0, u1, v0, v1 in wings:
+        box(roof, f, u0 - .4, u1 + .4, v0 - .4, v1 + .4, hgt, hgt + .5)
     a, b = d["arena"]
-    seats = mesh("LudusSeats", "TravertineOld" if old else "Travertine", joints=False)
+    seats = mesh("LudusSeats", "Travertine", joints=False)
     n = 48
     for i in range(n):
         t0, t1 = TAU * i / n, TAU * (i + 1) / n
-        if old and math.sin((t0 + t1) / 2) < 0:
-            continue
-        for k in range(1 if old else 4):
+        for k in range(4):
             ra, rb = a / 2 + k * 1.2, b / 2 + k * 1.2
             pts = [((ra + q) * math.cos(t), (rb + q) * math.sin(t)) for q, t in ((0, t0), (1.2, t0), (1.2, t1), (0, t1))]
-            seats.prism([f(u, v, z0 - .5) for u, v in pts], [f(u, v, z0 + .9 + k * .6) for u, v in pts])
-    sand = mesh("LudusFloor", "Sand" if not old else "GrassDry", joints=False)
+            seats.prism([f(u, v, -.5) for u, v in pts], [f(u, v, .9 + k * .6) for u, v in pts])
+    sand = mesh("LudusFloor", "Sand", joints=False)
     pts = [(a / 2 * math.cos(TAU * i / 32), b / 2 * math.sin(TAU * i / 32)) for i in range(32)]
-    sand.prism([f(u, v, z0 - .5) for u, v in pts], [f(u, v, z0 + .05) for u, v in pts])
+    sand.prism([f(u, v, -.5) for u, v in pts], [f(u, v, .05) for u, v in pts])
+
+
+def ludus_today(f, d, margin=2.0, wall=.6):
+    """What is to be seen of the Ludus Magnus today: the part of it that lies in the block between the streets,
+    dug out `sunk` metres below them, the rest staying under the roadways and the houses. Of the footprint
+    only the stretch that keeps `margin` clear of every street's pavement and of the junctions' corners is
+    opened (for each metre along u one run of v); a brick retaining wall with a travertine parapet stands
+    round it, the ground is cut away inside (PITS), and on the floor stand the stumps of the cells' walls and
+    the curve of the arena's lowest seats, running into the retaining wall where they go on under the street."""
+    import numpy as np
+    import surroundings as S
+    w, dp, deep = d["width"], d["depth"], d.get("sunk", 3.0)
+    h = S.height_fn("ruin")
+    us, vs = np.arange(-w / 2, w / 2 + .01, 1.0), np.arange(-dp / 2, dp / 2 + .01, .25)
+    P = np.array([f(u, v, 0.0)[:2] for u in us for v in vs])
+    free = np.ones(len(P), bool)
+    for r in S.ROADS:
+        if r.style != "path" and np.all(P.max(0) > r.pts.min(0) - 40) and np.all(P.min(0) < r.pts.max(0) + 40):
+            free &= S.seg_distance(P, r.pts) > r.reach() + .6 + margin
+    for mouth in S.MOUTHS:
+        for poly in mouth.footprints:
+            if np.all(P.max(0) > poly.min(0) - 10) and np.all(P.min(0) < poly.max(0) + 10):
+                free &= ~S.points_inside([tuple(q) for q in poly], P[:, 0], P[:, 1]) & (S.seg_distance(P, np.vstack([poly, poly[:1]])) > margin)
+    free = free.reshape(len(us), len(vs))
+    lo, hi = np.full(len(us), np.nan), np.full(len(us), np.nan)
+    for i, row in enumerate(free):                             # the longest clear run of v at each u
+        best, start = (0, 0), None
+        for j, ok in enumerate(list(row) + [False]):
+            if ok and start is None:
+                start = j
+            elif not ok and start is not None:
+                best, start = max(best, (j - start, start)), None
+        if best[0] * .25 >= 10.0:
+            lo[i], hi[i] = vs[best[1]], vs[best[1] + best[0] - 1]
+    ok = ~np.isnan(lo)
+    if not ok.any():
+        return
+    i0 = i1 = int(np.flatnonzero(ok)[np.abs(us[ok]).argmin()])  # the unbroken stretch of u round the middle
+    while i0 > 0 and ok[i0 - 1]:
+        i0 -= 1
+    while i1 < len(us) - 1 and ok[i1 + 1]:
+        i1 += 1
+    us, lo, hi = us[i0:i1 + 1], lo[i0:i1 + 1], hi[i0:i1 + 1]
+
+    def simplify(pts, tol=.25):                                # fewer corners, none more than tol off the line
+        if len(pts) < 3:
+            return pts
+        a, b = np.array(pts[0]), np.array(pts[-1])
+        ab = (b - a) / max(np.linalg.norm(b - a), 1e-9)
+        off = [abs(ab[0] * (q[1] - a[1]) - ab[1] * (q[0] - a[0])) for q in pts]
+        k = int(np.argmax(off))
+        return [pts[0], pts[-1]] if off[k] < tol else simplify(pts[:k + 1], tol)[:-1] + simplify(pts[k:], tol)
+    south, north = simplify(list(zip(us, lo))), simplify(list(zip(us, hi)))
+    ring = south + north[::-1]                                 # anticlockwise in (u, v)
+    lo_at = lambda u: float(np.interp(u, [q[0] for q in south], [q[1] for q in south]))     # the outline's two sides at u
+    hi_at = lambda u: float(np.interp(u, [q[0] for q in north], [q[1] for q in north]))
+    bends = sorted({float(q[0]) for q in ring})
+    n = len(ring)
+    edge = np.array([f(u, v, 0.0)[:2] for u, v in ring])
+    PITS.append([tuple(q) for q in edge])
+    top = np.array([h(x, y) for x, y in edge])                 # the street's level at each corner
+    floor = float(top.min()) - deep
+    # the same outline `wall` further in: each corner moved along the bisector of its two sides
+    inner = []
+    for k in range(n):
+        a, b, c = edge[k - 1], edge[k], edge[(k + 1) % n]
+        d0, d1 = (b - a) / np.linalg.norm(b - a), (c - b) / np.linalg.norm(c - b)
+        n0, n1 = np.array((-d0[1], d0[0])), np.array((-d1[1], d1[0]))
+        inner.append(b + (n0 + n1) * wall / (1.0 + float(np.dot(n0, n1))))
+    inner = np.array(inner)
+    brick = mesh("LudusRetaining", "BrickOld", joints=False)
+    cope = mesh("LudusParapet", "TravertineOld", joints=False)
+    for k in range(n):
+        j = (k + 1) % n
+        quad = (edge[k], edge[j], inner[j], inner[k])
+        tops = (top[k], top[j], top[j], top[k])
+        brick.prism([(x, y, floor - .5) for x, y in quad], [(x, y, z + .05) for (x, y), z in zip(quad, tops)])
+        slim = (edge[k], edge[j], edge[j] + (inner[j] - edge[j]) * .75, edge[k] + (inner[k] - edge[k]) * .75)
+        cope.prism([(x, y, z + .05) for (x, y), z in zip(slim, tops)], [(x, y, z + .95) for (x, y), z in zip(slim, tops)])
+    ground = mesh("LudusFloor", "GrassDry", joints=False)
+    z0 = floor - f.z                                           # the floor in the frame's own heights
+    for u0, u1 in zip(bends, bends[1:]):                       # in strips between the outline's bends
+        quad = ((u0, lo_at(u0)), (u1, lo_at(u1)), (u1, hi_at(u1)), (u0, hi_at(u0)))
+        ground.prism([f(u, v, z0 - .5) for u, v in quad], [f(u, v, z0) for u, v in quad])
+    if S.MAP is not None:                                      # no trees or tufts in the pit, a trodden strip along the parapet
+        sl = S.MAP.box(edge.min(0) - 1, edge.max(0) + 1)
+        if sl is not None:
+            X, Y = S.MAP.coords(sl)
+            S.MAP.road[sl] |= S.points_inside(PITS[-1], X, Y)
+        S.MAP.ring(S.MAP.wear, np.vstack([edge, edge[:1]]), 0.0, .8, 1.2, .5)
+
+    def stump(m, u0, u1, v0, v1, height):
+        """A wall's stump on the floor: the part of the rectangle that lies inside the retaining wall."""
+        u0, u1 = max(u0, bends[0] + wall), min(u1, bends[-1] - wall)
+        at = sorted({u0, u1, *(u for u in bends if u0 < u < u1)}) if u1 - u0 > .05 else []
+        cut = [(u, max(v0, lo_at(u) + wall), min(v1, hi_at(u) - wall)) for u in at]
+        for (ua, a0, a1), (ub, b0, b1) in zip(cut, cut[1:]):
+            if a1 - a0 > .05 and b1 - b0 > .05:
+                quad = ((ua, a0), (ub, b0), (ub, b1), (ua, a1))
+                m.prism([f(u, v, z0 - .3) for u, v in quad], [f(u, v, z0 + height) for u, v in quad])
+    cells = mesh("Ludus", "BrickOld", joints=False)
+    th, pitch = 9.0, 4.5
+    tall = lambda k: 1.3 + 1.2 * ((k * 37 + 11) % 10) / 9.0     # each stump broken off at its own height, 1.3 to 2.5 m
+    k = 0
+    for side in (-1, 1):
+        for u0, u1 in ((side * w / 2, side * (w / 2 - .6)), (side * (w / 2 - th + .6), side * (w / 2 - th))):       # the wings at the ends: their long walls
+            k += 1
+            stump(cells, min(u0, u1), max(u0, u1), -dp / 2, dp / 2, tall(k))
+        for v0, v1 in ((side * dp / 2, side * (dp / 2 - .6)), (side * (dp / 2 - th + .6), side * (dp / 2 - th))):   # the wings along the streets
+            k += 1
+            stump(cells, -w / 2, w / 2, min(v0, v1), max(v0, v1), tall(k))
+        for i in range(int(dp / pitch) + 1):                    # the walls between the cells
+            k += 1
+            v = -dp / 2 + i * pitch
+            stump(cells, min(side * w / 2, side * (w / 2 - th)), max(side * w / 2, side * (w / 2 - th)), v, v + .5, tall(k))
+        for i in range(int(w / pitch) + 1):
+            k += 1
+            u = -w / 2 + i * pitch
+            stump(cells, u, u + .5, min(side * dp / 2, side * (dp / 2 - th)), max(side * dp / 2, side * (dp / 2 - th)), tall(k))
+    a, b = d["arena"]
+    seats = mesh("LudusSeats", "TravertineOld", joints=False)
+    count = 64
+    for i in range(count):
+        t0, t1 = TAU * i / count, TAU * (i + 1) / count
+        for tier in range(2):
+            ra, rb = a / 2 + tier * 1.2, b / 2 + tier * 1.2
+            pts = [((ra + q) * math.cos(t), (rb + q) * math.sin(t)) for q, t in ((0, t0), (1.2, t0), (1.2, t1), (0, t1))]
+            if all(bends[0] + wall < u < bends[-1] - wall and lo_at(u) + wall < v < hi_at(u) - wall for u, v in pts):
+                seats.prism([f(u, v, z0 - .3) for u, v in pts], [f(u, v, z0 + .7 + tier * .5) for u, v in pts])
+    print("Ludus today: %.0f m along, %.0f to %.0f m across, floor %.1f m below the street" % (us[-1] - us[0], (hi - lo).min(), (hi - lo).max(), deep))
 
 
 def massing(f, d, state):

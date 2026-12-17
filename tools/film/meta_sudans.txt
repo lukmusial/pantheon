@@ -1,0 +1,10 @@
+# The Meta Sudans running, for a clip with its sound (renders/meta_sudans/clip_water_r2.mp4): four seconds from a fixed
+# place at walking height, 20 m from the fountain's axis, then a slow quarter turn round it, past the side the sun is on.
+# FILM_RES=1280x720 FILM_PATH=tools/film/meta_sudans.txt ue/film.sh renders/meta_sudans/clip   (FILM_SOUND=0: without sound)
+# <seconds> <eye x y z> <look x y z> <horizontal field of view> <roll>, Blender metres
+0.00  -118.76 -40.32 1.26  -125.60 -59.11 6.20  75.0  0.0
+4.00  -118.76 -40.32 1.26  -125.60 -59.11 6.20  75.0  0.0
+6.50  -112.09 -44.36 1.26  -125.60 -59.11 6.20  75.0  0.0
+9.00  -107.47 -50.66 1.26  -125.60 -59.11 6.20  75.0  0.0
+11.50  -105.62 -58.24 1.26  -125.60 -59.11 6.20  75.0  0.0
+14.00  -106.81 -65.95 1.26  -125.60 -59.11 6.20  75.0  0.0

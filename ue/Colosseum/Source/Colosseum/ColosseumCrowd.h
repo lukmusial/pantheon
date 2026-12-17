@@ -2,16 +2,28 @@
 // Seats come from Content/Data/seats.bin (tools/export_seats.py): float32 x, y, z, yaw, tier, random in
 // Unreal centimetres and degrees. No card ticks, casts shadows, collides or enters Lumen or ray tracing.
 //
-// Each seat gets its dress here, once, by its tier (the seating law: togas at the front, plainer dress
-// higher up, the women in the wooden gallery, the poorest standing on the roof). The cards are grouped
-// by wedge, tier and share: share 0 is half the crowd, 1 and 2 a quarter each, so quality 1, 2 and 3
-// show 50, 75 and 100 % of it by hiding whole groups. One material instance serves every group: the
-// arena sets the excitement and the wave on it.
+// Two looks, by what the content build left in place (ue/scripts/build_scene.py, CROWD_LOOK):
 //
-// Near the visitor a card looks flat, so the nearest seats, up to MaxNear of them within 7.5 m, get the
-// same figure as a mesh instead, cross-faded with their cards up to the farthest seat given a mesh
-// (/Game/Runtime/Ghost<kind>, blender/crowd_meshes.py): see-through, glowing at its edges. Whether
-// such a spectator sits or cheers follows the cards' rule, worked out here for those few.
+// The full look (default): real figures, by the user's decision of 2026-12-16 no longer ghosts (the names stay).
+// Content/Data/crowd_figures.txt lists the figures (blender/crowd_real.py): a number and a class each (0 senator,
+// 1 knight, 2 citizen in the toga, 3 tunic, 4 dark cloak, 5 woman, 6 standing room). Each seat gets its class
+// here, once, by the seating law (senators on the podium, knights in the rows behind, citizens above, the poor
+// in dark cloaks higher still, the women in the wooden gallery, the rest standing on the roof), and one of that
+// class's figures. Content/Data/crowd_places.bin (tools/crowd_places.py) says how they really sit: in groups,
+// off their grid places, turned to one another, with places left empty. A card shows its figure as a picture
+// from the camera's side; the material picks the picture, moves it and stands the figure up.
+//
+// Near the visitor a card is flat, so the nearest seats, up to MaxNear of them within 8 m, get the figure
+// itself as a mesh (/Game/Runtime/Crowd/Fig<number>_<state>, state 0 at rest, 1 cheering), changing over with
+// their cards up to the farthest seat given a mesh; the meshes cast shadows. A spectator rising is the mesh at
+// rest changing over into the cheering one over RiseSeconds.
+//
+// The old look (CROWD_LOOK=0: no crowd_figures.txt): eight capsule figures by tier (KindFor), their cards
+// and glass meshes /Game/Runtime/Ghost<kind>.
+//
+// The mood the arena sets (SetMood) jumps with every blow. The crowd follows it eased: the materials get a
+// quick and a slow follower of the excitement, and each seat reads its own mix of the two, so a blow
+// spreads through the stands over a second or two instead of flipping them in one frame.
 
 #pragma once
 
@@ -21,6 +33,7 @@
 
 class UInstancedStaticMeshComponent;
 class UMaterialInstanceDynamic;
+class UMaterialInterface;
 
 UCLASS()
 class COLOSSEUM_API AColosseumCrowd : public AActor
@@ -35,13 +48,15 @@ public:
 	void SetQuality(int32 InQuality);
 	int32 GetQuality() const { return Quality; }
 	/** How much the whole crowd cheers (0-1), and a wave of cheering at an azimuth round the arena
-	 * (radians, Unreal's atan2(y, x)) with its strength (0-1). */
+	 * (radians, Unreal's atan2(y, x)) with its strength (0-1). The crowd follows these eased. */
 	void SetMood(float Excitement, float WaveAngle, float WaveStrength);
 	int32 NumSeats() const { return Seats; }
 	int32 NumShown() const;
 
-	/** The seated kind of figure (crowd_figures.py) for a seat's random value and tier. */
+	/** The old look's seated kind of figure (crowd_figures.py) for a seat's random value and tier. */
 	static int32 KindFor(float Random, int32 Tier);
+	/** The full look's class for a seat: 0 senator ... 6 standing room. */
+	static int32 ClassFor(float Random, int32 Tier, float Height);
 
 protected:
 	virtual void BeginPlay() override;
@@ -51,23 +66,49 @@ public:
 
 private:
 	void ApplyVisibility();
-	void UpdateNear();
+	void UpdateNear(float DeltaSeconds);
+	void BuildNearOld();
+	void BuildNearFull(UMaterialInterface* Base);
+	float CheerOf(float Random, float Azimuth, float Lag, int32 Class) const;
 
 	struct FNearSeat
 	{
 		FVector Pos;
-		float Yaw, Random, Azimuth, Size;
-		int32 Kind, Share;
+		float Yaw, Random, Azimuth, Size, Lag;
+		int32 Kind, Share, Class;     // Kind: the old look's kind, or the full look's place in the list of figures
+		bool bMirror;                 // the full look: the figure's mirror image
+		float Drop;                   // the full look: how much deeper the step below the seat is than the figures' 0.44 m (m)
 	};
 	TArray<FNearSeat> AllSeats;
-	TMap<FIntPoint, TArray<int32>> SeatCells;    // seats by 3 m square, for the near ghosts
+	TMap<FIntPoint, TArray<int32>> SeatCells;    // seats by 3 m square, for the near figures
 	UPROPERTY()
-	TArray<TObjectPtr<UInstancedStaticMeshComponent>> NearKinds;   // one per kind of figure
+	TArray<TObjectPtr<UInstancedStaticMeshComponent>> NearKinds;   // old look: one per kind; full look: two per figure (rest, cheering)
 	UPROPERTY()
-	TObjectPtr<UMaterialInstanceDynamic> NearMaterial;
-	TArray<TPair<int32, float>> NearShown;       // seat * 8 + kind of each near ghost and its weight, as last placed
+	TArray<TObjectPtr<UMaterialInstanceDynamic>> NearMaterials;
+	TArray<TPair<int32, float>> NearShown;       // component * seats + seat of each near figure and its weight, as last placed
+
+	// the full look's figures: number (for the assets' names) and class, in the atlas's order
+	TArray<int32> FigureNumber, FigureClass;
+	TArray<TArray<int32>> FiguresOfClass;
+	bool bFull = false;
+
+	// the mood: what the arena set, and what the crowd shows
 	float MoodExcitement = 0.1f, MoodWaveAngle = 0.0f, MoodWaveStrength = 0.0f;
-	static constexpr int32 MaxNear = 160;
+	float ShownQuick = 0.1f, ShownSlow = 0.1f, ShownWave = 0.0f;
+	// the full look: the mood shown RiseSeconds ago. A seat whose threshold lies between that and the mood now is
+	// on its way up or down, and how far says how long ago the mood passed it: so every rise takes RiseSeconds,
+	// and under a steady mood nobody is caught half way.
+	struct FMoodSample
+	{
+		float Time, Quick, Slow, WaveAngle, Wave;
+	};
+	TArray<FMoodSample> MoodHistory;
+	float MoodClock = 0.0f;
+	float WasQuick = 0.1f, WasSlow = 0.1f, WasWaveAngle = 0.0f, WasWave = 0.0f;
+	bool bMoodSet = false;
+	static constexpr int32 MaxNear = 200;
+	float Solid = 1.0f;
+	static constexpr float RiseSeconds = 0.6f;
 
 	UPROPERTY()
 	TArray<TObjectPtr<UInstancedStaticMeshComponent>> Groups;

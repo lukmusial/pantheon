@@ -62,6 +62,7 @@ namespace
 	constexpr float HighWindVol = 0.10f;
 	constexpr float BirdVol = 0.5f;
 	constexpr float GustVol = 0.7f;
+	constexpr float FountainVol = 1.0f;   // the Meta Sudans's water, at its pool
 
 	/** A 32-bit float wav. */
 	bool WriteWav(const FString& Path, const Audio::FAlignedFloatBuffer& Samples, int32 Channels, int32 Rate)
@@ -223,6 +224,10 @@ void AColosseumSound::BeginPlay()
 	Gust = Load(TEXT("wind_gust"));
 	Announcer = Load(TEXT("announcer"));
 	SaluteVoices = Load(TEXT("salute"));
+	for (const TCHAR* N : {TEXT("salute_1"), TEXT("salute_2"), TEXT("salute_3"), TEXT("salute_4")})
+	{
+		if (USoundWave* W = Load(N)) SaluteSolo.Add(W);
+	}
 	// clash_1 and clash_4 are 25 dB quieter than the others (peaks -28 dBFS): too soft to carry, left out
 	for (const TCHAR* N : {TEXT("clash_2"), TEXT("clash_3"), TEXT("clash_5")})
 	{
@@ -304,6 +309,22 @@ void AColosseumSound::BeginPlay()
 		BirdLoops.Add(C);
 		BirdState.Add({Rand.FRandRange(2.0f, 14.0f), false});
 	}
+	// the Meta Sudans running (the past; blender/meta_sudans.py, Blender (-125.6, -59.1)): full within its pool
+	// (8 m), falling as 1/r beyond, and faded to nothing between 25 and 50 m from its axis
+	FountainAtt = MakeAttenuation(8.0f, 42.0f, 10.0f, 50.0f, 6000.0f, 1500.0f, 0.5f, 6.0f, 0.05f, 0.3f);
+	// no occlusion: the source stands on the axis, inside the drum, and would be hidden from every side (the
+	// water is all round it); behind the Colosseum's wall it is out of range anyway
+	FountainAtt->Attenuation.bEnableOcclusion = false;
+	{
+		FRichCurve* Curve = FountainAtt->Attenuation.CustomAttenuationCurve.GetRichCurve();
+		Curve->Reset();
+		for (int32 i = 0; i <= 24; ++i)
+		{
+			const float D = 42.0f * i / 24.0f;     // metres beyond the pool's edge
+			Curve->SetKeyInterpMode(Curve->AddKey(i / 24.0f, 8.0f / (8.0f + D) * FMath::Clamp((42.0f - D) / 25.0f, 0.0f, 1.0f)), RCIM_Linear);
+		}
+	}
+	Fountain = MakeLoop(Load(TEXT("fountain")), Cm(-125.6, -59.1, 2.0), FountainAtt, 0.0f);
 	RuinWind = MakeLoop(Wind, FVector::ZeroVector, nullptr, 3.0f);
 	HighWind = MakeLoop(Wind, FVector::ZeroVector, nullptr, 17.0f);
 	// the herald: on a speaker's platform against the podium wall, under the emperor's box (south, bay 60; the box
@@ -446,10 +467,14 @@ void AColosseumSound::Salute()
 	{
 		return;
 	}
-	// the eight in the line before the box, pair by pair, each a few hundredths of a second apart
-	for (int32 b = 0; b < FMath::Min(Arena->GetNumBouts(), 4); ++b)
+	// the eight in the line before the box, pair by pair, each a few hundredths of a second apart. Each pair has a
+	// voice of its own: the one track of all four voices from every pair, 30 ms apart, made a comb echo (a buzz)
+	const int32 Pairs = FMath::Min(Arena->GetNumBouts(), 4);
+	const bool bSolo = SaluteSolo.Num() >= Pairs;
+	for (int32 b = 0; b < Pairs; ++b)
 	{
-		Schedule(0.0f, SaluteVoices, Arena->GetFightCentre(b) + FVector(0.0, 0.0, 160.0), SaluteVol, VoiceAtt, EGroup::People, 0.03f * (3 - b));
+		Schedule(0.0f, bSolo ? SaluteSolo[b].Get() : SaluteVoices.Get(), Arena->GetFightCentre(b) + FVector(0.0, 0.0, 160.0), SaluteVol, VoiceAtt,
+			EGroup::People, 0.03f * (3 - b));
 	}
 	Log(TEXT("the salute"));
 }
@@ -578,6 +603,10 @@ void AColosseumSound::Tick(float DeltaSeconds)
 	for (UAudioComponent* C : CityLoops)
 	{
 		if (C) C->SetVolumeMultiplier(FMath::Max(0.001f, CityVol * Level[1] * Gain));
+	}
+	if (Fountain)
+	{
+		Fountain->SetVolumeMultiplier(FMath::Max(0.001f, FountainVol * Level[1] * Gain));
 	}
 	FVector L = FVector::ZeroVector, Front, Right;
 	if (APlayerController* PC = GetWorld()->GetFirstPlayerController())

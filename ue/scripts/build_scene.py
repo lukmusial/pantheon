@@ -3,6 +3,8 @@
     ue/build.sh [past] [ruin] [shared] [runtime] [statues] [emperor] [sound]        (nothing named: all)
 
 "statues" imports the figures again, "emperor" Hadrian and his guards (emperor.py), "sound" the recordings (sound.py); "past" alone places those already imported.
+"crowd" alone builds only the audience's part of "runtime" (card, atlases, near figures and their two materials):
+the full look (crowd_look.py), or with CROWD_LOOK=0 in the environment the old capsule ghosts.
 
 /Game/Maps/Colosseum holds sky, sun and post-process; /Game/Maps/Past and /Game/Maps/Ruin hold one state each
 (AColosseumTime loads both and shows one). Geometry: blender/build_colosseum.py, assets/architecture/fbx.
@@ -20,10 +22,16 @@ ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
 sys.path.insert(0, HERE)
 import material_lib as ml  # noqa: E402
 import emperor  # noqa: E402
+import gladiator_look  # noqa: E402
+import crowd_look  # noqa: E402
 import sound  # noqa: E402
+import fountain  # noqa: E402
 
 assets, tools, mel = ml.assets, ml.tools, ml.mel
 WHAT = os.environ.get("COLOSSEUM_BUILD", "").split() or ["runtime", "statues", "emperor", "sound", "past", "ruin", "shared"]
+# The audience's look: real figures, filled, lit and coloured (crowd_look.py), unless CROWD_LOOK=0 asks for the old
+# capsule ghosts (crowd_material, near_ghost_material below).
+CROWD_LOOK = os.environ.get("CROWD_LOOK", "C").upper()
 
 # CC0 texture set (ambientCG, assets/textures), tint, brightness, tile in cm, roughness, relief, further parameters
 STONES = {
@@ -148,6 +156,11 @@ def stone_materials():
     out.update({name: linen_material(name) for name in LINENS})
     out.update(surround_materials())
     out.update(garland_materials())
+    try:                                    # the Meta Sudans's marble, pool and falls (fountain.py)
+        out.update(fountain.materials(ROOT, import_files, STONES["Marble"], VEINS["Marble"]))
+    except Exception as e:                  # the level still builds: plain marble and the old flat water
+        log("fountain materials failed (%s): plain stand-ins" % e)
+        out.update(MetaMarble=out["Marble"], MetaWater=out["Water"], MetaFall=out["Water"], MetaBronze=out["Bronze"])
     return out
 
 
@@ -186,13 +199,18 @@ BARKS = {"Bark": ("Bark001", (.80, .72, .64), .70, 140, .95, 1.2), "BarkPine": (
          "BarkPlane": ("Bark011", (1.0, 1.0, .95), .95, 220, .85, .8)}
 # Streets and squares: M_Road instances. Main texture set, its tile in m, tint, second texture (asphalt repairs),
 # parameters (material_lib ROAD_COMMON). Kerbs 22 cm wide and 14 high (travertine) or 40 by 30 (basalt).
+# Junction 1: the surface reads how near a junction is from its second UV set (crossings and stop lines on
+# asphalt, ruts fading on basalt, asphalt running into a square of setts: there the second texture is the asphalt's,
+# with the street's tile and tint). The squares' basalt has the streets' CellSize, so the blocks run through.
 ROADS = {
-    "RoadAsphalt": ("Asphalt026C", 3.0, (.85, .85, .87), "Asphalt031", dict(Mode=0, LaneDark=.78, Marking=.7, Cracks=.8, Patches=.18, Grime=.6, Polish=.8)),
+    "RoadAsphalt": ("Asphalt026C", 3.0, (.85, .85, .87), "Asphalt031", dict(Mode=0, LaneDark=.78, Marking=.7, Cracks=.8, Patches=.18, Grime=.6, Polish=.8,
+                                                                               Junction=1)),
     "RoadSetts": ("PavingStones127", 2.0, (.92, .88, .82), None, dict(Mode=1, Uneven=.6, JointGrass=.6, GrassEdge=1.2, Polish=.75, Grime=.5, NormalStrength=.8)),
-    "AreaSetts": ("PavingStones127", 2.0, (.95, .90, .84), None, dict(Mode=1, EdgeFromUV1=1, Uneven=.35, JointGrass=.9, GrassEdge=2.5, Polish=.85, Grime=.5,
-                                                                       NormalStrength=.8)),
+    "AreaSetts": ("PavingStones127", 2.0, (.95, .90, .84), "Asphalt026C", dict(Mode=1, EdgeFromUV1=1, Uneven=.35, JointGrass=.9, GrassEdge=2.5, Polish=.85,
+                                                                                Grime=.5, NormalStrength=.8, Junction=1, SecondTile=3.0,
+                                                                                SecondTint=(.85, .85, .87), SecondRoughness=.46)),
     "Sidewalk": ("PavingStones127", 1.6, (.82, .80, .78), None, dict(Mode=1, Uneven=.3, JointGrass=.25, GrassEdge=.6, Polish=.9, Grime=.4)),
-    "RoadBasalt": ("Rock062", 1.5, (.30, .30, .32), None, dict(Mode=2, CellSize=.75, Dish=.15, Ruts=.5, Polish=.7, NormalStrength=.4)),
+    "RoadBasalt": ("Rock062", 1.5, (.30, .30, .32), None, dict(Mode=2, CellSize=.8, Dish=.15, Ruts=.5, Polish=.7, NormalStrength=.4, Junction=1)),
     "RoadBasaltOld": ("Rock062", 1.5, (.40, .40, .41), None, dict(Mode=2, CellSize=.8, Dish=.45, Ruts=.9, Missing=.06, JointGrass=.9, Polish=.65,
                                                                    NormalStrength=.5)),
     "AreaBasalt": ("Rock062", 1.5, (.31, .31, .33), None, dict(Mode=2, EdgeFromUV1=1, CellSize=.8, Dish=.12, Polish=.75, NormalStrength=.4)),
@@ -654,6 +672,8 @@ def state_map(actors, state, mats):
         # and concave pieces need more Lumen captures than the usual 12
         unreal.ColosseumParts.prepare_mesh(mesh, 32)
         mesh.set_material(0, mats[o["material"]])
+        if o["part"].startswith("MetaSudans"):
+            fountain.prepare(o["part"], mesh)
         solid = not o["part"].startswith(NO_COLLISION)
         body = mesh.get_editor_property("body_setup")
         body.set_editor_property("collision_trace_flag", unreal.CollisionTraceFlag.CTF_USE_COMPLEX_AS_SIMPLE)
@@ -714,8 +734,16 @@ def shared_map(actors):
         raise RuntimeError("map not saved")
 
 
-def runtime_assets():
+def crowd_assets():
+    """The audience (AColosseumCrowd): the card with its atlas and material, the near figures with theirs."""
     crowd = os.path.join(ROOT, "assets", "crowd")
+    log("crowd look " + ("old" if CROWD_LOOK == "0" else "full"))
+    figures = os.path.join(ROOT, "ue", "Colosseum", "Content", "Data", "crowd_figures.txt")
+    if CROWD_LOOK != "0":
+        crowd_look.build(ROOT, import_files)
+        return
+    if os.path.exists(figures):
+        os.remove(figures)                  # the crowd takes the old look when this list is not there
     atlas = import_files([os.path.join(crowd, "atlas.png")], "/Game/Runtime", texture=True)["atlas"]
     atlas.set_editor_property("srgb", False)
     atlas.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_BC7)   # opacity and edge glow
@@ -730,7 +758,6 @@ def runtime_assets():
     card.set_editor_property("negative_bounds_extension", ext)
     card.set_material(0, crowd_material(atlas))
     assets.save_loaded_asset(card)
-    wave_material()
     near = near_ghost_material()
     files = sorted(glob.glob(os.path.join(crowd, "near", "Ghost*.fbx")))
     for name, mesh in import_files(files, "/Game/Runtime").items():
@@ -739,6 +766,11 @@ def runtime_assets():
         mesh.set_editor_property("nanite_settings", ns)
         mesh.set_material(0, near)
         assets.save_loaded_asset(mesh)
+
+
+def runtime_assets():
+    crowd_assets()
+    wave_material()
     # the arena's ghosts (AColosseumArena): the Pantheon's marched mist
     ml.build_ghost_mist("/Game/Runtime/M_GhostMist", unreal.load_asset("/Engine/EngineResources/Black"))
 
@@ -764,20 +796,18 @@ def gladiator_assets():
     if not body:
         raise RuntimeError("gladiator body not imported")
     log("gladiator body: %s" % body.get_path_name())
-    kit = sorted(glob.glob(os.path.join(src, "kit", "*.fbx")))
-    for name, mesh in import_files(kit, dest + "/Kit").items():
-        ns = mesh.get_editor_property("nanite_settings")
-        ns.set_editor_property("enabled", False)
-        mesh.set_editor_property("nanite_settings", ns)
-        assets.save_loaded_asset(mesh)
-    log("gladiator kit: %d pieces" % len(kit))
     ml.build_ghost_skin(dest + "/M_GhostSkin")
+    # the men as they are shown now, solid and lit: the body in material slots, the kit with its materials (the
+    # same kit meshes serve the old ghost look, -ColosseumGhostFighters, which overrides every slot)
+    gladiator_look.build(dest)
 
 
 def main():
     actors = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
     if "runtime" in WHAT:
         runtime_assets()
+    elif "crowd" in WHAT:
+        crowd_assets()
     if "runtime" in WHAT or "gladiators" in WHAT:
         gladiator_assets()
     if "statues" in WHAT:

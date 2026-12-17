@@ -865,8 +865,12 @@ def platform_ruin(g, w, dp, hp, rng):
     box(p, g, -hu, hu, -hv, south, -1.5, hp - 3.7)          # the lower terrace in front of it
     lawn = mesh("VenusRomaLawn", "TerrainRuin", joints=False)       # the ground's material: its map, noise, paths
     fill = mesh("VenusRomaEarth", "Concrete", joints=False)
-    box(lawn, g, -hu, hu - .3, south + .4, hv - .3, hp - .06, hp)
-    box(fill, g, -hu + .05, hu - .35, south + .45, hv - .35, hp - .3, hp - .06)
+    # the lawn stops at the inner face of the north wall (ragged(), below), whose brick top is level with it: run
+    # on under that top it lay in the same plane as the brick and the two flickered from the air
+    box(lawn, g, -hu, hu - .3, south + .4, hv - 1.0, hp - .06, hp)
+    box(fill, g, -hu + .05, hu - .35, south + .45, hv - 1.0, hp - .3, hp - .06)
+    box(lawn, g, hu - 2.0, hu - .3, hv - 1.0, hv - .3, hp - .06, hp)       # the corner east of the wall's end
+    box(fill, g, hu - 2.0, hu - .35, hv - 1.0, hv - .35, hp - .3, hp - .06)
     box(lawn, g, -hu, hu - .3, -hv + .3, south, hp - 3.56, hp - 3.5)
     box(fill, g, -hu + .05, hu - .35, -hv + .35, south - .05, hp - 3.7, hp - 3.56)
     band = mesh("VenusRomaRuinBands", "TravertineOld", joints="box")
@@ -905,7 +909,8 @@ def platform_ruin(g, w, dp, hp, rng):
     for v, z in line:
         rail.tube([g(u1 - .05, v, z - 1.0), g(u1 - .05, v, z)], .025, 6)
     # the north face along Via dei Fori Imperiali: plain brick, broken along its top in places
-    ragged(p, g, "u", -hu, hu - 2.0, hv - 1.0, hv, hp - .3, [hp - .3, hp + .2, hp - .3, hp + .5, hp - .3], rng)
+    # (the core never lower than 5 cm above the brick's top, which is the lawn's level: equal, they flickered too)
+    ragged(p, g, "u", -hu, hu - 2.0, hv - 1.0, hv, hp - .3, [hp + .05, hp + .2, hp + .05, hp + .5, hp + .05], rng)
     # the south faces, the podium wall and the lower terrace's front: putlog holes, tile courses, facing lost in patches
     P = "VenusRomaRuinPlatform"
     face_detail(g, "u", -hu + 1.0, hu - 3.0, south, -1, hp - 3.7, lambda q: hp - .35, rng)

@@ -33,6 +33,10 @@
 			"Enabled": true
 		},
 		{
+			"Name": "PhysicsControl",
+			"Enabled": true
+		},
+		{
 			"Name": "NNEDenoiser",
 			"Enabled": false
 		},
