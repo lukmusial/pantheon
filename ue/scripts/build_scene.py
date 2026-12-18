@@ -26,6 +26,7 @@ import gladiator_look  # noqa: E402
 import crowd_look  # noqa: E402
 import sound  # noqa: E402
 import fountain  # noqa: E402
+import clouds  # noqa: E402
 
 assets, tools, mel = ml.assets, ml.tools, ml.mel
 WHAT = os.environ.get("COLOSSEUM_BUILD", "").split() or ["runtime", "statues", "emperor", "sound", "past", "ruin", "shared"]
@@ -739,6 +740,7 @@ def shared_map(actors):
     for k, v in (("fog_density", 0.012), ("fog_height_falloff", 0.06), ("start_distance", 600.0 * 100), ("fog_max_opacity", 0.92),
                  ("fog_inscattering_luminance", unreal.LinearColor(0.42, 0.50, 0.62, 1.0))):
         fog.set_editor_property(k, v)
+    clouds.add(actors, sun)      # fair-weather cumulus and a thin high layer, no cloud shadows (clouds.py)
     ppv = spawn(actors, unreal.PostProcessVolume, "PostProcess")
     ppv.set_editor_property("unbound", True)
     s = ppv.get_editor_property("settings")

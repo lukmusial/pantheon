@@ -93,6 +93,15 @@ void AColosseumFigure::BeginPlay()
 	{
 		Body->AddTickPrerequisiteActor(Mode);
 	}
+	// In the film the body keeps its finest level of detail. When the mesh changes level its bound grooms (hair,
+	// beard, brows) are not drawn for a frame, as the skin cache of the new level is not ready: Hadrian's hair and
+	// beard vanished for one frame as the camera came up to the box (film 6, landscape, frame 3174 at 105.8 s). The
+	// film is rendered offline, so the cost does not matter there; the game keeps the automatic levels.
+	// -ColosseumFigureLOD=<n>: hold level n (1-based as the engine's forced LOD; 0 automatic), in the film or the game.
+	FString FilmFile;
+	int32 Forced = FParse::Value(FCommandLine::Get(), TEXT("ColosseumFilm="), FilmFile) ? 1 : 0;
+	FParse::Value(FCommandLine::Get(), TEXT("ColosseumFigureLOD="), Forced);
+	Body->SetForcedLOD(FMath::Max(Forced, 0));
 }
 
 void AColosseumFigure::Tick(float DeltaSeconds)

@@ -1,0 +1,12 @@
+# Clouds (2026-12-18): views with a lot of sky, for the look and the cost of the clouds. The sun stands 22 degrees
+# round from +X towards +Y, 42 degrees up (build_scene.shared_map).
+# name state ghosts eye x y z, target x y z (Blender metres), field of view
+c_sun past 0 150 90 1.7 242.7 127.5 48.3 80
+c_away past 0 -150 -90 1.7 -242.7 -127.5 31.7 80
+c_north past 0 40 150 1.7 40 400 60 80
+c_air past 0 60 -110 110 400 -400 160 70
+c_arena past 1 0 0 1.7 10 20 40 90
+r_c_sun ruin 0 150 90 1.7 242.7 127.5 48.3 80
+r_c_north ruin 0 40 150 1.7 40 400 60 80
+r_c_air ruin 0 60 -110 110 400 -400 160 70
+r_c_arena ruin 0 0 0 1.7 10 20 40 90

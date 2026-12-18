@@ -107,6 +107,10 @@ public:
 		float Net = 0.0f;         // retiarius: 0 in the hand, 1 thrown and spread over the other
 		float Grab = 0.0f;        // the left hand on the other (his shield's rim, or his weapon wrist): 0 none, 1 holding
 		float Side = 0.0f;        // the trunk bent to his right (+) or left (-), degrees: a slip, a side-bend
+		float Lat = 0.0f;         // the whole stance (feet, pelvis, hands) carried to his left (+) or right (-), cm: a stagger aside
+		float Aside = 0.0f;       // the pelvis carried to his left (+) or right (-) of the stance, cm (as Lunge is forward)
+		float Toe = 0.0f;         // both feet's toes raised, degrees (he goes over his heels)
+		float Kick = 0.0f;        // the rear (right) foot kicking: 0 planted, 1 at the kick's mark (FFigure::KickAt)
 		FPose Lerp(const FPose& B, float T) const;
 	};
 
@@ -152,10 +156,13 @@ public:
 		bool Planted[2] = {true, true};              // on the ground and bearing weight (it does not slide)
 		bool bGait = false;                          // walking or running: the feet pass each other
 		int32 Balance = 0;                           // EBalance: 0 steady, 1 stumbling, 2 falling, 3 down, 4 getting up
+		int32 Defeat = -1;                           // EDefeat of the fall under way (FFigure::Defeat; -1 none)
 		FVector Blade;                               // the weapon's direction from the weapon hand
 		FVector BladeEdge;                           // across the blade, the side the knuckles face: the gladius's edge, the sica's inner (concave) edge
 		FVector ShieldC, ShieldU, ShieldR, ShieldF;  // the shield's middle (of its face; the grip is 5 cm behind it, in the fist) and frame
 		bool bShieldDropped = false;
+		bool bWeaponLoose = false;                   // the weapon out of his hand (knocked out of it, and not yet taken up)
+		FVector WeaponAt = FVector::ZeroVector;      // where its grip is then (Blade and BladeEdge its turn)
 		float Kneel = 0.0f, Appeal = 0.0f, Rest = 0.0f, Net = 0.0f;
 		float Lean = 0.0f, Tilt = 0.0f;
 		bool bHasNet = true;
@@ -197,6 +204,13 @@ private:
 		FVector A, B;
 		float RA, RB;
 	};
+
+	/** How a man is brought down (PLAN.md "Varied gladiator defeats (2026-12-18)"): knocked straight back over his heels;
+	 * a kick into his shield, then over backwards; his weapon struck out of his hand, then back over a heel; a barge
+	 * that sends him aside a step or two and down on his side. Each has its own stagger, fall, rise and rise to a knee
+	 * (Reacts, from DefeatMoves). */
+	enum class EDefeat : uint8 { Back, Kick, Disarm, Side, Num };
+	static constexpr int32 DefeatMoves = 5;    // Reacts index of the first: then four a type (stagger, fall, rise, rise to a knee)
 
 	/** A value that follows its target (critically damped). */
 	struct FEase
@@ -390,9 +404,27 @@ private:
 		FVector JoltDir = FVector::ZeroVector;
 		float ShieldSwing = 0.0f;                  // radians: the board's lower edge swung forward, clear of his own knees
 		float FallIn = -1.0f;                      // hit hard: seconds until his legs go under him (below 0: none)
+		int32 Defeat = -1;                         // EDefeat of the fall under way (from the blow to his standing again; -1: none)
+		FVector2D DownOff = FVector2D::ZeroVector; // where he gets up to a knee, off his stance (x forward, y left, cm): his appeal is made there
+		// the winner's part in it: the kick into the other's board, the barge into it (seconds since it began; below 0 none)
+		float KickClock = -1.0f;
+		float BargeClock = -1.0f;
+		mutable FVector KickAt = FVector::ZeroVector;   // the kick's mark: the face of the other's board, low (world)
+		mutable FVector BoardLow = FVector::ZeroVector, BoardN = FVector::ZeroVector;   // his own board's face, low, and its normal (Joints)
+		// his weapon struck out of his hand: its flight from where it left the fist (FlyAt), with a bounce, to where it
+		// comes to rest; taken up again as he gets up (WeaponOff until then)
+		bool bWeaponOff = false;
+		bool bThrowWeapon = false;                 // to leave his hand this tick (LaunchWeapon, from the fist as it is)
+		float FlyTime = 0.0f;                      // seconds since it left his hand
+		FVector FlyFrom = FVector::ZeroVector, FlyVel = FVector::ZeroVector;
+		FQuat FlyQ0 = FQuat::Identity, FlyQ1 = FQuat::Identity;   // its turn as it left the hand and as it lies
+		float FlyT1 = 0.65f;
+		FEase PickW;                               // 0..1: his right hand gone down to it as he gets up
+		FVector PickAt = FVector::ZeroVector;      // (the grip as it lies, world)
+		void FlyAt(float T, FVector& Grip, FQuat& Q) const;
 		float Hurt = 0.0f;                         // 0..1: the flinch of a wound, dying away
 		// the shown pose, eased towards the target
-		FEase PelvisZ, Lunge, Front, Rear, Lean, LeftFwd, Head, Kneel, Tilt, Net, Side;
+		FEase PelvisZ, Lunge, Front, Rear, Lean, LeftFwd, Head, Kneel, Tilt, Net, Side, Lat, Aside, Toe, Kick;
 		FEase3 R, L, Blade;
 		FPose Shown;
 	};
@@ -446,7 +478,15 @@ private:
 		float BladeGap = 1e9f;                     // the nearest the blade came to its mark (or the shield) since Impact
 		float ShieldGap = 1e9f;
 		bool bMarkSeen = false;                    // the mark was open to the blade (not behind his shield) as it arrived
+		int32 Downs = 0;                           // how many times a man of the pair has been brought down (the defeat's type)
+		int32 LastDown = -1;                       // which of the pair (0: A, 1: B) was brought down last (the film's next cue his)
 	};
+	EDefeat ChooseDefeat(const FBout& B, const FFigure& Att, const FFigure& Def) const;
+	/** The defeat begun: the winner's kick or barge (bWinner), the loser's weapon struck from his hand. */
+	void BeginDefeat(FFigure& Att, FFigure& Def, EDefeat D, bool bWinner = true);
+	void LaunchWeapon(FFigure& F) const;
+	static bool HasSword(EKind K) { return K == EKind::Murmillo || K == EKind::Thraex || K == EKind::Secutor || K == EKind::Provocator; }
+	const FMove& DefeatMove(const FFigure& F, int32 Part) const;
 	void ResetFights();
 	void SolveContact(FBout& B, float Dt);
 	void AimBlow(FBout& B, FFigure& Att, FFigure& Def, float Dt);
@@ -483,7 +523,8 @@ private:
 	void AddFightKey(int32 Bout, const FString& What) const;
 	TMap<EKind, TArray<FMove>> Attacks;
 	TMap<EKind, TArray<FMove>> Covers;              // 0 high, 1 middle, 2 low, 3 step back
-	TMap<EKind, TArray<FMove>> Reacts;              // 0 stagger, 1 fall, 2 rise, 3 rise to a knee, 4 stand over
+	TMap<EKind, TArray<FMove>> Reacts;              // 0 stagger, 1 fall, 2 rise, 3 rise to a knee, 4 stand over; then DefeatMoves
+	TMap<EKind, TArray<FVector2D>> DefeatKneel;     // per EDefeat: where he gets up to a knee off his stance (FFigure::DownOff)
 	TMap<EKind, TArray<FMove>> Tests;               // feints, probes and pressure between the exchanges (by weight)
 	TMap<EKind, TArray<FMove>> Answers;             // 0 flinch, 1 re-guard, 2 slip left, 3 slip right
 	void Shove(FFigure& F, const FVector2D& Dir, float Speed, bool bDown) const;

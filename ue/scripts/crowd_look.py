@@ -19,8 +19,9 @@ ghosts; the names stay):
                   to the other. (Tried: see-through meshes drawing only their nearest surface. Clean, but lit
                   another way than the cards, and 8 ms at the viewpoint among the spectators.)
 
-AColosseumCrowd places both and sets the mood now and a moment ago (Excitement, ExcitementSlow, WaveAngle,
-WaveStrength, and the same with Was) and the hand-over (NearFade, NearWidth). Custom data of a card: 0 random, 1 figure,
+AColosseumCrowd places both and sets the mood over the last second (Mood0-Mood11), the crowd's clock and frame
+(CrowdTime, CrowdTimeWas, CrowdFrame: the film's when it renders, so that two renders of a frame match) and the
+hand-over (NearFade, NearWidth). Custom data of a card: 0 random, 1 figure,
 2 yaw, 3 class, 4 azimuth, 5 size, 6 lag, 7 drop; of a near figure: 0 random, 1 class, 2 weight, 3 size, 4 yaw, 5 drop
 (how much deeper than 0.44 m the step below the seat is, in metres: the legs are drawn out to it).
 """
@@ -67,19 +68,61 @@ def custom(g, code, kind, inputs, x, y, more=()):
 
 # How far a seat has risen to cheer (AColosseumCrowd::CheerOf): 0 seated, 1 up. Its own mix of the quick and the
 # slow mood, plus the wave that runs round the cavea, against its own threshold: above it the seat is up. The
-# crowd gives the mood now and the mood a moment ago (RiseSeconds); a seat whose threshold lies between the two
-# is on its way, and how far says how long ago the mood passed it. So every rise takes the same time whatever the
-# mood does, and under a steady mood nobody is caught half way (a half-way figure is two pictures mixed). At the
-# arena's resting excitement (0.1) everyone sits; at 0.9 all are up but those who never rise.
+# crowd gives the mood over the last second (Mood0-Mood11, 0.1 s apart: quick, slow, the wave's angle and strength).
+# Each seat reads it a little late (up to 0.45 s, its own share) and takes its own time to rise or sit (0.3-0.6 s):
+# how far it has gone is how long ago its mood passed its threshold, against that time (the samples are searched
+# for the crossing, the mood running straight between them). So a blow brings the seats up one after another,
+# every rise takes the seat's own time whatever the mood does, and under a steady mood nobody is caught half way.
+# (Before 2026-12-18: the mood now against the mood 0.6 s ago, the same for all; after a jump in the mood a seat
+# could go from seated to standing in a frame or two.) At the arena's resting excitement (0.1) everyone sits; at
+# 0.9 all are up but those who never rise.
+MOOD_SAMPLES, MOOD_STEP = 12, 0.1
 CHEER_HLSL = """
 float thr = frac(Rnd * 31.7);
-float mNow = (lerp(Ex, ExSlow, Lag) - 0.1) * 1.28 + WaveS * pow(saturate(cos(Az - WaveA)), 10.0);
-float mWas = (lerp(ExWas, ExSlowWas, Lag) - 0.1) * 1.28 + WaveSWas * pow(saturate(cos(Az - WaveAWas)), 10.0);
-float cheer = thr <= min(mNow, mWas) ? 1.0 : (thr >= max(mNow, mWas) ? 0.0 :
-              (mNow > mWas ? (mNow - thr) / (mNow - mWas) : (mWas - thr) / (mWas - mNow)));
+float4 Hs[12] = {H0, H1, H2, H3, H4, H5, H6, H7, H8, H9, H10, H11};
+float hDelay = 0.45 * frac(Rnd * 37.3 + 0.13), hRise = 0.30 + 0.30 * frac(Rnd * 59.1 + 0.71);
+float hK = clamp(hDelay / 0.1, 0.0, 10.999);
+int hI = int(hK);
+float4 hL = Hs[hI], hU = Hs[hI + 1];
+float hPrevA = hDelay;
+float hPrevM = lerp((lerp(hL.x, hL.y, Lag) - 0.1) * 1.28 + hL.w * pow(saturate(cos(Az - hL.z)), 10.0),
+                    (lerp(hU.x, hU.y, Lag) - 0.1) * 1.28 + hU.w * pow(saturate(cos(Az - hU.z)), 10.0), hK - hI);
+bool hAbove = hPrevM > thr;
+float hTau = -1.0;
+for (int hk = 1; hk < 12; ++hk)
+{
+    float hA = hk * 0.1;
+    if (hA <= hPrevA)
+    {
+        continue;
+    }
+    float4 hS = Hs[hk];
+    float hM = (lerp(hS.x, hS.y, Lag) - 0.1) * 1.28 + hS.w * pow(saturate(cos(Az - hS.z)), 10.0);
+    if ((hM > thr) != hAbove)
+    {
+        hTau = hPrevA + (thr - hPrevM) / (hM - hPrevM) * (hA - hPrevA) - hDelay;
+        break;
+    }
+    hPrevA = hA;
+    hPrevM = hM;
+}
+float cheer = hTau < 0.0 ? (hAbove ? 1.0 : 0.0) : (hAbove ? saturate(hTau / hRise) : 1.0 - saturate(hTau / hRise));
 // one in five keeps his seat whatever happens, of the senators one in three
 cheer *= frac(Rnd * 13.9 + 0.47) < (Cls < 0.5 ? 0.34 : 0.22) ? 0.0 : 1.0;
 """
+
+
+def mood_inputs(g, x, y):
+    """The mood's samples for CHEER_HLSL, as custom node inputs H0-H11 (AColosseumCrowd sets Mood0-Mood11)."""
+    return {"H%d" % k: (g.vector("Mood%d" % k, (0.15, 0.15, 0.0), x, y + 60 * k), "RGBA") for k in range(MOOD_SAMPLES)}
+
+
+# The swap between sitting and standing: at cheer 0.3, early in the seat's own rise (0.3-0.6 s, after its own delay:
+# CHEER_HLSL), the seated picture or mesh gives way to the standing one, which then grows from a crouch to its height.
+# It is one frame a seat, but the seats come up one after another. (Tried 2026-12-18: a dissolve over cheer 0.15-0.45
+# in a per-frame noise; on the near figures, 2.5-8 m off in the fly-over, it read as a spray of dots for 3-4 frames,
+# film 6 at 92.2 s. The noise and the 0/1 form are kept, so a dissolve is one line away.)
+SWAP_HLSL = "(%s > 0.30 ? 1.0 : 0.0)"
 
 # A rising figure: early in the rise the seated picture (or mesh) gives way to the standing one, which then grows
 # from a crouch (0.74 of its height, the seated figure's) to its full height, feet on the step below the seat.
@@ -202,24 +245,35 @@ def card_material(lay, tn, tc, tm):
     cam = g.expr(unreal.MaterialExpressionCameraPositionWS, -1900, 800)
     piv = g.expr(unreal.MaterialExpressionObjectPositionWS, -1900, 880)
     uv = g.expr(unreal.MaterialExpressionTextureCoordinate, -1900, 960)
-    t = g.expr(unreal.MaterialExpressionTime, -1900, 1040)
+    t = g.scalar("CrowdTime", 0.0, -1900, 1040)              # the crowd's clock: the film's when it renders (AColosseumCrowd)
+    frame = g.scalar("CrowdFrame", 0.0, -1900, 1300)
     seat = {"Rnd": (rnd, ""), "Yaw": (yaw, ""), "Az": (az, ""), "Size": (size, ""), "Lag": (lag, ""), "Cam": (cam, ""), "Piv": (piv, ""), "Cls": (cls, ""), "Drop": (drop, ""),
-            "Ex": (g.scalar("Excitement", 0.15, -1650, 300), ""), "ExSlow": (g.scalar("ExcitementSlow", 0.15, -1650, 360), ""),
-            "WaveA": (g.scalar("WaveAngle", 0.0, -1650, 420), ""), "WaveS": (g.scalar("WaveStrength", 0.0, -1650, 480), ""),
-            "ExWas": (g.scalar("ExcitementWas", 0.15, -1650, 660), ""), "ExSlowWas": (g.scalar("ExcitementSlowWas", 0.15, -1650, 720), ""),
-            "WaveAWas": (g.scalar("WaveAngleWas", 0.0, -1650, 780), ""), "WaveSWas": (g.scalar("WaveStrengthWas", 0.0, -1650, 840), ""),
             "Near": (g.scalar("NearFade", 250.0, -1650, 540), ""), "Wd": (g.scalar("NearWidth", 500.0, -1650, 600), "")}
+    seat.update(mood_inputs(g, -2150, 100))
     about = seat_hlsl(lay)
     # The card's corners: the picture's plane in the nearest view's frame, a third of a metre before the seat on the
     # camera's side. From the arena that is before the step's edge, so the legs show down to the feet on the step
     # below; from behind it is still before the next riser. (Tried: the plane a metre out and every pixel pushed back
     # to the figure's surface. Right at every angle, but it turns off the early depth test and cost 13 ms.)
+    # Over the last 3 m before the hand-over the plane comes back to the seat, so that the picture covers the near
+    # figure's place when it takes over (a plane a third of a metre out puts the heads up to 15 cm off). There the
+    # seat's stone hid the picture's legs: a seat showed a bust and then, at the hand-over, a whole figure with its
+    # legs (the user on film 6, the low pass at 93 s: "their legs appear all of a sudden"). So each lower corner is
+    # drawn forward along its ray from the camera, which keeps it at the same place in the picture, by as much as
+    # takes it out of the stone: up over the seat's top, or forward past its edge 0.30 m before the seat, whichever is
+    # less. The upper corners stay, so the head and body are as before and nothing comes before the row in front.
     rel = g.op(unreal.MaterialExpressionSubtract, g.expr(unreal.MaterialExpressionWorldPosition, -1900, 1120), piv, -1650, 1120)
     wpo = custom(g, about + pick_hlsl(lay) + """
-float2 toward = normalize(L.xy + float2(1e-4, 0.0)) * 0.33 * saturate((dist - Near) / (Wd + 300.0));    // none where the near figure takes over
+float ramp = saturate((dist - Near) / (Wd + 300.0));
+float2 toward = normalize(L.xy + float2(1e-4, 0.0)) * 0.33 * ramp;    // none where the near figure takes over
 float3 p = float3(centreQ.x + toward.x, toward.y, centreQ.y) + right0 * ((UV.x - 0.5) * sizeQ.x) + up0 * ((0.5 - UV.y) * sizeQ.y);
+float pull = Legs * max(0.0, min((0.05 - p.z) / max(L.z, 0.05), 0.33 * (1.0 - ramp) / max(length(L.xy), 0.3)));
 p *= 100.0 * Size;
-return float3(p.x * cy - p.y * sy, p.x * sy + p.y * cy, p.z) - R;""", F3, dict(seat, UV=(uv, ""), R=(rel, "")), -1200, 1100)
+float3 w = float3(p.x * cy - p.y * sy, p.x * sy + p.y * cy, p.z);
+float3 toEye = Cam - Piv - w;
+float dv = max(length(toEye), 1.0);
+w += toEye * (min(pull * 100.0 * Size, 0.5 * dv) / dv);
+return w - R;""", F3, dict(seat, UV=(uv, ""), R=(rel, ""), Legs=(g.scalar("Legs", 1.0, -1650, 1200), "")), -1200, 1100)
     g.out(wpo, unreal.MaterialProperty.MP_WORLD_POSITION_OFFSET)
     # worked out at the corners, carried to the pixels
     carried = []
@@ -239,7 +293,7 @@ return float3(p.x * cy - p.y * sy, p.x * sy + p.y * cy, p.z) - R;""", F3, dict(s
     head = """
 float af = A.x, el = A.y, cheer = A.z, fade = A.w, cy = B.x, sy = B.y, Rnd = B.z, band = B.w;
 """ + MIRROR_HLSL + pick_hlsl(lay) + """
-float fr = float(View.StateFrameIndex %% 173);
+float fr = Frame;                       // the crowd's frame (the film's when it renders), 0-172
 float n0 = InterleavedGradientNoise(Parameters.SvPosition.xy, fr);
 float n2 = InterleavedGradientNoise(Parameters.SvPosition.xy + 71.3, fr + 91.0);
 // the view: near the border between two views the next one is mixed in, up to half and half at the border itself
@@ -253,9 +307,9 @@ float wE = saturate((band * 30.0 - abs(eside)) / (band * 60.0));
 float wB = max(wA, wE);
 float aB = wA >= wE ? a0 + (aside > 0.0 ? 1.0 : -1.0) : a0;
 float eB = wA >= wE ? e0 : eOther;
-// sitting or standing: early in the rise the seated picture gives way to the standing one (the standing card holds
-// both), which then grows from a crouch to its height
-float stands = cheer > 0.3 ? 1.0 : 0.0;
+// sitting or standing: early in the rise the seated picture gives way to the standing one (SWAP_HLSL; the
+// standing card holds both), which then grows from a crouch to its height
+float stands = n0 < SWAP ? 1.0 : 0.0;
 float t = max(stands, roof);
 float slot = stands > 0.5 ? Fig : (roof > 0.5 ? %(variants).1f + Fig - %(first_roof).1f : Fig);
 float2 sizeT = t > 0.5 ? float2(%(w1)f, %(h1)f) : float2(%(w0)f, %(h0)f);
@@ -286,7 +340,7 @@ float2 edge = 0.6 / cell;
 // the picture moves under the figure's two offsets, in the seat's own time
 float Stands = stands;
 """ % values
-    head = head.replace("GROW", GROW_HLSL % "cheer")
+    head = head.replace("GROW", GROW_HLSL % "cheer").replace("SWAP", SWAP_HLSL % "cheer")
     # one view of the figure (AZ, EL: which), moved, with its direction in the figure's frame
     view = """
 float i@ = slot * %(views)f + EL * %(az).1f + fmod(fmod(AZ, %(az).1f) + %(az).1f, %(az).1f);
@@ -325,7 +379,7 @@ float sharp = saturate((cover - 0.5) / max(fwidth(cover), 0.04) + 0.5);
 Mask = sharp * inside * fade * (Solid > 0.999 ? 1.0 : (n0 < Solid ? 1.0 : 0.0));
 return base;"""
     body = head + SWAY_HLSL + mid + DRESS_HLSL + tail
-    inputs = {"A": (carried[0], ""), "B": (carried[1], ""), "Fig": (fig, ""), "Cls": (cls, ""), "UV": (uv, ""), "T": (t, ""), "Drop": (drop, ""),
+    inputs = {"A": (carried[0], ""), "B": (carried[1], ""), "Fig": (fig, ""), "Cls": (cls, ""), "UV": (uv, ""), "T": (t, ""), "Drop": (drop, ""), "Frame": (frame, ""),
               "Tn": (g.expr(unreal.MaterialExpressionTextureObject, -900, 700, texture=tn, sampler_type=linear), ""),
               "Tc": (g.expr(unreal.MaterialExpressionTextureObject, -900, 780, texture=tc, sampler_type=colour), ""),
               "Tm": (g.expr(unreal.MaterialExpressionTextureObject, -900, 860, texture=tm, sampler_type=linear), ""),
@@ -353,7 +407,10 @@ def near_material(colour_default):
     g = ml.Graph(mat)
     rnd, cls, weight, size, yaw, drop = [g.expr(unreal.MaterialExpressionPerInstanceCustomData, -1600, 100 * i, data_index=i, const_default_value=d)
                                          for i, d in enumerate((0.0, 0.0, 1.0, 1.0, 0.0, 0.0))]
-    t = g.expr(unreal.MaterialExpressionTime, -1600, 620)
+    # the crowd's clock (the film's when it renders); the frame before for the motion vectors, as the engine's Time gives them
+    t = g.expr(unreal.MaterialExpressionPreviousFrameSwitch, -1600, 620)
+    g.connect(g.scalar("CrowdTime", 0.0, -1850, 600), "", t, "CurrentFrame")
+    g.connect(g.scalar("CrowdTimeWas", 0.0, -1850, 660), "", t, "PreviousFrame")
     state = g.scalar("State", 0.0, -1600, 700)
     uvs = [g.expr(unreal.MaterialExpressionTextureCoordinate, -1600, 780 + 70 * i, coordinate_index=i) for i in range(4)]
     piv = g.expr(unreal.MaterialExpressionObjectPositionWS, -1600, 1100)
@@ -402,18 +459,20 @@ return Col * tint * (%f + %f * Ao);""" % (0.42, 0.58), F3,
     normal = custom(g, "return normalize(N + float3(0.0, 0.0, 1e-5));", F3, {"N": (ni, "")}, -700, 420)
     g.out(normal, unreal.MaterialProperty.MP_NORMAL)
     # The cover: the hair cards' from the texture; the figure takes over from its card at once, at the seat's own
-    # distance in the hand-over's band (the card makes the same test); early in a rise the mesh at rest gives way to
-    # the standing one at once (the weight is how far the seat has risen, or for the mesh at rest how far it has
-    # not). Solid can thin the whole figure, FeetLow its feet.
+    # distance in the hand-over's band (the card makes the same test); early in a rise the mesh at rest gives way
+    # to the standing one (SWAP_HLSL, as the card; the weight is how far the seat has risen, or for the mesh at rest
+    # how far it has not). Solid can thin the whole figure, FeetLow its feet.
     mask = custom(g, """
-float fr = float(View.StateFrameIndex % 173);
+float fr = Frame;
 float n0 = InterleavedGradientNoise(Parameters.SvPosition.xy, fr);
 float hair = Paint < 0.16 ? saturate(Paint / 0.15) : 1.0;
 float near = length(C) <= Near + Wd * frac(Rnd * 41.3 + 0.27) ? 1.0 : 0.0;
-float risen = State > 0.5 ? (Wt > 0.3 ? 1.0 : 0.0) : (Wt >= 0.7 ? 1.0 : 0.0);
+float up = State > 0.5 ? Wt : 1.0 - Wt;
+float swap = SWAP;
+float risen = State > 0.5 ? (n0 < swap ? 1.0 : 0.0) : (n0 < swap ? 0.0 : 1.0);
 float thin = Solid * lerp(FeetLow, 1.0, saturate((P.z + 44.0) / 40.0));
-return hair * near * risen * (thin > 0.999 ? 1.0 : (n0 < thin ? 1.0 : 0.0));""", F1,
-                  {"C": (to_cam, ""), "P": (rel, ""), "Wt": (weight, ""), "State": (state, ""), "Rnd": (rnd, ""), "Paint": (tc, "A"),
+return hair * near * risen * (thin > 0.999 ? 1.0 : (n0 < thin ? 1.0 : 0.0));""".replace("SWAP", SWAP_HLSL % "up"), F1,
+                  {"Frame": (g.scalar("CrowdFrame", 0.0, -1350, 1880), ""), "C": (to_cam, ""), "P": (rel, ""), "Wt": (weight, ""), "State": (state, ""), "Rnd": (rnd, ""), "Paint": (tc, "A"),
                    "Solid": (g.scalar("Solid", 1.0, -1350, 1580), ""), "FeetLow": (g.scalar("FeetLow", 1.0, -1350, 1700), ""),
                    "Near": (g.scalar("NearFade", 250.0, -1350, 1760), ""), "Wd": (g.scalar("NearWidth", 500.0, -1350, 1820), "")}, -900, 1300)
     g.out(mask, unreal.MaterialProperty.MP_OPACITY_MASK)

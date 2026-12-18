@@ -228,10 +228,12 @@ namespace GladPhys
 		}
 		case R::BWeapon:
 		{
+			// (out of his hand, struck away: where it is, its grip at the arena's WeaponAt)
+			const FVector Gp = S.bWeaponLoose ? S.WeaponAt : S.Hand[1];
 			const FVector Bl = S.Blade.GetSafeNormal(), Edge = Perp(S.BladeEdge, Bl);
 			if (K == EKind::Thraex)
 			{
-				auto P = [&](float X, float E) { return S.Hand[1] + Bl * X + Edge * E; };
+				auto P = [&](float X, float E) { return Gp + Bl * X + Edge * E; };
 				Out.Add(Cap(P(6.0f, 0.0f), P(19.0f, 0.0f), 1.5f + KitMargin, Edge));
 				Out.Add(Cap(P(19.0f, 0.0f), P(29.5f, 2.0f), 1.3f + KitMargin, Edge));
 				Out.Add(Cap(P(29.5f, 2.0f), P(38.2f, 7.8f), 0.9f + KitMargin, Edge));
@@ -249,12 +251,12 @@ namespace GladPhys
 			}
 			else if (K == EKind::Hoplomachus)
 			{
-				Out.Add(Cap(S.Hand[1] - Bl * 65.0f, S.Hand[1] + Bl * 107.0f, 1.4f + KitMargin, Edge));
-				Out.Add(Cap(S.Hand[1] + Bl * 107.0f, S.Hand[1] + Bl * 130.0f, 2.0f + KitMargin, Edge));
+				Out.Add(Cap(Gp - Bl * 65.0f, Gp + Bl * 107.0f, 1.4f + KitMargin, Edge));
+				Out.Add(Cap(Gp + Bl * 107.0f, Gp + Bl * 130.0f, 2.0f + KitMargin, Edge));
 			}
 			else
 			{
-				Out.Add(Cap(S.Hand[1] + Bl * 6.0f, S.Hand[1] + Bl * 46.5f, 1.4f + KitMargin, Edge));
+				Out.Add(Cap(Gp + Bl * 6.0f, Gp + Bl * 46.5f, 1.4f + KitMargin, Edge));
 			}
 			break;
 		}
@@ -325,7 +327,7 @@ namespace GladPhys
 	/** The recording's format and the rig it was made with: a recording of another is not replayed (bump it when the
 	 * bodies, the joints, the drives or the target change). */
 	constexpr uint32 RecMagic = 0x31525047u;    // "GPR1"
-	constexpr int32 RigVersion = 11;
+	constexpr int32 RigVersion = 14;
 	/** How far this tick's target may lie off the recorded one (cm) before the recording is taken not to hold for it:
 	 * beyond what interpolating between recorded ticks gives at another tick rate, well short of another fight. */
 	constexpr float ReplayTolerance = 6.0f;
@@ -926,7 +928,7 @@ void UGladiatorPhysRig::Drive(const AColosseumArena::FSkel& Pose, const AColosse
 		bWeaponPasses = bLandingBlow;
 		for (UShapeComponent* C : WeaponShapes)
 		{
-			C->SetCollisionResponseToChannel(GladPhys::Channel(1 - Slot(), GladPhys::GKit), bWeaponPasses ? ECR_Ignore : ECR_Block);
+			C->SetCollisionResponseToChannel(GladPhys::Channel(1 - Slot(), GladPhys::GKit), bWeaponPasses || bWeaponLoose ? ECR_Ignore : ECR_Block);
 		}
 	}
 	// the board let go (laid down for an appeal) and taken up again
@@ -1015,6 +1017,20 @@ void UGladiatorPhysRig::Drive(const AColosseumArena::FSkel& Pose, const AColosse
 				LooseHold = 0.5f;
 			}
 		}
+		// (going over, lying and getting up, his legs pass his own board: held low on his falling side it caught a shin
+		// stepping back under its rim and folded the knee, 100 degrees, as the pose had him go over on a straight leg.
+		// Not in a stumble that does not bring him down: there the board, let through, went 9 cm into a thigh)
+		{
+			const bool bPass = S.Balance >= 2 || (S.Balance == 1 && S.Defeat >= 0) || bBoardLoose;
+			if (bPass != bLegsPassBoard)
+			{
+				bLegsPassBoard = bPass;
+				for (UShapeComponent* C : ShieldShapes)
+				{
+					C->SetCollisionResponseToChannel(GladPhys::Channel(Slot(), GladPhys::GLegs), bPass ? ECR_Ignore : ECR_Block);
+				}
+			}
+		}
 		// (gripped again, it stays clear of his body for half a second more, as the pose lifts it from beside his legs to
 		// his guard: made solid where it is gripped, beside or in a thigh, it wedges there and twists him off his pose,
 		// up to 65 degrees and 30 cm)
@@ -1024,6 +1040,62 @@ void UGladiatorPhysRig::Drive(const AColosseumArena::FSkel& Pose, const AColosse
 			if (LooseHold <= 0.0f)
 			{
 				Loose(false);
+			}
+		}
+	}
+	// the weapon struck from his hand (the arena's disarm): let go, and carried on the arena's own flight to where it
+	// lies (its bounce and slide are the arena's, FFigure::FlyAt), put where the pose has it each tick and solid to
+	// nothing meanwhile (a sword spinning at 4 m/s through his own arm and the sand would be knocked about, or
+	// knock him); taken up into the fist again as the target has it there, and solid again half a second later (as
+	// the board: made solid where it is gripped, beside a thigh, it would wedge there). Its shapes' responses change,
+	// not their collision (switching that rebuilds the body under its joints)
+	if (Bodies[BWeapon] && Bodies[BFist1] && Kind != AColosseumArena::EKind::Retiarius)
+	{
+		auto Solid = [&](bool bSolid)
+		{
+			for (UShapeComponent* C : WeaponShapes)
+			{
+				for (int32 g = 0; g < 4; ++g)
+				{
+					C->SetCollisionResponseToChannel(GladPhys::Channel(1 - Slot(), g), bSolid && !(g == GladPhys::GKit && bWeaponPasses) ? ECR_Block : ECR_Ignore);
+					C->SetCollisionResponseToChannel(GladPhys::Channel(Slot(), g), bSolid ? ECR_Block : ECR_Ignore);
+				}
+			}
+		};
+		if (S.bWeaponLoose && WeaponGrip)
+		{
+			WeaponGrip->BreakConstraint();
+			WeaponGrip = nullptr;
+			bWeaponLoose = true;
+			Solid(false);
+			UE_LOG(LogTemp, Display, TEXT("Colosseum: physics rig for figure %d: the weapon let go (t=%.3f)"), Side, ArenaClock);
+		}
+		if (S.bWeaponLoose)
+		{
+			if (Dt > 0.0f)
+			{
+				Bodies[BWeapon]->SetPhysicsLinearVelocity((T[BWeapon].GetLocation() - Bodies[BWeapon]->GetComponentLocation()) / Dt);
+			}
+			Bodies[BWeapon]->SetWorldTransform(T[BWeapon], false, nullptr, ETeleportType::TeleportPhysics);
+		}
+		else if (bWeaponLoose && !WeaponGrip)
+		{
+			const FTransform Fist = Bodies[BFist1]->GetComponentTransform();
+			const FTransform At = T[BWeapon].GetRelativeTransform(T[BFist1]) * Fist;
+			Bodies[BWeapon]->SetWorldTransform(At, false, nullptr, ETeleportType::TeleportPhysics);
+			Bodies[BWeapon]->SetPhysicsLinearVelocity(Bodies[BFist1]->GetPhysicsLinearVelocity());
+			Bodies[BWeapon]->SetPhysicsAngularVelocityInRadians(Bodies[BFist1]->GetPhysicsAngularVelocityInRadians());
+			WeaponGrip = Join(BFist1, BWeapon, Fist.GetLocation(), 1);
+			WeaponHold = 0.5f;
+			UE_LOG(LogTemp, Display, TEXT("Colosseum: physics rig for figure %d: the weapon gripped again (t=%.3f)"), Side, ArenaClock);
+		}
+		else if (bWeaponLoose && WeaponGrip)
+		{
+			WeaponHold -= Dt;
+			if (WeaponHold <= 0.0f)
+			{
+				bWeaponLoose = false;
+				Solid(true);
 			}
 		}
 	}
@@ -1190,5 +1262,6 @@ void UGladiatorPhysRig::Read(AColosseumArena::FSkel& S) const
 	{
 		S.Blade = Vec(BWeapon, In.Blade).GetSafeNormal();
 		S.BladeEdge = Vec(BWeapon, In.BladeEdge).GetSafeNormal();
+		S.WeaponAt = In.bWeaponLoose ? Of(BWeapon, In.WeaponAt) : In.WeaponAt;
 	}
 }

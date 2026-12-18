@@ -8,6 +8,9 @@
 # FILM_SOUND=0 ue/film.sh ... renders without sound (-nosound), as before; tools/film_mix.py mixes from cues.csv then.
 # Landscape: FILM_RES=1920x1080 FILM_PATH=tools/film/flythrough_landscape.txt ue/film.sh ... (python3
 # tools/film_path.py --landscape writes that path); the default is portrait, 1080x1920, tools/film/flythrough.txt.
+# Clouds (ue/scripts/clouds.py): traced at full resolution every frame (volumetric render target mode 3, no
+# reprojection from the frame before) and with about 2.5 times the app's samples (DistanceToSampleMaxCount 6 km,
+# not 15), so they neither shimmer nor smear from frame to frame and two renders of a frame match.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"; OUT="$ROOT/$1"; mkdir -p "$OUT"
 SOUND=-DeterministicAudio; [ "${FILM_SOUND:-1}" = 0 ] && SOUND=-nosound
@@ -16,4 +19,5 @@ RES="${FILM_RES:-1080x1920}"; RX="${RES%x*}"; RY="${RES#*x}"; FILMPATH="$ROOT/${
     "$ROOT/ue/Colosseum/Colosseum.uproject" /Game/Maps/Colosseum -game -RenderOffscreen -windowed -ResX="$RX" -ResY="$RY" \
     -unattended -nosplash -nop4 -NoLoadingScreen $SOUND -UseFixedTimeStep -FPS=30 \
     -ColosseumFilm="$FILMPATH" -ColosseumFilmOut="$OUT" -stdout -FullStdOutLogOutput "${@:2}" \
-    -ColosseumArenaDensity=0.12 -ColosseumArenaGlow=0.03 > "$OUT/run.log" 2>&1
+    -ColosseumArenaDensity=0.12 -ColosseumArenaGlow=0.03 \
+    -dpcvars=r.VolumetricRenderTarget.Mode=3,r.VolumetricCloud.DistanceToSampleMaxCount=6 > "$OUT/run.log" 2>&1

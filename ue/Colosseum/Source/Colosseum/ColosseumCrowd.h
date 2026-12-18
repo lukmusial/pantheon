@@ -16,7 +16,11 @@
 // Near the visitor a card is flat, so the nearest seats, up to MaxNear of them within 8 m, get the figure
 // itself as a mesh (/Game/Runtime/Crowd/Fig<number>_<state>, state 0 at rest, 1 cheering), changing over with
 // their cards up to the farthest seat given a mesh; the meshes cast shadows. A spectator rising is the mesh at
-// rest changing over into the cheering one over RiseSeconds.
+// rest changing over into the cheering one (at cheer 0.3), then growing from a crouch: each seat in
+// its own time (0.3-0.6 s) and a little after the mood has passed it (up to MaxDelay), cards and meshes alike.
+//
+// The crowd's clock (sway, gestures, the mood's easing, rising): the film's own (SetFilmClock, from
+// AColosseumGameMode) when the film renders, so that two renders of a frame match; the world's in the game.
 //
 // The old look (CROWD_LOOK=0: no crowd_figures.txt): eight capsule figures by tier (KindFor), their cards
 // and glass meshes /Game/Runtime/Ghost<kind>.
@@ -50,6 +54,9 @@ public:
 	/** How much the whole crowd cheers (0-1), and a wave of cheering at an azimuth round the arena
 	 * (radians, Unreal's atan2(y, x)) with its strength (0-1). The crowd follows these eased. */
 	void SetMood(float Excitement, float WaveAngle, float WaveStrength);
+	/** The film's clock (seconds from its first frame, negative in the warm-up) and frame: the crowd then lives by
+	 * these instead of the engine's time. */
+	void SetFilmClock(float Seconds, int32 Frame);
 	int32 NumSeats() const { return Seats; }
 	int32 NumShown() const;
 
@@ -95,20 +102,27 @@ private:
 	// the mood: what the arena set, and what the crowd shows
 	float MoodExcitement = 0.1f, MoodWaveAngle = 0.0f, MoodWaveStrength = 0.0f;
 	float ShownQuick = 0.1f, ShownSlow = 0.1f, ShownWave = 0.0f;
-	// the full look: the mood shown RiseSeconds ago. A seat whose threshold lies between that and the mood now is
-	// on its way up or down, and how far says how long ago the mood passed it: so every rise takes RiseSeconds,
-	// and under a steady mood nobody is caught half way.
+	// The mood shown over the last second, as MoodSamples samples MoodStep apart (0: now), for the materials and
+	// CheerOf. Each seat reads it MaxDelay x its own share late; how far it has risen (or sat down) is how long ago
+	// that mood passed its threshold, against its own rise time (0.3-0.6 s). So every seat rises in its own time
+	// whatever the mood does, and under a steady mood nobody is caught half way.
 	struct FMoodSample
 	{
 		float Time, Quick, Slow, WaveAngle, Wave;
 	};
-	TArray<FMoodSample> MoodHistory;
-	float MoodClock = 0.0f;
-	float WasQuick = 0.1f, WasSlow = 0.1f, WasWaveAngle = 0.0f, WasWave = 0.0f;
+	static constexpr int32 MoodSamples = 12;
+	static constexpr float MoodStep = 0.1f;
+	static constexpr float MaxDelay = 0.45f;     // + the longest rise (0.6 s) must stay within the samples (1.1 s)
+	FMoodSample MoodAgo[MoodSamples];
+	TArray<FMoodSample> MoodHistory;             // every tick's, over the last MoodSamples x MoodStep
+	// the crowd's clock: the film's (bFilmClock) or the world's
+	bool bFilmClock = false;
+	double Clock = 0.0, ClockWas = 0.0, FilmSeconds = 0.0;
+	int32 FilmFrame = 0;
+	bool bFilmClockSet = false;
 	bool bMoodSet = false;
 	static constexpr int32 MaxNear = 200;
 	float Solid = 1.0f;
-	static constexpr float RiseSeconds = 0.6f;
 
 	UPROPERTY()
 	TArray<TObjectPtr<UInstancedStaticMeshComponent>> Groups;

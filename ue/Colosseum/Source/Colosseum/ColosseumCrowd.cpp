@@ -5,6 +5,7 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/Texture.h"
 #include "Engine/World.h"
+#include "GameFramework/GameModeBase.h"
 #include "GameFramework/PlayerController.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
@@ -81,34 +82,69 @@ int32 AColosseumCrowd::ClassFor(float Random, int32 Tier, float Height)
 float AColosseumCrowd::CheerOf(float Random, float Azimuth, float Lag, int32 Class) const
 {
 	// How much a spectator cheers now: the cards' rule (build_scene.py: crowd_material for the old look, CHEER_HLSL
-	// for the full one, where each seat follows its own mix of the quick and the slow mood, and is on its way up or
-	// down while its threshold lies between the mood RiseSeconds ago and the mood now).
-	const float W = ShownWave * FMath::Pow(FMath::Max(0.0f, FMath::Cos(Azimuth - MoodWaveAngle)), 10.0f);
+	// for the full one, worked out the same way here). Each seat follows its own mix of the quick and the slow mood,
+	// read a little late (Delay); how far it has risen is how long ago that mood passed its threshold, against its
+	// own rise time (Rise). The mood runs straight between the samples (MoodAgo, MoodStep apart).
+	const FMoodSample& M0 = MoodAgo[0];
 	const float Threshold = FMath::Frac(Random * 31.7f);
 	if (!bFull)
 	{
-		return FMath::Clamp((ShownQuick * 1.15f + W - Threshold) * 5.0f, 0.0f, 1.0f);
+		const float W = M0.Wave * FMath::Pow(FMath::Max(0.0f, FMath::Cos(Azimuth - M0.WaveAngle)), 10.0f);
+		return FMath::Clamp((M0.Quick * 1.15f + W - Threshold) * 5.0f, 0.0f, 1.0f);
 	}
 	if (FMath::Frac(Random * 13.9f + 0.47f) < (Class == 0 ? 0.34f : 0.22f))
 	{
 		return 0.0f;                         // one in five keeps his seat whatever happens, of the senators one in three
 	}
-	const float Now = (FMath::Lerp(ShownQuick, ShownSlow, Lag) - 0.1f) * 1.28f + W;
-	const float Was = (FMath::Lerp(WasQuick, WasSlow, Lag) - 0.1f) * 1.28f + WasWave * FMath::Pow(FMath::Max(0.0f, FMath::Cos(Azimuth - WasWaveAngle)), 10.0f);
-	if (Threshold <= FMath::Min(Now, Was))
+	const float Delay = MaxDelay * FMath::Frac(Random * 37.3f + 0.13f);
+	const float Rise = 0.30f + 0.30f * FMath::Frac(Random * 59.1f + 0.71f);
+	auto Mood = [&](int32 k)
 	{
-		return 1.0f;
-	}
-	if (Threshold >= FMath::Max(Now, Was))
+		const FMoodSample& M = MoodAgo[k];
+		return (FMath::Lerp(M.Quick, M.Slow, Lag) - 0.1f) * 1.28f + M.Wave * FMath::Pow(FMath::Max(0.0f, FMath::Cos(Azimuth - M.WaveAngle)), 10.0f);
+	};
+	const float K = FMath::Clamp(Delay / MoodStep, 0.0f, MoodSamples - 1.001f);
+	const int32 I = FMath::FloorToInt(K);
+	float PrevAge = Delay;
+	float PrevMood = FMath::Lerp(Mood(I), Mood(I + 1), K - I);
+	const bool bAbove = PrevMood > Threshold;
+	float Since = -1.0f;
+	for (int32 k = 1; k < MoodSamples; ++k)
 	{
-		return 0.0f;
+		const float Age = k * MoodStep;
+		if (Age <= PrevAge)
+		{
+			continue;
+		}
+		const float M = Mood(k);
+		if ((M > Threshold) != bAbove)
+		{
+			Since = PrevAge + (Threshold - PrevMood) / (M - PrevMood) * (Age - PrevAge) - Delay;
+			break;
+		}
+		PrevAge = Age;
+		PrevMood = M;
 	}
-	return Now > Was ? (Now - Threshold) / (Now - Was) : (Was - Threshold) / (Was - Now);
+	if (Since < 0.0f)
+	{
+		return bAbove ? 1.0f : 0.0f;
+	}
+	const float Gone = FMath::Clamp(Since / Rise, 0.0f, 1.0f);
+	return bAbove ? Gone : 1.0f - Gone;
 }
 
 void AColosseumCrowd::BeginPlay()
 {
 	Super::BeginPlay();
+	// the film: the game mode sets the crowd's clock each frame (SetFilmClock), so the crowd ticks after it
+	FString FilmFile;
+	if (FParse::Value(FCommandLine::Get(), TEXT("ColosseumFilm="), FilmFile))
+	{
+		if (AGameModeBase* Mode = GetWorld()->GetAuthGameMode())
+		{
+			AddTickPrerequisiteActor(Mode);
+		}
+	}
 	UStaticMesh* Card = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Runtime/CrowdCard.CrowdCard"));
 	UMaterialInterface* Base = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Runtime/M_Crowd.M_Crowd"));
 	FString File = TEXT("seats.bin");
@@ -173,6 +209,11 @@ void AColosseumCrowd::BeginPlay()
 	{
 		Material->SetScalarParameterValue(TEXT("Opacity"), Tune);
 	}
+	// -ColosseumCrowdLegs=0: the cards' legs left in the seat's stone before the hand-over, as before 2026-12-18 (crowd_look.py)
+	if (FParse::Value(FCommandLine::Get(), TEXT("ColosseumCrowdLegs="), Tune))
+	{
+		Material->SetScalarParameterValue(TEXT("Legs"), Tune);
+	}
 	// -ColosseumCrowdSolid=: the full look's figures thinned to this share of their pixels (1: whole), cards and near figures
 	FParse::Value(FCommandLine::Get(), TEXT("ColosseumCrowdSolid="), Solid);
 	Material->SetScalarParameterValue(TEXT("Solid"), Solid);
@@ -180,17 +221,21 @@ void AColosseumCrowd::BeginPlay()
 	Seats = Bytes.Num() / sizeof(FSeat);
 	// How the full look's audience really sits (tools/crowd_places.py): per seat a shift along the row and fore and
 	// aft (cm), a turn (degrees) and whether the place is empty. -ColosseumCrowdGrid: everyone on his grid place.
+	// Since 2026-12-18 also the drop of the tread under the feet (m), worked out there for each place (the front row
+	// of the first tier stands on the podium's step, 0.60 m down); a file without it takes the drop by tier.
 	struct FPlace
 	{
-		float Along, Fore, Turn, Empty;
+		float Along, Fore, Turn, Empty, Drop;
 	};
 	TArray<uint8> PlaceBytes;
-	const FPlace* PlacesOf = nullptr;
+	const uint8* PlacesOf = nullptr;
+	int32 PlaceStride = 0;
 	if (bFull && !FParse::Param(FCommandLine::Get(), TEXT("ColosseumCrowdGrid")) && File == TEXT("seats.bin")
 		&& FFileHelper::LoadFileToArray(PlaceBytes, *(FPaths::ProjectContentDir() / TEXT("Data") / TEXT("crowd_places.bin")), FILEREAD_Silent)
-		&& PlaceBytes.Num() == Seats * static_cast<int32>(sizeof(FPlace)))
+		&& (PlaceBytes.Num() == Seats * 20 || PlaceBytes.Num() == Seats * 16))
 	{
-		PlacesOf = reinterpret_cast<const FPlace*>(PlaceBytes.GetData());
+		PlacesOf = PlaceBytes.GetData();
+		PlaceStride = PlaceBytes.Num() / Seats;
 	}
 
 	const int32 NumGroups = Wedges * Tiers * Shares;
@@ -224,7 +269,9 @@ void AColosseumCrowd::BeginPlay()
 			bMirror = Class > 2 && FMath::Frac(S.Random * 5.37f + 0.11f) > 0.5f;
 			if (PlacesOf)
 			{
-				const FPlace& P = PlacesOf[i];
+				FPlace P{0.0f, 0.0f, 0.0f, 0.0f, Drop};
+				FMemory::Memcpy(&P, PlacesOf + i * PlaceStride, PlaceStride);
+				Drop = P.Drop;
 				if (P.Empty > 0.5f)
 				{
 					continue;                    // an empty place, at every quality
@@ -455,31 +502,73 @@ void AColosseumCrowd::SetMood(float Excitement, float WaveAngle, float WaveStren
 	{
 		// the first mood is taken as it is: nothing to ease from
 		bMoodSet = true;
-		ShownQuick = ShownSlow = WasQuick = WasSlow = Excitement;
-		ShownWave = WasWave = WaveStrength;
-		WasWaveAngle = WaveAngle;
+		ShownQuick = ShownSlow = Excitement;
+		ShownWave = WaveStrength;
 		MoodHistory.Reset();
+		for (FMoodSample& M : MoodAgo)
+		{
+			M = {0.0f, Excitement, Excitement, WaveAngle, WaveStrength};
+		}
 	}
+}
+
+void AColosseumCrowd::SetFilmClock(float Seconds, int32 Frame)
+{
+	bFilmClock = true;
+	FilmSeconds = Seconds;
+	FilmFrame = Frame;
 }
 
 void AColosseumCrowd::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	// The crowd's clock. In the film it is the film's own (the game mode sets it each frame before the crowd ticks):
+	// the engine's time there depends on how many frames the levels took to load, which differs from run to run, and
+	// so did the figures' sway (two renders of a frame differed by 8 levels on average in the low pass at 93 s).
+	// In the game it is the world's time, as the materials' own Time was.
+	float Dt;
+	int32 Frame;
+	if (bFilmClock)
+	{
+		if (!bFilmClockSet)
+		{
+			// from the world's time to the film's: the mood's samples start again (the followers go on)
+			bFilmClockSet = true;
+			Clock = ClockWas = FilmSeconds;
+			MoodHistory.Reset();
+		}
+		ClockWas = Clock;
+		Clock = FilmSeconds;
+		Dt = FMath::Clamp(static_cast<float>(Clock - ClockWas), 0.0f, 0.1f);
+		Frame = FilmFrame;
+	}
+	else
+	{
+		ClockWas = Clock;
+		Clock = GetWorld()->GetTimeSeconds();
+		Dt = FMath::Min(DeltaSeconds, 0.1f);
+		Frame = static_cast<int32>(GFrameCounter % 100000);
+	}
 	// The crowd follows the arena's mood eased: a blow raises the excitement at once (by 0.12 to 0.55), and shown as
 	// it is a large part of the stands stood up within one frame. Two followers, a quick and a slow one; each seat
 	// reads its own mix (its lag), so the cheering spreads over a second or two. The wave's strength is eased too.
 	// (-ColosseumCrowdInstant: no easing and no time to rise, as it was.)
-	const float Dt = FMath::Min(DeltaSeconds, 0.1f);
 	static const bool bInstant = FParse::Param(FCommandLine::Get(), TEXT("ColosseumCrowdInstant"));   // as it was: for a before and after
 	ShownQuick = bInstant ? MoodExcitement : Follow(ShownQuick, MoodExcitement, Dt, 0.9f);
 	ShownSlow = bInstant ? MoodExcitement : Follow(ShownSlow, MoodExcitement, Dt, 2.4f);
 	ShownWave = bInstant ? MoodWaveStrength : Follow(ShownWave, MoodWaveStrength, Dt, 0.7f);
-	// the mood RiseSeconds ago
-	MoodClock += Dt;
-	MoodHistory.Add({MoodClock, ShownQuick, ShownSlow, MoodWaveAngle, ShownWave});
-	const float Then = MoodClock - RiseSeconds;
+	// the mood over the last second, sampled MoodStep apart for the materials (each seat reads it at its own delay)
+	const float Now = static_cast<float>(Clock);
+	if (MoodHistory.IsEmpty() || Dt > 0.0f)
+	{
+		MoodHistory.Add({Now, ShownQuick, ShownSlow, MoodWaveAngle, ShownWave});
+	}
+	else
+	{
+		MoodHistory.Last() = {Now, ShownQuick, ShownSlow, MoodWaveAngle, ShownWave};
+	}
 	int32 Old = 0;
-	while (Old + 1 < MoodHistory.Num() && MoodHistory[Old + 1].Time <= Then)
+	while (Old + 1 < MoodHistory.Num() && MoodHistory[Old + 1].Time <= Now - MoodStep * MoodSamples)
 	{
 		++Old;
 	}
@@ -487,23 +576,44 @@ void AColosseumCrowd::Tick(float DeltaSeconds)
 	{
 		MoodHistory.RemoveAt(0, Old, EAllowShrinking::No);
 	}
-	const FMoodSample& A = MoodHistory[0];
-	const FMoodSample& B = MoodHistory[FMath::Min(1, MoodHistory.Num() - 1)];
-	const float Part = B.Time > A.Time ? FMath::Clamp((Then - A.Time) / (B.Time - A.Time), 0.0f, 1.0f) : 0.0f;
-	WasQuick = bInstant ? ShownQuick : FMath::Lerp(A.Quick, B.Quick, Part);
-	WasSlow = bInstant ? ShownSlow : FMath::Lerp(A.Slow, B.Slow, Part);
-	WasWave = bInstant ? ShownWave : FMath::Lerp(A.Wave, B.Wave, Part);
-	WasWaveAngle = bInstant ? MoodWaveAngle : A.WaveAngle + FMath::FindDeltaAngleRadians(A.WaveAngle, B.WaveAngle) * Part;
+	int32 J = MoodHistory.Num() - 1;
+	for (int32 k = 0; k < MoodSamples; ++k)
+	{
+		const float Then = Now - k * MoodStep;
+		while (J > 0 && MoodHistory[J].Time > Then + 1e-4f)
+		{
+			--J;
+		}
+		const FMoodSample& A = MoodHistory[J];
+		const FMoodSample& B = MoodHistory[FMath::Min(J + 1, MoodHistory.Num() - 1)];
+		const float Part = (bInstant || B.Time <= A.Time) ? 0.0f : FMath::Clamp((Then - A.Time) / (B.Time - A.Time), 0.0f, 1.0f);
+		const FMoodSample& Src = bInstant ? MoodHistory.Last() : A;
+		MoodAgo[k] = bInstant ? Src : FMoodSample{Then, FMath::Lerp(A.Quick, B.Quick, Part), FMath::Lerp(A.Slow, B.Slow, Part),
+			A.WaveAngle + FMath::FindDeltaAngleRadians(A.WaveAngle, B.WaveAngle) * Part, FMath::Lerp(A.Wave, B.Wave, Part)};
+	}
+	const float Seconds = static_cast<float>(FMath::Fmod(Clock, 3600.0));       // as the sway's phases: float time
+	const float SecondsWas = static_cast<float>(FMath::Fmod(ClockWas, 3600.0));
 	if (Material)
 	{
-		Material->SetScalarParameterValue(TEXT("ExcitementWas"), WasQuick);
-		Material->SetScalarParameterValue(TEXT("ExcitementSlowWas"), WasSlow);
-		Material->SetScalarParameterValue(TEXT("WaveAngleWas"), WasWaveAngle);
-		Material->SetScalarParameterValue(TEXT("WaveStrengthWas"), WasWave);
+		for (int32 k = 0; k < MoodSamples; ++k)
+		{
+			static const FName Names[MoodSamples] = {TEXT("Mood0"), TEXT("Mood1"), TEXT("Mood2"), TEXT("Mood3"), TEXT("Mood4"), TEXT("Mood5"),
+				TEXT("Mood6"), TEXT("Mood7"), TEXT("Mood8"), TEXT("Mood9"), TEXT("Mood10"), TEXT("Mood11")};
+			const FMoodSample& M = MoodAgo[k];
+			Material->SetVectorParameterValue(Names[k], FLinearColor(M.Quick, M.Slow, M.WaveAngle, M.Wave));
+		}
+		Material->SetScalarParameterValue(TEXT("CrowdTime"), Seconds);
+		Material->SetScalarParameterValue(TEXT("CrowdFrame"), static_cast<float>(((Frame % 173) + 173) % 173));
+		// the old look's cards (build_scene.py: crowd_material) read the mood now only
 		Material->SetScalarParameterValue(TEXT("Excitement"), ShownQuick);
-		Material->SetScalarParameterValue(TEXT("ExcitementSlow"), ShownSlow);
 		Material->SetScalarParameterValue(TEXT("WaveAngle"), MoodWaveAngle);
 		Material->SetScalarParameterValue(TEXT("WaveStrength"), ShownWave);
+	}
+	for (UMaterialInstanceDynamic* M : NearMaterials)
+	{
+		M->SetScalarParameterValue(TEXT("CrowdTime"), Seconds);
+		M->SetScalarParameterValue(TEXT("CrowdTimeWas"), SecondsWas);
+		M->SetScalarParameterValue(TEXT("CrowdFrame"), static_cast<float>(((Frame % 173) + 173) % 173));
 	}
 	if (bShown && NearKinds.Num() > 0)
 	{
@@ -546,6 +656,12 @@ void AColosseumCrowd::UpdateNear(float DeltaSeconds)
 	// n-th nearest seat changes smoothly as the camera moves, so a seat joins or leaves the meshes only
 	// where its mesh is invisible (film1 frame 4231: a fixed fade with a capped set made them pop).
 	float Cut = NearReach - 50.0f;
+	static const bool bLog = FParse::Param(FCommandLine::Get(), TEXT("ColosseumCrowdLog"));   // the hand-over per frame, to the log
+	if (bLog)
+	{
+		UE_LOG(LogTemp, Display, TEXT("ColosseumCrowd near: %d seats within %.0f cm, cut %.0f cm"), Found.Num(), NearReach,
+			Found.Num() > MaxNear ? FMath::Min(Cut, Found[MaxNear].Key) : Cut);
+	}
 	if (Found.Num() > MaxNear)
 	{
 		Cut = FMath::Min(Cut, Found[MaxNear].Key);
@@ -567,9 +683,9 @@ void AColosseumCrowd::UpdateNear(float DeltaSeconds)
 		M->SetScalarParameterValue(TEXT("NearWidth"), Width);
 	}
 	// A spectator rising to cheer: in the old look the mesh at rest fades into the cheering one as the cards blend.
-	// In the full look the mesh at rest gives way to the standing one early in the rise (the two exist together
-	// only about that moment), and the standing one grows from a crouch to its height (the materials do that
-	// from the weight given here, as the cards do).
+	// In the full look the mesh at rest gives way to the standing one early in the rise (at cheer 0.3; the two exist
+	// together around it), and the standing one grows from a crouch to its height (the materials do that from the weight
+	// given here, as the cards do).
 	const int32 Total = AllSeats.Num();
 	TArray<TPair<int32, float>> Shown;
 	for (const TPair<float, int32>& F : Found)
@@ -583,11 +699,12 @@ void AColosseumCrowd::UpdateNear(float DeltaSeconds)
 			Rest = S.Kind * 2;
 			Up = S.Kind * 2 + 1;
 		}
-		if (Cheer < (bFull ? 0.36f : 0.99f))
+		// the full look: both meshes around the swap between them (cheer 0.3, crowd_look.py: SWAP_HLSL)
+		if (Cheer < (bFull ? 0.46f : 0.99f))
 		{
 			Shown.Emplace(Rest * Total + F.Value, 1.0f - Cheer);
 		}
-		if (Cheer > (bFull ? 0.24f : 0.01f))
+		if (Cheer > (bFull ? 0.14f : 0.01f))
 		{
 			Shown.Emplace(Up * Total + F.Value, Cheer);
 		}

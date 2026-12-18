@@ -90,26 +90,38 @@ events += [("bout", 46)]
 # The fight shots (6, 7, 9) are tighter across in landscape (land=40), or the pair stand small in a field of sand
 # 6 (46-62): round the lead pair, murmillo and thraex, as they fight before the box; a blow lands (56)
 c = HOME[0]
+# After the thraex's kick (57.5) the murmillo falls straight back, about 2 m to the north-west, and lies there till
+# about 61. The keys at 58.9 and 61.5 aim 1.1 m his way and open the portrait frame (80 and 74), so he stays in it
+# as he falls and gets up; the landscape frame keeps its angle (land). (The engine draws a portrait key's angle much
+# tighter than written here: tan(vertical / 2) = 0.75 tan(hfov(v) / 2), about 26 degrees for 58, 37 for 80)
+AIM6 = {4: (-0.8, 0.8, 80), 5: (-0.8, 0.8, 74)}
 for i in range(6):
-    key(48.5 + i * 2.6, around(c, 9.0, -80 + i * 36, 2.6 + 0.3 * math.sin(i)), (c[0], c[1], 1.1), 58, land=40)
+    dx, dy, v = AIM6.get(i, (0.0, 0.0, 58))
+    key(48.5 + i * 2.6, around(c, 9.0, -80 + i * 36, 2.6 + 0.3 * math.sin(i)), (c[0] + dx, c[1] + dy, 1.1), v, land=40)
 events += [("follow", 46, 62, "both", *c, 0), ("hit", 56, 0)]
 
 # 7 (62-74): rising west to the net fighter and the secutor; he casts the net (66) and the camera circles them
 c = HOME[1]
 key(63.5, (-8, -6, 4.5), (-20, -3, 1.6), 60, land=38)
+# disarmed (66.3), the secutor falls back to the north; the key at 67.9 aims 0.5 m his way, wider in portrait (70)
 for i in range(4):
-    key(65.5 + i * 2.4, around(c, 9.5, -10 - i * 40, 2.6), (c[0], c[1], 1.1), 58, land=34)
+    dx, dy, v = (0.0, 0.5, 70) if i == 1 else (0.0, 0.0, 58)
+    key(65.5 + i * 2.4, around(c, 9.5, -10 - i * 40, 2.6), (c[0] + dx, c[1] + dy, 1.1), v, land=34)
 events += [("follow", 63, 74, "both", *c, 1), ("hit", 64, 1)]
 
 # 8 (74-82): up and across the whole arena, all four pairs below: from the west end high along the long axis
 key(76, (-40, -3, 16), (0, 0, 0), 66)
 key(79, (-10, 6, 22), (25, -2, 0), 68)
 key(81.5, (12, 3, 9), (23.5, -2.5, 1.2), 62)
-events += [("follow", 80, 86, "both", *HOME[2], 2), ("hit", 81.5, 2)]
+# (the follow runs on to 88, past the turn away at 86.8: ended at 86, it let go of the pair as the murmillo was
+# barged off to the north and fell, and the camera swung off them)
+events += [("follow", 80, 88, "both", *HOME[2], 2), ("hit", 81.5, 2)]
 
-# 9 (82-86): the hoplomachus and his murmillo at the east end, the spear's reach
-key(84, (15.5, -8, 2.6), (23.5, -2.5, 1.2), 58, land=40)
-key(86, (17, 3, 2.8), (23.5, -2.5, 1.2), 58, land=40)
+# 9 (82-87): the hoplomachus and his murmillo at the east end, the spear's reach
+# the hoplomachus barges the murmillo (84.5), who falls to the north-east: the aim leads 1.4 m his way, the portrait
+# frame opens (70, 84), and the turn away comes at 86.8, not 86, so he is seen lying
+key(84, (15.5, -8, 2.6), (24.5, -1.5, 1.2), 70, land=40)
+key(86.8, (17, 3, 2.8), (24.5, -1.5, 1.2), 84, land=40)
 
 # 10 (86-98): up over the front rows on the north side and low over the crowd, up the tiers
 key(88.5, (14, 10, 5.5), (12, 40, 11), 72)

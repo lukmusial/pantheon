@@ -333,6 +333,10 @@ void AColosseumGameMode::TickFilm()
 	const int32 Frame = FilmTick - FilmWarmFrames;
 	const float T = FMath::Max(Frame, 0) / FilmFps;
 	AColosseumFigure::SetClockAll(GetWorld(), T);
+	if (AColosseumCrowd* Crowd = Time ? Time->GetCrowd() : nullptr)
+	{
+		Crowd->SetFilmClock(Frame / FilmFps, Frame);   // its sway, gestures, mood and rising (the warm-up included)
+	}
 	if (T > Film.Last().Time || (FilmEnd >= 0.0f && T > FilmEnd))
 	{
 		FFileHelper::SaveStringToFile(Cues, *(FilmDir / TEXT("cues.csv")));

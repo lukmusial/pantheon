@@ -112,6 +112,9 @@ private:
 	bool bWeaponPasses = false;                          // the weapon passing the other man's kit (a landing blow)
 	TArray<TObjectPtr<UShapeComponent>> ShieldShapes;    // the board's body and its welded shapes
 	bool bBoardLoose = false;                            // the board laid down: clear of his own body
+	bool bWeaponLoose = false;                           // the weapon struck from his hand (or just taken up again): solid to nothing
+	bool bLegsPassBoard = false;                         // his legs pass his own board (down, or the board laid down)
+	float WeaponHold = 0.0f;                             // taken up again: how long it stays clear of everything
 	float TakeUpTime = 0.0f;                             // how long the board has been on its way down to the sand or back up to the fist
 	FTransform GripRel = FTransform::Identity;           // the board in the fist as gripped (the weld's own hold)
 	FTransform LetGoAt = FTransform::Identity;           // where the board was let go

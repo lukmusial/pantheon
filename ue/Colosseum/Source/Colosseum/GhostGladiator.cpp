@@ -1159,6 +1159,10 @@ bool AGhostGladiator::EmptyFist(const AColosseumArena::FSkel& S, int32 s)
 	{
 		return s == 1 && S.Net < 0.5f;
 	}
+	if (s == 1 && S.bWeaponLoose)
+	{
+		return true;      // (his weapon struck from his hand)
+	}
 	float BW, BH, BSag, BTh;
 	return s == 0 && S.bShieldDropped && AColosseumArena::GetBoard(S.Kind, BW, BH, BSag, BTh);
 }
@@ -1822,7 +1826,8 @@ void AGhostGladiator::Solve(const AColosseumArena::FSkel& S)
 	}
 	if (Weapon && !bRet)
 	{
-		const FVector Fist = ComponentToWorld.TransformPosition(CS[Arm[1].C].TransformPosition(FistLocalPos[1]));
+		// (struck from his hand, the weapon is where its flight has it: its grip at WeaponAt, Blade and BladeEdge its turn)
+		const FVector Fist = S.bWeaponLoose ? S.WeaponAt : ComponentToWorld.TransformPosition(CS[Arm[1].C].TransformPosition(FistLocalPos[1]));
 		const FVector FingerW = Turn.RotateVector(CS[Arm[1].C].GetRotation().RotateVector(RefCS[Arm[1].C].GetRotation().UnrotateVector(RefFinger[1])));
 		// along the fist's grip as posed (the fist's turn may be limited a moment behind the figure's blade)
 		const FVector GripW = Turn.RotateVector((CS[Arm[1].C].GetRotation() * RefCS[Arm[1].C].GetRotation().Inverse()).RotateVector(RefThumb[1])).GetSafeNormal();
@@ -1836,7 +1841,7 @@ void AGhostGladiator::Solve(const AColosseumArena::FSkel& S)
 		const bool bSpear = KitKind == AColosseumArena::EKind::Hoplomachus;
 		// (the spear as the trident above: never more than 25 degrees off the figure's own)
 		FVector Along = Clear(bSpear ? WithinOf(GripW * ShaftSign[1], S.Blade, 25.0f) : GripW, Fist, bSpear ? 130.0f : 47.0f, bSpear ? 65.0f : 9.0f, bSpear ? 2.0f : 1.5f, bSpear ? 1.4f : 3.0f);
-		if (bPhys && !bRefPose)
+		if ((bPhys || S.bWeaponLoose) && !bRefPose)
 		{
 			// (through the physics rig: the blade where its body is, and edge on as it is)
 			Along = S.Blade.GetSafeNormal();
@@ -1849,7 +1854,7 @@ void AGhostGladiator::Solve(const AColosseumArena::FSkel& S)
 		// round the edge, each point need only keep off the board. The deepest point moves, a few times over.
 		FQuat BladeFixT = FQuat::Identity;
 		float BW, BH, BSag, BTh;
-		if (Shield && !bRefPose && !bPhys && !S.bShieldDropped && AColosseumArena::GetBoard(KitKind, BW, BH, BSag, BTh))
+		if (Shield && !bRefPose && !bPhys && !S.bShieldDropped && !S.bWeaponLoose && AColosseumArena::GetBoard(KitKind, BW, BH, BSag, BTh))
 		{
 			const FVector Bf = S.ShieldF.GetSafeNormal(), Bu = S.ShieldU.GetSafeNormal(), Br = FVector::CrossProduct(Bu, Bf).GetSafeNormal();
 			const FVector Bc = FistAt(0) + Bf * 5.0f;
