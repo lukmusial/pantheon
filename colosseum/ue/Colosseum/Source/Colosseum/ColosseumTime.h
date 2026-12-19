@@ -40,6 +40,13 @@ public:
 	bool IsSwitching() const { return Stage != EStage::Idle; }
 	bool IsReady() const;
 
+	/** The state changed (SetPast, or a switch's swap). */
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnState, bool /*bPast*/);
+	FOnState OnStateChanged;
+	/** During a switch, right after the swap: the new state is visible and collides, the old picture still covers it
+	 * (the walk-through moves the visitor onto free floor here). */
+	FSimpleMulticastDelegate OnSwapped;
+
 	/** Frames Lumen gets behind the frozen picture, and how long the wave takes. */
 	int32 SettleFrames = 14;
 	float WaveSeconds = 1.1f;

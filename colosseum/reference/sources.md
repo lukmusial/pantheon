@@ -193,3 +193,8 @@ the licences above.
 ## Left out on purpose
 Two complete models made from Google Earth pictures (Sketchfab "rjgarnicap", Zenodo 10345265): the uploader's
 licence probably does not cover Google's images.
+
+## The hidden tile mosaics (walk-through, 2026-12-19)
+The twenty pixel creatures (shared/blender/invaders.py, placed by reference/invaders.json) are drawn for this
+project. They copy no real artist's mosaics and use no outside assets. The chime that marks a find is made in code
+(AMonumentsInvaders).

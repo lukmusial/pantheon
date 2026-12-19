@@ -1,0 +1,19 @@
+# Walking spots of the walk-through (2026-12-19): eye 1.48 m over the floor, the visitor's 90 degree view, for the
+# cost of walking against the built-in film views (ue/bench.sh <out> -ColosseumViews=tools/views/walk.txt).
+# name state ghosts eye x y z, target x y z (Blender metres), field of view
+w_corridor past 1 10 72.3 1.48 -12 72 3 90
+w_corridor ruin 0 10 72.3 1.48 -12 72 3 90
+w_stairs past 1 17.5 64 1.48 24 50 4 90
+w_landing past 1 -48.66 33.14 7.36 -46.86 31.49 7.4 90
+w_second past 1 -56.27 48.23 13.23 -52.61 48.05 13.9 90
+w_second ruin 0 -24.01 63.31 13.23 -20.64 61.72 13.6 90
+w_door past 1 -64.28 -8.08 13.8 -40 -2 10 90
+w_seats past 1 -14 -44.5 15.78 6 20 8 90
+w_third past 1 -49.56 -60.53 24.68 -51.05 -56.91 25.0 90
+w_terrace ruin 0 -12 -47.5 13.23 10 20 8 90
+w_arena past 1 -20 -4 1.48 30 12 14 90
+w_arena ruin 0 26 4 1.54 -30 0 9 90
+w_cellar ruin 0 -20 0 -4.72 20 0.5 -3 90
+w_hypogeum past 1 -9 -6.5 1.53 9 -6.5 0 90
+w_piazza ruin 0 35 104 1.0 0 60 20 90
+w_arch ruin 0 -118.65 -101.32 1.08 -115.1 -92.5 8 90

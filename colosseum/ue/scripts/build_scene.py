@@ -23,13 +23,14 @@ sys.path.insert(0, HERE)
 import material_lib as ml  # noqa: E402
 import emperor  # noqa: E402
 import gladiator_look  # noqa: E402
+import invaders  # noqa: E402
 import crowd_look  # noqa: E402
 import sound  # noqa: E402
 import fountain  # noqa: E402
 import clouds  # noqa: E402
 
 assets, tools, mel = ml.assets, ml.tools, ml.mel
-WHAT = os.environ.get("COLOSSEUM_BUILD", "").split() or ["runtime", "statues", "emperor", "sound", "past", "ruin", "shared"]
+WHAT = os.environ.get("COLOSSEUM_BUILD", "").split() or ["runtime", "statues", "emperor", "sound", "past", "ruin", "shared", "invaders"]
 # The audience's look: real figures, filled, lit and coloured (crowd_look.py), unless CROWD_LOOK=0 asks for the old
 # capsule ghosts (crowd_material, near_ghost_material below).
 CROWD_LOOK = os.environ.get("CROWD_LOOK", "C").upper()
@@ -850,6 +851,8 @@ def main():
         statue_material()
     if "shared" in WHAT:
         shared_map(actors)
+    if "invaders" in WHAT:
+        invaders.invader_assets()
     log("done: " + " ".join(WHAT))
 
 

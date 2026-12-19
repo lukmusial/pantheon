@@ -1,4 +1,7 @@
 // Spawns the time switch. Keys: T past / ruin, G ghosts, 1 2 3 crowd of 50, 75 or 100 %.
+// The walk-through: the visitor (AColosseumVisitor, walking and flying), the help overlay and the hidden tile
+// mosaics (the shared Monuments plugin). Film and bench keep the plain flying camera (ADefaultPawn).
+// -ColosseumWalkTest=<folder>: collision and switch tests in both states (AColosseumWalkTests).
 // -ColosseumBench=<folder>: measures fixed viewpoints with and without ghosts, films two switches, quits.
 // -ColosseumFilm=<file>: flies a scripted camera path, saves every frame and a cue sheet for the sound, quits
 // (see LoadFilm).
@@ -11,6 +14,7 @@
 
 class AColosseumSound;
 class AColosseumTime;
+class AMonumentsInvaders;
 
 UCLASS()
 class COLOSSEUM_API AColosseumGameMode : public AGameModeBase
@@ -22,6 +26,7 @@ public:
 
 	virtual void Tick(float DeltaSeconds) override;
 	virtual void RestartPlayer(AController* NewPlayer) override;
+	virtual void InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage) override;
 
 protected:
 	virtual void BeginPlay() override;
@@ -87,7 +92,12 @@ private:
 	TObjectPtr<AColosseumTime> Time;
 	UPROPERTY()
 	TObjectPtr<AColosseumSound> Sound;
+	UPROPERTY()
+	TObjectPtr<AMonumentsInvaders> Invaders;
 	bool bFilmRecording = false;
+	/** Neither film nor bench: the walk-through with the visitor. */
+	bool bWalk = true;
+	void StartWalk();
 
 	FString BenchDir;
 	TArray<FStep> Steps;

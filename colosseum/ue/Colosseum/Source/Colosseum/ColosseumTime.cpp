@@ -137,8 +137,13 @@ void AColosseumTime::ApplyVisibility()
 
 void AColosseumTime::SetPast(bool bInPast)
 {
+	const bool bChanged = bPast != bInPast;
 	bPast = bInPast;
 	ApplyVisibility();
+	if (bChanged)
+	{
+		OnStateChanged.Broadcast(bPast);
+	}
 }
 
 void AColosseumTime::SetGhosts(bool bOn)
@@ -209,6 +214,7 @@ void AColosseumTime::Tick(float DeltaSeconds)
 		{
 			SetPast(!bPast);
 			GetWorld()->FlushLevelStreaming(EFlushLevelStreamingType::Visibility);   // one hitch, behind the frozen picture
+			OnSwapped.Broadcast();
 			UE_LOG(LogTemp, Display, TEXT("Colosseum: copied and swapped after %.2f s"), FPlatformTime::Seconds() - SwitchStart);
 		}
 		if (StageFrames > 2 && IsReady())

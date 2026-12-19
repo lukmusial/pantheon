@@ -1,0 +1,568 @@
+{
+ "note": "The twenty hidden tile mosaics of the walk-through. Blender metres (Z up, arena floor 0): the mosaic's centre on its wall, the wall's outward normal, the picture's up, a place to stand (feet) from which it is found, whether that needs flying, a hint, and what it is fixed to. The game puts them up at run time (AMonumentsInvaders, shared/ue/Plugins/Monuments); meshes: shared/blender/invaders.py; ue/build.sh invaders imports them and copies this file to Content/Data. Placed with the walk tests' probe (-ColosseumProbe=).",
+ "slot": "ColosseumInvaders",
+ "mesh_path": "/Game/Invaders/",
+ "radius": 5.0,
+ "invaders": [
+  {
+   "name": "Amphora",
+   "design": "amphora",
+   "state": "past",
+   "position": [
+    -51.053,
+    -56.909,
+    24.994
+   ],
+   "normal": [
+    -0.4821,
+    -0.8761,
+    0.0
+   ],
+   "up": [
+    0,
+    0,
+    1
+   ],
+   "from": [
+    -49.562,
+    -60.529,
+    23.2
+   ],
+   "fly": false,
+   "hint": "In 130 AD: the top ring corridor, south-west, under the timber gallery",
+   "on": "Past_Second_26"
+  },
+  {
+   "name": "Dolphin",
+   "design": "delphinus",
+   "state": "past",
+   "position": [
+    -44.888,
+    -15.171,
+    1.642
+   ],
+   "normal": [
+    0.898,
+    0.44,
+    0.0
+   ],
+   "up": [
+    0,
+    0,
+    1
+   ],
+   "from": [
+    -42.051,
+    -14.923,
+    0.0
+   ],
+   "fly": false,
+   "hint": "In 130 AD: in the narrow ring passage just behind the arena wall, west",
+   "on": "Past_Radial_22"
+  },
+  {
+   "name": "Eagle",
+   "design": "aquila",
+   "state": "past",
+   "position": [
+    -30.85,
+    73.562,
+    1.654
+   ],
+   "normal": [
+    -0.3,
+    0.9539,
+    0.0
+   ],
+   "up": [
+    0,
+    0,
+    1
+   ],
+   "from": [
+    -31.576,
+    76.082,
+    -0.5
+   ],
+   "fly": false,
+   "hint": "In 130 AD: outside, on a pier of the ground-floor arcade, north-west, beside its half-column",
+   "on": "Past_Outer_12"
+  },
+  {
+   "name": "Laurel",
+   "design": "laurel",
+   "state": "past",
+   "position": [
+    -16.378,
+    -73.977,
+    13.885
+   ],
+   "normal": [
+    0.119,
+    0.9929,
+    0.0
+   ],
+   "up": [
+    0,
+    0,
+    1
+   ],
+   "from": [
+    -12.904,
+    -72.128,
+    11.75
+   ],
+   "fly": false,
+   "hint": "In 130 AD: the second-floor corridor by the emperor's south entrance, on the inside of the outer wall",
+   "on": "Past_Outer_29"
+  },
+  {
+   "name": "Mask",
+   "design": "persona",
+   "state": "past",
+   "position": [
+    -47.426,
+    32.012,
+    7.386
+   ],
+   "normal": [
+    -0.6309,
+    0.7759,
+    0.0
+   ],
+   "up": [
+    0,
+    0,
+    1
+   ],
+   "from": [
+    -48.664,
+    33.137,
+    5.875
+   ],
+   "fly": false,
+   "hint": "In 130 AD: halfway up a stair from the ground to the second floor, north-west",
+   "on": "Past_Radial_15"
+  },
+  {
+   "name": "Murmillo",
+   "design": "murmillo",
+   "state": "past",
+   "position": [
+    34.144,
+    -64.77,
+    2.284
+   ],
+   "normal": [
+    0.36,
+    -0.933,
+    0.0
+   ],
+   "up": [
+    0,
+    0,
+    1
+   ],
+   "from": [
+    37.906,
+    -65.944,
+    0.0
+   ],
+   "fly": false,
+   "hint": "In 130 AD: the ground-floor ring corridor, south-east, on a pier of the inner arcade",
+   "on": "Past_Second_33"
+  },
+  {
+   "name": "Retiarius",
+   "design": "retiarius",
+   "state": "past",
+   "position": [
+    29.394,
+    33.721,
+    0.845
+   ],
+   "normal": [
+    -0.8468,
+    0.5319,
+    0.0
+   ],
+   "up": [
+    0,
+    0,
+    1
+   ],
+   "from": [
+    27.979,
+    34.313,
+    -0.0
+   ],
+   "fly": false,
+   "hint": "In 130 AD: low on a wall of a passage under the seats, north-east",
+   "on": "Past_Radial_6"
+  },
+  {
+   "name": "She-wolf",
+   "design": "lupa",
+   "state": "past",
+   "position": [
+    -138.311,
+    30.0,
+    0.977
+   ],
+   "normal": [
+    -0.9999,
+    0.017,
+    0.0
+   ],
+   "up": [
+    0,
+    0,
+    1
+   ],
+   "from": [
+    -142.0,
+    30.0,
+    -0.474
+   ],
+   "fly": false,
+   "hint": "In 130 AD: on the base of the Colossus, the side away from the amphitheatre",
+   "on": "Past_ColossusBase"
+  },
+  {
+   "name": "Shield",
+   "design": "scutum",
+   "state": "past",
+   "position": [
+    -63.903,
+    -9.634,
+    13.271
+   ],
+   "normal": [
+    -0.2071,
+    0.9783,
+    0.0
+   ],
+   "up": [
+    0,
+    0,
+    1
+   ],
+   "from": [
+    -64.281,
+    -8.075,
+    12.316
+   ],
+   "fly": false,
+   "hint": "In 130 AD: in a doorway from the second floor up to the seats, west",
+   "on": "Past_Radial_21"
+  },
+  {
+   "name": "Torch",
+   "design": "fax",
+   "state": "past",
+   "position": [
+    -52.611,
+    48.051,
+    13.886
+   ],
+   "normal": [
+    -0.6029,
+    0.7978,
+    0.0
+   ],
+   "up": [
+    0,
+    0,
+    1
+   ],
+   "from": [
+    -56.273,
+    48.234,
+    11.75
+   ],
+   "fly": false,
+   "hint": "In 130 AD: the second-floor ring corridor, north-west, high on the inner wall",
+   "on": "Past_Third_15"
+  },
+  {
+   "name": "Bat",
+   "design": "bat",
+   "state": "ruin",
+   "position": [
+    -30.0,
+    -12.681,
+    -4.043
+   ],
+   "normal": [
+    0.5391,
+    0.8422,
+    0.0
+   ],
+   "up": [
+    0,
+    0,
+    1
+   ],
+   "from": [
+    -30.0,
+    -9.0,
+    -6.2
+   ],
+   "fly": false,
+   "hint": "Today: high on a cellar wall under the arena's west end",
+   "on": "Ruin_Cellar_0"
+  },
+  {
+   "name": "Cat",
+   "design": "cattus",
+   "state": "ruin",
+   "position": [
+    37.244,
+    -29.663,
+    0.683
+   ],
+   "normal": [
+    0.7539,
+    0.6569,
+    0.0
+   ],
+   "up": [
+    0,
+    0,
+    1
+   ],
+   "from": [
+    38.45,
+    -28.904,
+    0.0
+   ],
+   "fly": false,
+   "hint": "Today: low on a wall of a passage under the old seats, south-east, at a cat's height",
+   "on": "Ruin_Fins_34"
+  },
+  {
+   "name": "Crab",
+   "design": "crab",
+   "state": "ruin",
+   "position": [
+    61.245,
+    49.795,
+    0.519
+   ],
+   "normal": [
+    0.6029,
+    0.7978,
+    0.0
+   ],
+   "up": [
+    0,
+    0,
+    1
+   ],
+   "from": [
+    60.312,
+    53.58,
+    -0.0
+   ],
+   "fly": false,
+   "hint": "Today: the ground-floor ring corridor, north-east, low on a pier",
+   "on": "Ruin_Second_5"
+  },
+  {
+   "name": "Gelato",
+   "design": "gelato",
+   "state": "ruin",
+   "position": [
+    41.136,
+    68.574,
+    1.244
+   ],
+   "normal": [
+    -0.9253,
+    0.3791,
+    0.0
+   ],
+   "up": [
+    0,
+    0,
+    1
+   ],
+   "from": [
+    39.221,
+    69.349,
+    -0.0
+   ],
+   "fly": false,
+   "hint": "Today: inside one of the outer arches on the north side, low on the pier",
+   "on": "Ruin_Outer_7"
+  },
+  {
+   "name": "Lion",
+   "design": "lion",
+   "state": "ruin",
+   "position": [
+    -12.0,
+    1.998,
+    -4.736
+   ],
+   "normal": [
+    0.0382,
+    -0.9993,
+    0.0
+   ],
+   "up": [
+    0,
+    0,
+    1
+   ],
+   "from": [
+    -12.0,
+    1.0,
+    -6.2
+   ],
+   "fly": false,
+   "hint": "Today: down in the cellars under the arena, west of the middle",
+   "on": "Ruin_Cellar_5"
+  },
+  {
+   "name": "Octopus",
+   "design": "octopus",
+   "state": "ruin",
+   "position": [
+    -50.59,
+    -38.827,
+    12.711
+   ],
+   "normal": [
+    0.7897,
+    -0.6135,
+    0.0
+   ],
+   "up": [
+    0,
+    0,
+    1
+   ],
+   "from": [
+    -48.942,
+    -40.071,
+    11.75
+   ],
+   "fly": false,
+   "hint": "Today: up on the terrace over the second floor, south-west, on a stub of wall",
+   "on": "Ruin_Fins_24"
+  },
+  {
+   "name": "Owl",
+   "design": "noctua",
+   "state": "ruin",
+   "position": [
+    0.0,
+    77.85,
+    44.19
+   ],
+   "normal": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "up": [
+    0,
+    0,
+    1
+   ],
+   "from": [
+    -0.0,
+    80.9,
+    44.0
+   ],
+   "fly": true,
+   "hint": "Today: high on the outside of the attic, over the north entrance (fly)",
+   "on": "Ruin_Attic_10"
+  },
+  {
+   "name": "Pigeon",
+   "design": "columba",
+   "state": "ruin",
+   "position": [
+    -118.935,
+    -98.591,
+    1.02
+   ],
+   "normal": [
+    0.2979,
+    -0.9546,
+    0.0
+   ],
+   "up": [
+    0,
+    0,
+    1
+   ],
+   "from": [
+    -118.648,
+    -101.319,
+    -0.396
+   ],
+   "fly": false,
+   "hint": "Today: on the Arch of Constantine, low on a column's pedestal, the side away from the amphitheatre",
+   "on": "Ruin_ArchConstantineMouldings"
+  },
+  {
+   "name": "Snake",
+   "design": "serpens",
+   "state": "ruin",
+   "position": [
+    -20.284,
+    61.788,
+    13.396
+   ],
+   "normal": [
+    -0.179,
+    0.9839,
+    0.0
+   ],
+   "up": [
+    0,
+    0,
+    1
+   ],
+   "from": [
+    -20.636,
+    63.46,
+    11.75
+   ],
+   "fly": false,
+   "hint": "Today: the second-floor corridor, north, on the inner wall",
+   "on": "Ruin_Third_11"
+  },
+  {
+   "name": "Sun",
+   "design": "sol",
+   "state": "ruin",
+   "position": [
+    -92.48,
+    16.901,
+    1.42
+   ],
+   "normal": [
+    -0.9891,
+    0.147,
+    0.0
+   ],
+   "up": [
+    0,
+    0,
+    1
+   ],
+   "from": [
+    -96.158,
+    17.876,
+    -0.5
+   ],
+   "fly": false,
+   "hint": "Today: outside the west end of the standing outer wall, on a half-column of the ground-floor arcade",
+   "on": "Ruin_Parts"
+  }
+ ]
+}

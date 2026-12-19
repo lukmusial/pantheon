@@ -5,6 +5,10 @@
 #include "ColosseumFigure.h"
 #include "ColosseumSound.h"
 #include "ColosseumTime.h"
+#include "ColosseumVisitor.h"
+#include "ColosseumWalkTests.h"
+#include "MonumentsHUD.h"
+#include "MonumentsInvaders.h"
 #include "Components/InputComponent.h"
 #include "EngineUtils.h"
 #include "GameFramework/DefaultPawn.h"
@@ -42,10 +46,79 @@ AColosseumGameMode::AColosseumGameMode()
 	DefaultPawnClass = ADefaultPawn::StaticClass();
 }
 
+void AColosseumGameMode::InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage)
+{
+	Super::InitGame(MapName, Options, ErrorMessage);
+	FString Unused;
+	bWalk = !FParse::Value(FCommandLine::Get(), TEXT("ColosseumFilm="), Unused) && !FParse::Value(FCommandLine::Get(), TEXT("ColosseumBench="), Unused);
+	if (bWalk)
+	{
+		DefaultPawnClass = AColosseumVisitor::StaticClass();
+		HUDClass = AMonumentsHUD::StaticClass();
+	}
+}
+
 void AColosseumGameMode::RestartPlayer(AController* NewPlayer)
 {
+	if (bWalk)
+	{
+		RestartPlayerAtTransform(NewPlayer, AColosseumVisitor::StartTransform());
+		return;
+	}
 	const FVector Eye = ToUnreal(FVector(-20.0, -4.0, 1.7));
 	RestartPlayerAtTransform(NewPlayer, FTransform((ToUnreal(FVector(30.0, 12.0, 14.0)) - Eye).Rotation(), Eye));
+}
+
+void AColosseumGameMode::StartWalk()
+{
+	// the hidden mosaics (reference/invaders.json, copied to Content/Data by ue/build.sh invaders)
+	Invaders = GetWorld()->SpawnActor<AMonumentsInvaders>();
+	Invaders->SlotName = TEXT("ColosseumInvaders");
+	Invaders->Load(FPaths::ProjectContentDir() / TEXT("Data/invaders.json"));
+	Invaders->SetWorldState(Time->IsPast() ? AColosseumVisitor::Past : AColosseumVisitor::Ruin);
+	APlayerController* PC = GetWorld()->GetFirstPlayerController();
+	AColosseumVisitor* Visitor = PC ? Cast<AColosseumVisitor>(PC->GetPawn()) : nullptr;
+	if (Visitor)
+	{
+		Visitor->SetWorldState(Time->IsPast() ? AColosseumVisitor::Past : AColosseumVisitor::Ruin);
+	}
+	TWeakObjectPtr<AColosseumVisitor> WeakVisitor(Visitor);
+	TWeakObjectPtr<AMonumentsInvaders> WeakInvaders(Invaders);
+	Time->OnStateChanged.AddLambda([WeakVisitor, WeakInvaders](bool bPast)
+	{
+		const FName State = bPast ? AColosseumVisitor::Past : AColosseumVisitor::Ruin;
+		if (WeakVisitor.IsValid())
+		{
+			WeakVisitor->SetWorldState(State);
+		}
+		if (WeakInvaders.IsValid())
+		{
+			WeakInvaders->SetWorldState(State);
+		}
+	});
+	// behind the frozen picture of a switch: out of the walls or off the void, onto free floor (or flying)
+	Time->OnSwapped.AddLambda([WeakVisitor]()
+	{
+		if (WeakVisitor.IsValid())
+		{
+			WeakVisitor->StandOnFreeFloor();
+		}
+	});
+	if (PC && PC->MyHUD)
+	{
+		if (AMonumentsHUD* Hud = Cast<AMonumentsHUD>(PC->MyHUD))
+		{
+			TWeakObjectPtr<AColosseumTime> WeakTime(Time);
+			Hud->StatusExtra = [WeakTime]() { return WeakTime.IsValid() && !WeakTime->IsPast() ? FString(TEXT("today")) : FString(TEXT("c. 130 AD")); };
+		}
+	}
+	FString TestDir;
+	if (FParse::Value(FCommandLine::Get(), TEXT("ColosseumWalkTest="), TestDir))
+	{
+		AColosseumWalkTests* Tests = GetWorld()->SpawnActor<AColosseumWalkTests>();
+		Tests->Dir = TestDir;
+		Tests->Time = Time;
+	}
 }
 
 void AColosseumGameMode::BeginPlay()
@@ -99,6 +172,10 @@ void AColosseumGameMode::BeginPlay()
 		if (AColosseumArena* Arena = Time->GetArena())
 		{
 			Arena->StartProgramme();
+		}
+		if (bWalk)
+		{
+			StartWalk();
 		}
 		return;
 	}

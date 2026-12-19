@@ -1,0 +1,12 @@
+# Stills of walking (2026-12-19), for -ColosseumShots= in the walk-through: name x y z lx ly lz [fov [wait]] state=past|ruin
+corridor_past 10 72.3 1.48 -12 72 3 90 3 state=past
+corridor_ruin 10 72.3 1.48 -12 72 3 90 3 state=ruin
+stairs_past -48.36 32.86 7.36 -55.9 39.72 10.6 90 3 state=past
+stairs_ruin 17.5 64 1.48 24 50 4 90 3 state=ruin
+second_past -56.27 48.23 13.23 -40 40 13 90 3 state=past
+door_past -64.28 -8.08 13.8 -40 -2 10 90 3 state=past
+seats_past -14 -44.5 15.78 6 20 8 90 3 state=past
+terrace_ruin -12 -47.5 13.23 10 20 8 90 3 state=ruin
+hypogeum_past -9 -6.5 1.53 9 -6.5 0 90 3 state=past
+cellar_ruin -20 0 -4.72 20 0.5 -3 90 3 state=ruin
+third_past -49.56 -60.53 24.68 -40 -66 25 90 3 state=past

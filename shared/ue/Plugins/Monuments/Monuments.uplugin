@@ -1,0 +1,22 @@
+{
+	"FileVersion": 3,
+	"Version": 1,
+	"VersionName": "0.1",
+	"FriendlyName": "Monuments",
+	"Description": "Shared by the monument walk-throughs: the visitor (walking with collision, flying, zoom, viewpoints), the help overlay, hidden tile mosaics to find, and collision tests (leaks, where one can walk, free floor).",
+	"Category": "Monuments",
+	"CanContainContent": false,
+	"Modules": [
+		{
+			"Name": "Monuments",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
+		}
+	],
+	"Plugins": [
+		{
+			"Name": "EnhancedInput",
+			"Enabled": true
+		}
+	]
+}
