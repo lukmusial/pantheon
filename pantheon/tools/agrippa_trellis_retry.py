@@ -4,16 +4,16 @@ Command (run from any directory):
     tools/venv-gen3d/bin/python -I tools/agrippa_trellis_retry.py
 
 Steps: background-removed photo -> trellis-community/TRELLIS (then microsoft/TRELLIS.2 if the first fails)
--> assets/statues/raw/agrippa_gen3d/agrippa_trellis.glb -> 4-view check with blender/render_preview.py
+-> shared/assets/statues/raw/agrippa_gen3d/agrippa_trellis.glb -> 4-view check with blender/render_preview.py
 -> renders/previews/statues_candidates/agrippa_trellis.png.
 
-Input: assets/statues/raw/agrippa_gen3d/a4_hunyuan21_input_rgba.png (the public-domain photo
-assets/statues/raw/agrippa_photo/agrippa_venice_pd_19c.jpg, cropped and background-removed with rembg/BiRefNet).
+Input: shared/assets/statues/raw/agrippa_gen3d/a4_hunyuan21_input_rgba.png (the public-domain photo
+shared/assets/statues/raw/agrippa_photo/agrippa_venice_pd_19c.jpg, cropped and background-removed with rembg/BiRefNet).
 If that file is missing it is rebuilt from the photo with rembg (downloads a ~1 GB model on first use).
 Only this image is sent to the Space.
 
 Exit codes: 0 success (prints AGRIPPA_OK), 2 quota/queue refusal on every Space tried, 1 any other error.
-Settings and outcome are appended to assets/statues/raw/agrippa_gen3d/agrippa_trellis_log.jsonl.
+Settings and outcome are appended to shared/assets/statues/raw/agrippa_gen3d/agrippa_trellis_log.jsonl.
 """
 import datetime
 import json
@@ -25,8 +25,8 @@ import tempfile
 import time
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
-PHOTO = os.path.join(ROOT, "assets/statues/raw/agrippa_photo/agrippa_venice_pd_19c.jpg")
-OUT_DIR = os.path.join(ROOT, "assets/statues/raw/agrippa_gen3d")
+PHOTO = os.path.join(ROOT, "../shared/assets/statues/raw/agrippa_photo/agrippa_venice_pd_19c.jpg")
+OUT_DIR = os.path.join(ROOT, "../shared/assets/statues/raw/agrippa_gen3d")
 RGBA = os.path.join(OUT_DIR, "a4_hunyuan21_input_rgba.png")
 GLB = os.path.join(OUT_DIR, "agrippa_trellis.glb")
 PREVIEW = os.path.join(ROOT, "renders/previews/statues_candidates/agrippa_trellis.png")

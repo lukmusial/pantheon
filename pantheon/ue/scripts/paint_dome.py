@@ -1,5 +1,5 @@
 """Paint the inner dome as the night sky, in place (no re-import, no level rebuild): builds
-/Game/Materials/M_DomeSky (pantheon_materials.build_dome_sky) and sets it on the mesh
+/Game/Materials/M_DomeSky (material_lib.build_dome_sky) and sets it on the mesh
 /Game/Architecture/Dome_Inner. build_scene.py does the same on a full build. DOME=stucco puts the
 plain stucco back.
 
@@ -13,7 +13,9 @@ import sys
 import unreal
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import pantheon_materials as pm  # noqa: E402
+# the material library shared with the Colosseum (shared/ue/scripts/material_lib.py)
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "shared", "ue", "scripts"))
+import material_lib as pm  # noqa: E402
 
 MESH = "/Game/Architecture/Dome_Inner"
 SKY = "/Game/Materials/M_DomeSky"

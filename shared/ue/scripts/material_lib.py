@@ -1,13 +1,20 @@
-"""Material graphs for the Pantheon level (imported by build_scene.py).
+"""Material graphs shared by the Pantheon and the Colosseum (imported by their ue/scripts/build_scene.py
+and the other level scripts).
 
 - build_stone_master: world-aligned (triplanar) colour, roughness and normal maps with large-scale
-  colour variation; two-sided because the Blender shells have mixed winding.
+  colour variation; two-sided because the Blender shells have mixed winding. ashlar=True adds the
+  masonry joints drawn from the mesh UVs (the Colosseum's blender/kit.py writes them).
 - build_painted_master: UV-mapped painting (fresco or painted decoration) with matte roughness.
 - build_flame: unlit additive camera-facing flame playing a flipbook rendered from a fluid simulation
-  (blender/render_fire_flipbook.py).
+  (shared/blender/render_fire_flipbook.py).
 - build_flicker: light function that makes the fire lights flicker.
 - build_statue_master: marble with subsurface scattering; vertex colour paints over it
-  (RGB = paint colour, A = coverage, written by blender/paint_statues.py).
+  (RGB = paint colour, A = coverage, written by shared/blender/paint_statues.py). look="pantheon"
+  (indoor statues, eyes that can follow the visitor) or look="colosseum" (statues in the sun).
+- The Colosseum's ground, road, foliage, garland, banner and ghost-skin masters follow build_statue_master.
+
+The options default to what the Pantheon used before the two projects shared this file, so its graphs are
+unchanged; the Colosseum passes ashlar=True and look="colosseum" to get its own.
 """
 
 import unreal
@@ -139,7 +146,49 @@ def relief_normal(g, ncall, strength, x, y):
     return g.unary(unreal.MaterialExpressionNormalize, tilted, x + 950, y + 60)
 
 
-def build_stone_master(path):
+def _ashlar(g, base):
+    """The Colosseum's masonry joints, multiplied into the stone colour (build_stone_master(ashlar=True))."""
+    # Ashlar from the mesh's UVs (metres along the ring and up the wall, blender/kit.py): running bond, each block
+    # a little lighter or darker. UVs below -500 mark parts without joints. The line keeps its darkness but
+    # widens to a pixel with distance, so it fades instead of flickering.
+    ash = g.expr(unreal.MaterialExpressionCustom, 3600, 640, output_type=unreal.CustomMaterialOutputType.CMOT_FLOAT3, code="""
+if (UV.x < -500.0 || Mix <= 0.0) return float3(0.0, 0.5, 0.0);
+float row = floor(UV.y / H);
+float u = UV.x + W * (0.5 * frac(row * 0.5) * 2.0 + 0.22 * frac(sin(row * 12.9898) * 43758.5453));
+float col = floor(u / W);
+float du = (0.5 - abs(frac(u / W) - 0.5)) * W, dv = (0.5 - abs(frac(UV.y / H) - 0.5)) * H;
+float fu = max(fwidth(UV.x), 1e-5), fv = max(fwidth(UV.y), 1e-5);
+float lu = saturate(1.0 - (du - 0.5 * L) / max(fu, 0.25 * L)) * saturate(L / fu);
+float lv = saturate(1.0 - (dv - 0.5 * L) / max(fv, 0.25 * L)) * saturate(L / fv);
+float4 rnd = frac(sin(dot(float2(row, col), float2(127.1, 311.7)) + float4(0.0, 1.7, 3.1, 5.9)) * 43758.5453);
+// holes hacked out around the joints for the iron clamps, one block in 1 / Holes
+float hole = 0.0;
+if (rnd.y < Holes)
+{
+    float2 c = float2(W * (0.08 + 0.84 * rnd.z), H * (rnd.w < 0.5 ? 0.10 : 0.90));
+    float2 q = float2(frac(u / W) * W, frac(UV.y / H) * H) - c;
+    float r = 0.035 + 0.050 * rnd.x + 0.008 * sin(atan2(q.y, q.x) * 2.0 + rnd.z * 40.0);
+    hole = saturate((r - length(q * float2(1.0, 0.8))) / max(0.035, max(fu, fv)) + 0.5) * saturate(0.08 / max(fu, fv));
+}
+// single blocks smaller than a pixel would glitter: fade to their average
+return float3(max(lu, lv) * Mix, lerp(0.5, rnd.x, saturate(0.7 * H / fv - 0.4) * saturate(0.7 * W / fu - 0.4)), hole);""")
+    pins = []
+    for n in ("UV", "W", "H", "L", "Mix", "Holes"):
+        pin = unreal.CustomInput()
+        pin.set_editor_property("input_name", n)
+        pins.append(pin)
+    ash.set_editor_property("inputs", pins)
+    g.connect(g.expr(unreal.MaterialExpressionTextureCoordinate, 3300, 640), "", ash, "UV")
+    for n, name, v, y in (("W", "AshlarWidth", 1.7, 700), ("H", "AshlarHeight", 0.6, 760), ("L", "AshlarLine", 0.010, 820), ("Mix", "AshlarMix", 0.0, 880), ("Holes", "HoleAmount", 0.0, 940)):
+        g.connect(g.scalar(name, v, 3300, y), "", ash, n)
+    ash_line, ash_rnd = g.mask(ash, 3750, 640), g.mask(ash, 3750, 720, r=False, g=True)
+    ash_shade = g.add(g.const(1.0, 3750, 800), g.mul(g.add(ash_rnd, g.const(-0.5, 3750, 860), 3900, 760), g.scalar("AshlarVariation", 0.16, 3750, 920), 4050, 780), 4200, 760)
+    base = g.mul(g.mul(base, ash_shade, 4350, 300), g.lerp(g.const(1.0, 4050, 600), g.scalar("AshlarLineShade", 0.42, 4050, 640), ash_line, 4200, 560), 4500, 300)
+    base = g.mul(base, g.lerp(g.const(1.0, 4350, 600), g.const(0.20, 4350, 640), g.mask(ash, 3750, 1000, r=False, b=True), 4500, 560), 4650, 300)
+    return base
+
+
+def build_stone_master(path, ashlar=False):
     mat = fresh_material(path)
     g = Graph(mat)
     white = unreal.load_asset("/Engine/EngineResources/WhiteSquareTexture")
@@ -229,6 +278,8 @@ def build_stone_master(path):
                        joint(jz, g.scalar("JointHeight", 150.0, 1950, 560), 520), 3300, 400),
                   g.scalar("JointMix", 0.0, 3150, 640), 3450, 440)
     base = g.mul(base, g.lerp(g.const(1.0, 3450, 560), g.const(0.5, 3450, 600), jmask, 3600, 500), 3750, 300)
+    if ashlar:
+        base = _ashlar(g, base)
 
     # Weathering, for the outside (the "_Ext" instances; 0 inside): grime that climbs from the ground
     # (GrimeAmount, fading out by GrimeHeight cm) and long vertical rain streaks, darker runs StreakWidth
@@ -1102,14 +1153,26 @@ def statue_eyes(g, paint_rgb, cov):
     return rgb, a
 
 
-def build_statue_master(path, marble_tex):
+# The statue master's two looks. "pantheon": white marble indoors, a thin glaze of paint, the eyes that follow
+# the visitor in ghost mode (statue_eyes). "colosseum": statues in the arches, in full sun: darker, rougher marble,
+# cloth, hair and metal covering it fully, a thicker subsurface, no eyes.
+STATUE_LOOKS = {
+    "pantheon": {"tint": (1.0, 0.97, 0.92), "roughness": 0.32, "subsurface": (0.9, 0.78, 0.62), "opacity": 0.35,
+                 "eyes": True, "full_cover": False},
+    "colosseum": {"tint": (0.74, 0.70, 0.63), "roughness": 0.45, "subsurface": (0.45, 0.37, 0.28), "opacity": 0.7,
+                  "eyes": False, "full_cover": True},
+}
+
+
+def build_statue_master(path, marble_tex, look="pantheon"):
+    lk = STATUE_LOOKS[look]
     mat = fresh_material(path)
     mat.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_SUBSURFACE)
     g = Graph(mat)
     wat_fn = unreal.load_asset(WAT)
     tile = g.scalar("TileSize", 120.0, -1500, 0)
     call = world_tex(g, "Albedo", marble_tex, wat_fn, -1500, -250, tile)
-    marble = g.mul(call, g.vector("MarbleTint", (1.0, 0.97, 0.92), -1100, -400), -850, -250, a_out="XYZ Texture")
+    marble = g.mul(call, g.vector("MarbleTint", lk["tint"], -1100, -400), -850, -250, a_out="XYZ Texture")
     vc = g.expr(unreal.MaterialExpressionVertexColor, -1100, 100)
     # the painted FBX stores sRGB colours and Unreal hands them to the material unconverted, which made
     # every paint read too pale (Jupiter's violet mantle came out pink); approximate sRGB -> linear
@@ -1117,14 +1180,620 @@ def build_statue_master(path, marble_tex):
     paint_rgb = g.expr(unreal.MaterialExpressionPower, -880, 80)
     g.connect(paint_srgb, "", paint_rgb, "Base")
     g.connect(g.const(2.2, -1000, 160), "", paint_rgb, "Exponent")
-    cov = g.mul(vc, g.scalar("PaintStrength", 1.0, -900, 250), -750, 200, a_out="A")
-    paint_rgb, cov = statue_eyes(g, paint_rgb, cov)
+    if lk["full_cover"]:
+        # cloth, hair and metal cover the marble fully, or it shines through in the sun and bleaches them;
+        # skin stays the thin glaze it was painted as
+        cov = g.expr(unreal.MaterialExpressionCustom, -750, 200, output_type=unreal.CustomMaterialOutputType.CMOT_FLOAT1,
+                     code="return lerp(C, 1.0, 0.92 * smoothstep(0.50, 0.78, C));")
+        pin = unreal.CustomInput()
+        pin.set_editor_property("input_name", "C")
+        cov.set_editor_property("inputs", [pin])
+        g.connect(vc, "A", cov, "C")
+    else:
+        cov = g.mul(vc, g.scalar("PaintStrength", 1.0, -900, 250), -750, 200, a_out="A")
+    if lk["eyes"]:
+        paint_rgb, cov = statue_eyes(g, paint_rgb, cov)
     g.out(g.lerp(marble, paint_rgb, cov, -550, -50), unreal.MaterialProperty.MP_BASE_COLOR)
-    rough = g.lerp(g.scalar("MarbleRoughness", 0.32, -750, 350), g.scalar("PaintRoughness", 0.6, -750, 420), cov, -550, 380)
+    rough = g.lerp(g.scalar("MarbleRoughness", lk["roughness"], -750, 350), g.scalar("PaintRoughness", 0.6, -750, 420), cov, -550, 380)
     g.out(rough, unreal.MaterialProperty.MP_ROUGHNESS)
-    sss = g.mul(g.vector("SubsurfaceColor", (0.9, 0.78, 0.62), -750, 550),
+    sss = g.mul(g.vector("SubsurfaceColor", lk["subsurface"], -750, 550),
                 g.unary(unreal.MaterialExpressionOneMinus, cov, -750, 650), -550, 600)
     g.out(sss, unreal.MaterialProperty.MP_SUBSURFACE_COLOR)
-    g.out(g.scalar("Opacity", 0.35, -550, 720), unreal.MaterialProperty.MP_OPACITY)
+    g.out(g.scalar("Opacity", lk["opacity"], -550, 720), unreal.MaterialProperty.MP_OPACITY)
     mat.set_editor_property("used_with_nanite", True)
+    return finish(mat)
+
+
+# --------------------------------------------------------------------------
+# The surroundings (blender/surroundings.py, blender/trees.py): ground, streets, trees, grass
+# --------------------------------------------------------------------------
+#
+# The HLSL below is written without functions of its own (a Custom node's code is the body of one function):
+# the pieces used more than once, noise, a hash and a cell pattern, are spliced in as text by the helpers here.
+
+def hlsl_hash(out, p):
+    """A float 0..1 from a float2 (Dave Hoskins' hash without sine: steady on large coordinates)."""
+    return "float %s; { float3 q_ = frac((%s).xyx * 0.1031); q_ += dot(q_, q_.yzx + 33.33); %s = frac((q_.x + q_.y) * q_.z); }\n" % (out, p, out)
+
+
+def hlsl_noise(out, p):
+    """Smooth value noise 0..1 at float2 p, one unit per cell."""
+    return """float %(o)s;
+{ float2 i_ = floor(%(p)s), f_ = frac(%(p)s); f_ = f_ * f_ * (3.0 - 2.0 * f_); float4 c_;
+  [unroll] for (int k_ = 0; k_ < 4; k_++) { float2 q_ = i_ + float2(k_ & 1, k_ >> 1); float3 r_ = frac(q_.xyx * 0.1031);
+    r_ += dot(r_, r_.yzx + 33.33); c_[k_] = frac((r_.x + r_.y) * r_.z); }
+  %(o)s = lerp(lerp(c_.x, c_.y, f_.x), lerp(c_.z, c_.w, f_.x), f_.y); }
+""" % {"o": out, "p": p}
+
+
+def hlsl_cells(out, p, jitter):
+    """Cells round jittered points (Voronoi) at float2 p: out.xy the way to the cell's point, out.z the
+    distance to the nearest border, out.w the distance to the point; out_id the cell, for a hash."""
+    return """float4 %(o)s; float2 %(o)s_id;
+{ float2 i_ = floor(%(p)s), f_ = frac(%(p)s); float2 mg_ = 0.0, mr_ = 0.0; float md_ = 8.0;
+  [unroll] for (int k_ = 0; k_ < 9; k_++) { float2 g_ = float2(k_ %% 3 - 1, k_ / 3 - 1); float2 q_ = i_ + g_;
+    float3 h_ = frac(q_.xyx * float3(0.1031, 0.1030, 0.0973)); h_ += dot(h_, h_.yzx + 33.33);
+    float2 r_ = g_ + 0.5 + (%(j)s) * (frac((h_.xx + h_.yz) * h_.zy) - 0.5) - f_; float d_ = dot(r_, r_);
+    if (d_ < md_) { md_ = d_; mr_ = r_; mg_ = g_; } }
+  float ed_ = 8.0;
+  [unroll] for (int k2_ = 0; k2_ < 25; k2_++) { float2 g_ = mg_ + float2(k2_ %% 5 - 2, k2_ / 5 - 2); float2 q_ = i_ + g_;
+    float3 h_ = frac(q_.xyx * float3(0.1031, 0.1030, 0.0973)); h_ += dot(h_, h_.yzx + 33.33);
+    float2 r_ = g_ + 0.5 + (%(j)s) * (frac((h_.xx + h_.yz) * h_.zy) - 0.5) - f_;
+    float2 dd_ = r_ - mr_; if (dot(dd_, dd_) > 1e-5) ed_ = min(ed_, dot(0.5 * (mr_ + r_), normalize(dd_))); }
+  %(o)s = float4(mr_, ed_, sqrt(md_)); %(o)s_id = i_ + mg_; }
+""" % {"o": out, "p": p, "j": jitter}
+
+
+def custom_node(g, code, kind, inputs, x, y, description=""):
+    """A Custom expression; inputs: name -> (expression, output pin)."""
+    e = g.expr(unreal.MaterialExpressionCustom, x, y, code=code, output_type=kind, description=description)
+    pins = []
+    for n in inputs:
+        p = unreal.CustomInput()
+        p.set_editor_property("input_name", n)
+        pins.append(p)
+    e.set_editor_property("inputs", pins)
+    for n, (src, out) in inputs.items():
+        g.connect(src, out, e, n)
+    return e
+
+
+def tex_param(g, name, default, sampler, x, y):
+    """A texture object for a Custom node to sample. Its sampler type is left at the default, as for the stone
+    master's maps (world_tex): what it should be (sampler) only matters where a TextureSample node checks it."""
+    return g.expr(unreal.MaterialExpressionTextureObjectParameter, x, y, parameter_name=name, texture=default)
+
+
+ST = unreal.MaterialSamplerType
+F1, F3, F4 = (getattr(unreal.CustomMaterialOutputType, "CMOT_FLOAT%d" % i) for i in (1, 3, 4))
+
+# The ground: the map (red worn earth, green crown shade, blue gravel, alpha dryness; blender/surroundings.py) over
+# MapHalf metres either side of the centre, grass from two textures at two scales and turned against each
+# other, so neither repeats visibly, broken up by noise of 9, 37 and 140 m; straw where it is dry, darker
+# under the trees; earth and gravel where the map says, their edges frayed by noise.
+GROUND_COMMON = """
+float2 xy = P.xy / 100.0;
+float4 m = Texture2DSample(Map, MapSampler, (xy + H) / (2.0 * H));
+""" + hlsl_noise("n1", "xy / 37.0") + hlsl_noise("n2", "xy / 9.0 + 5.3") + hlsl_noise("n3", "xy / 140.0 + 11.1") + hlsl_noise("n4", "xy / 1.7 + 2.9") + """
+float edge = saturate((H - max(abs(xy.x), abs(xy.y))) / 60.0);           // beyond the map: noise only
+m = lerp(float4(0.0, 0.0, 0.0, saturate(0.45 + (n3 - 0.5) * 1.1 + (n1 - 0.5) * 0.4)), m, edge);
+float w = smoothstep(WearLo, WearHi, m.r + (n2 - 0.5) * 0.3 + (n4 - 0.5) * 0.25);
+float gv = smoothstep(0.3, 0.6, m.b + (n4 - 0.5) * 0.3);
+float2 ua = xy / TG, eu = xy / TE, vu = xy / TV;
+"""
+GROUND_COLOUR = GROUND_COMMON + """
+float dry = saturate(m.a + (n1 - 0.5) * 0.3);
+float2 ub = float2(xy.x * 0.766 - xy.y * 0.643, xy.x * 0.643 + xy.y * 0.766) / (TG * 1.37);
+float3 ga = Texture2DSample(GA, GASampler, ua).rgb;
+float3 gb = Texture2DSample(GB, GBSampler, ub).rgb;
+float3 gf = Texture2DSample(GA, GASampler, ua * 0.173 + 0.31).rgb;
+float3 grass = lerp(lerp(ga, gb, smoothstep(0.3, 0.7, n2)), gf, 0.3);
+float3 straw = dot(grass, float3(0.3, 0.59, 0.11)) * DryTint + grass * 0.25;
+grass = lerp(grass * GreenTint, straw, smoothstep(0.35, 0.9, dry));
+grass *= lerp(float3(1.0, 1.0, 1.0), ShadeTint, m.g);
+float hue = (n2 - 0.5) + (n4 - 0.5) * 0.5;                              // lawn colour drifting at 2-10 m, seen from afar
+grass *= float3(1.0 + 0.07 * hue, 1.0 + 0.03 * hue, 1.0 - 0.08 * hue) * lerp(0.9, 1.08, n2);
+float3 earth = Texture2DSample(E, ESampler, eu).rgb * EarthTint * lerp(1.0, 0.8, m.g);
+float3 gravel = Texture2DSample(V, VSampler, vu).rgb * GravelTint;
+float3 col = lerp(lerp(grass, earth, w), gravel, gv) * Bright * lerp(0.92, 1.08, n3);
+return float4(col, lerp(0.92, 0.97, w));"""
+GROUND_NORMAL = GROUND_COMMON + """
+float2 tg = Texture2DSample(GN, GNSampler, ua).xy * 2.0 - 1.0;
+float2 te = Texture2DSample(EN, ENSampler, eu).xy * 2.0 - 1.0;
+float2 tv = Texture2DSample(GVN, GVNSampler, vu).xy * 2.0 - 1.0;
+float3 side = float3(lerp(lerp(tg * 0.6, te, w), tv, gv) * NS, 0.0);
+""" + hlsl_noise("b0", "xy / 3.1") + hlsl_noise("bx", "(xy + float2(0.3, 0.0)) / 3.1") + hlsl_noise("by", "(xy + float2(0.0, 0.3)) / 3.1") + \
+    hlsl_noise("c0", "xy / 1.2 + 7.7") + hlsl_noise("cx", "(xy + float2(0.12, 0.0)) / 1.2 + 7.7") + hlsl_noise("cy", "(xy + float2(0.0, 0.12)) / 1.2 + 7.7") + """
+side.xy += (float2(b0 - bx, b0 - by) * 2.2 + float2(c0 - cx, c0 - cy) * 0.9) * (1.0 - w) * (1.0 - gv);   // the lawn's lumps, which a texture loses with distance
+float3 nv = normalize(VN);
+return normalize(nv + side - dot(side, nv) * nv);"""
+
+
+def build_ground_master(path, white, flat, map_default):
+    """The surroundings' ground (blender/surroundings.py terrain()): see GROUND_COMMON. World-space normal."""
+    mat = fresh_material(path)
+    g = Graph(mat)
+    P, VN = g.expr(unreal.MaterialExpressionWorldPosition, -1400, 0), g.expr(unreal.MaterialExpressionVertexNormalWS, -1400, 100)
+    ins = {"P": (P, ""), "VN": (VN, ""), "Map": (tex_param(g, "GroundMap", map_default, ST.SAMPLERTYPE_LINEAR_COLOR, -1400, 200), "")}
+    for i, (n, d, s) in enumerate((("GA", "GrassA", ST.SAMPLERTYPE_COLOR), ("GB", "GrassB", ST.SAMPLERTYPE_COLOR), ("E", "Earth", ST.SAMPLERTYPE_COLOR),
+                                   ("V", "Gravel", ST.SAMPLERTYPE_COLOR), ("GN", "GrassNormal", ST.SAMPLERTYPE_NORMAL),
+                                   ("EN", "EarthNormal", ST.SAMPLERTYPE_NORMAL), ("GVN", "GravelNormal", ST.SAMPLERTYPE_NORMAL))):
+        ins[n] = (tex_param(g, d, flat if s == ST.SAMPLERTYPE_NORMAL else white, s, -1400, 300 + 100 * i), "")
+    for i, (n, v) in enumerate((("H", 640.0), ("TG", 2.5), ("TE", 3.0), ("TV", 1.6), ("WearLo", 0.2), ("WearHi", 0.7), ("Bright", 1.0), ("NS", 0.6))):
+        ins[n] = (g.scalar({"H": "MapHalf", "TG": "GrassTile", "TE": "EarthTile", "TV": "GravelTile", "NS": "NormalStrength", "Bright": "Brightness"}.get(n, n),
+                           v, -1700, 100 * i), "")
+    for i, (n, v) in enumerate((("DryTint", (0.95, 0.82, 0.50)), ("GreenTint", (0.85, 0.95, 0.78)), ("ShadeTint", (0.62, 0.70, 0.58)),
+                                ("EarthTint", (1.0, 1.0, 1.0)), ("GravelTint", (1.0, 0.97, 0.90)))):
+        ins[n] = (g.vector(n, v, -1700, 900 + 100 * i), "")
+    col = custom_node(g, GROUND_COLOUR, F4, {k: v for k, v in ins.items() if k not in ("VN", "GN", "EN", "GVN", "NS")}, -800, 0, "GroundColour")
+    g.out(g.mask(col, -500, 0, r=True, g=True, b=True), unreal.MaterialProperty.MP_BASE_COLOR)
+    g.out(_alpha(g, col, -500, 120), unreal.MaterialProperty.MP_ROUGHNESS)
+    keep = ("P", "VN", "Map", "GN", "EN", "GVN", "H", "TG", "TE", "TV", "WearLo", "WearHi", "NS")
+    nrm = custom_node(g, GROUND_NORMAL, F3, {k: ins[k] for k in keep}, -800, 400, "GroundNormal")
+    g.out(nrm, unreal.MaterialProperty.MP_NORMAL)
+    mat.set_editor_property("tangent_space_normal", False)
+    return finish(mat)
+
+
+def _alpha(g, e, x, y):
+    """The fourth channel of a float4 expression (ComponentMask with A only)."""
+    m = g.expr(unreal.MaterialExpressionComponentMask, x, y, r=False, g=False, b=False, a=True)
+    g.connect(e, "", m, "")
+    return m
+
+
+# Streets, kerbs and squares (blender/surroundings.py build_road(), build_area()). UV0: metres across the street
+# from its middle and metres along it (a kerb: metres round its profile from the road; a pavement: metres from
+# the kerb); UV1.x: across, -1 at one edge, 1 at the other (a square: metres in from its edge, EdgeFromUV1 1).
+# Textures are laid by world position, one projection chosen by the face's main direction. Mode picks the surface:
+# 0 asphalt: tyre-darkened lanes 3.5 m wide, faded markings, rectangular repairs, cracks, dust in the gutters
+# 1 setts (sampietrini): lifted and sunk stones, polished wheel tracks, grass in the joints near the edges
+# 2 basalt: polygonal blocks of CellSize metres drawn here, each dished in the middle, cart ruts a gauge of
+#   1.45 m apart, dark joints, grass in them and blocks missing (Missing) on the old road
+# 3 slabs: blocks BlockLength long along a kerb, in rows SlabWidth wide on a pavement, splashed low down
+# Junction 1 (off by default, and then UV1.y is not read): the second UV set's V says how near a junction is
+# (surroundings.py Mouth: 0 none, 1 in its mouth, the sign the side of the lane towards it; Unreal turns V over
+# on import, so it is read as 1 - UV1.y). On asphalt the lane lines stop short of the junction behind a
+# pedestrian crossing and a stop line on the lane towards it, and the tyre tracks run on through the mouth to
+# where the value climbs from 1 to 2, giving way there to even wear; on basalt the ruts fade; on a square of
+# setts it is how much asphalt (Second, SecondTile, SecondTint, SecondRoughness: the mean of the asphalt's
+# roughness map, which the square's material does not carry) has run in from a street's mouth, the line between
+# the two broken up by noise.
+ROAD_COMMON = """
+float2 xy = P.xy / 100.0;
+float3 nv = normalize(VN);
+float3 an = abs(nv);
+float2 tuv; float3 ax, ay;
+if (an.z >= max(an.x, an.y)) { tuv = xy; ax = float3(1, 0, 0); ay = float3(0, 1, 0); }
+else if (an.x > an.y) { tuv = P.yz / 100.0; ax = float3(0, 1, 0); ay = float3(0, 0, 1); }
+else { tuv = P.xz / 100.0; ax = float3(1, 0, 0); ay = float3(0, 0, 1); }
+tuv /= Tile;
+float3 a = Texture2DSample(A, ASampler, tuv).rgb * Tint;
+float r = Texture2DSample(AR, ARSampler, tuv).r * Rough;
+float2 tn = (Texture2DSample(AN, ANSampler, tuv).xy * 2.0 - 1.0) * NS;
+float3 tilt = ax * tn.x + ay * tn.y;
+float t = UV0.x, s = UV0.y, x = abs(t);
+float hw = abs(UV1.x) > 0.05 ? abs(t / UV1.x) : 99.0;
+float ed = EdgeUV1 > 0.5 ? UV1.x : hw - x;                // metres in from the edge
+float jn = Junction > 0.5 ? 1.0 - UV1.y : 0.0, ja = min(abs(jn), 1.0), je = saturate(abs(jn) - 1.0);
+""" + hlsl_noise("n1", "xy / 3.1") + hlsl_noise("n1x", "(xy + float2(0.15, 0.0)) / 3.1") + hlsl_noise("n1y", "(xy + float2(0.0, 0.15)) / 3.1") + \
+    hlsl_noise("n2", "xy / 0.7 + 3.3") + hlsl_noise("n3", "xy / 23.0 + 7.7") + """
+float3 grassc = Texture2DSample(G, GSampler, xy / 0.9).rgb * GrassTint;
+float3 col = a;
+float lm = fmod(x, 3.5);
+float dtr = min(abs(lm - 0.9), abs(lm - 2.6));            // to the nearest wheel track: lanes 3.5 m wide from the middle
+if (Mode < 0.5)
+{
+    float track = lerp(exp(-dtr * dtr / 0.12) * step(0.4, ed), 0.6, je);      // at a mouth's far edge wheels go every way: worn all over
+    col *= lerp(1.0, LaneDark, track * (0.7 + 0.6 * n1));
+    r = lerp(r, r * Polish, track);
+    float lb = min(lm, 3.5 - lm);
+    float dash = step(frac(s / 9.0), 0.45) * (1.0 - smoothstep(0.06, 0.09, lb)) * step(4.5, hw) * step(0.5, x);
+    float eline = 1.0 - smoothstep(0.06, 0.09, abs(ed - 0.45));
+    if (ja > 0.001)
+    {
+        float dj = 16.0 * (1.0 - ja);                      // metres back from the junction's throat (surroundings.py APPROACH)
+        float zebra = step(1.5, dj) * step(dj, 5.5) * step(frac(x + 0.25), 0.5) * step(0.7, ed);
+        float halt = step(6.4, dj) * step(dj, 6.9) * step(jn * t, 0.0) * step(0.6, ed);
+        dash = max(dash * step(7.5, dj), max(zebra, halt));
+    }
+    float mark = saturate(max(dash, eline)) * Marking * smoothstep(0.3, 0.7, 0.6 * n2 + 0.6 * n1);
+    col = lerp(col, float3(0.55, 0.55, 0.52), mark);
+    r = lerp(r, 0.6, mark);
+    float2 pc = float2(floor(x / 3.5) + (t < 0.0 ? 50.0 : 0.0), floor(s / 7.0));
+""" + hlsl_hash("ph", "pc") + hlsl_hash("ph2", "pc + 17.0") + """
+    float2 pf = float2(frac(x / 3.5), frac(s / 7.0));
+    float inP = step(ph, Patches) * step(0.05 + 0.25 * ph2, pf.x) * step(pf.x, 0.95 - 0.25 * frac(ph2 * 7.0))
+              * step(0.1, pf.y) * step(pf.y, 0.9 - 0.3 * frac(ph2 * 13.0));
+    col = lerp(col, Texture2DSample(B, BSampler, tuv * 1.3).rgb * Tint * 0.75, inP);
+""" + hlsl_cells("cv", "xy / 1.4", "1.0") + """
+    float cm = smoothstep(0.55, 0.8, n3 + 0.25 * n1 + 0.3 * (1.0 - smoothstep(0.2, 1.5, ed))) * Cracks * (1.0 - inP);
+    float crack = (1.0 - smoothstep(0.0, 0.025, cv.z)) * cm;
+    col *= 1.0 - 0.65 * crack;
+    r = lerp(r, 1.0, crack);
+    col = lerp(col, col * float3(1.05, 0.98, 0.88), (1.0 - smoothstep(0.1, 0.7, ed)) * Grime);
+}
+else if (Mode < 1.5)
+{
+    float lum = dot(a, float3(0.3, 0.59, 0.11)) / max(dot(Tint, float3(0.3, 0.59, 0.11)), 0.01);
+    float joint = 1.0 - smoothstep(0.12, 0.3, lum);
+    tilt.xy += Uneven * float2(n1 - n1x, n1 - n1y) * 6.0;
+    float worn = EdgeUV1 > 0.5 ? smoothstep(2.0, 12.0, ed) : exp(-dtr * dtr / 0.2) * step(0.4, ed);
+    r = lerp(r, r * Polish, worn);
+    col *= lerp(1.0, 0.92, worn);
+    float gz = JointGrass * (1.0 - smoothstep(0.0, GrassEdge, ed)) * smoothstep(0.35, 0.65, 0.7 * n1 + 0.5 * n2 - 0.1);
+    col = lerp(col * lerp(1.0, 0.75, joint * Grime), grassc, joint * saturate(gz * 1.5));
+    r = lerp(r, 0.9, joint * gz);
+    if (ja > 0.001)
+    {
+        float am = smoothstep(0.42, 0.58, ja + (n1 - 0.5) * 0.35 + (n2 - 0.5) * 0.2);
+        col = lerp(col, Texture2DSample(B, BSampler, xy / Tile2).rgb * Tint2 * (0.92 + 0.16 * n3), am);
+        r = lerp(r, Rough2, am);
+        tilt *= 1.0 - 0.85 * am;
+    }
+}
+else if (Mode < 2.5)
+{
+""" + hlsl_cells("bv", "xy / Cell", "0.9") + hlsl_hash("cr", "bv_id") + hlsl_hash("cr2", "bv_id + 31.0") + """
+    float jw = 0.02 / Cell;
+    float joint = 1.0 - smoothstep(jw, jw * 2.5, bv.z);
+    col = a * (0.82 + 0.36 * cr);
+    tilt.xy += Dish * bv.xy * 0.6;                         // hollowed: the face leans towards the stone's middle
+    r = lerp(r, r * Polish, Dish * (1.0 - joint));
+    float lane = hw > 3.6 ? hw * 0.5 : 0.0;
+    float c1 = abs(lane - 0.72), c2 = lane + 0.72;
+    float c = abs(x - c1) < abs(x - c2) ? c1 : c2;
+    float rut = exp(-(x - c) * (x - c) / 0.02) * Ruts * step(0.5, ed) * (1.0 - step(0.5, EdgeUV1)) * (1.0 - ja);
+    col *= 1.0 - 0.3 * rut;
+    r = lerp(r, r * Polish, rut);
+    float3 dpx = ddx(P), dpy = ddy(P);                    // across the street: the gradient of UV0.x on the surface
+    float3 r1 = cross(dpy, nv), r2 = cross(nv, dpx);
+    float det = dot(dpx, r1);
+    float3 gt = (r1 * ddx(t) + r2 * ddy(t)) / (abs(det) > 1e-8 ? det : 1e-8);
+    float3 acr = length(gt) > 1e-9 ? normalize(gt) : float3(0, 0, 0);
+    tilt += -4.0 * (x - c) * rut * sign(t) * acr;
+    float gone = step(cr2, Missing);
+    float gz = JointGrass * smoothstep(0.3, 0.6, 0.7 * n1 + 0.5 * n2 - 0.1);
+    col = lerp(col * lerp(1.0, 0.55, joint), grassc, saturate(joint * gz * 1.5));
+    col = lerp(col, lerp(float3(0.20, 0.16, 0.11), grassc, smoothstep(0.3, 0.7, n2)), gone);
+    tilt = lerp(tilt, float3(0, 0, 0), gone);
+    r = lerp(r, 0.95, max(gone, joint * 0.5));
+}
+else
+{
+    float row = floor(t / SlabW);
+""" + hlsl_hash("rr", "float2(row, 3.7)") + """
+    float sl = s + rr * BlockLen;
+    float k = floor(sl / BlockLen);
+""" + hlsl_hash("bl", "float2(k, row)") + """
+    float fr = frac(sl / BlockLen) * BlockLen;
+    float fc = frac(t / SlabW) * SlabW;
+    float dj = min(min(fr, BlockLen - fr), SlabW < 50.0 ? min(fc, SlabW - fc) : 99.0);
+    float joint = 1.0 - smoothstep(0.004, 0.012, dj);
+    col = a * (0.86 + 0.28 * bl) * lerp(1.0, 0.6, joint);
+    col *= lerp(1.0, 1.0 - Grime, 1.0 - smoothstep(0.0, 0.18, t));
+    col = lerp(col, grassc, joint * JointGrass * smoothstep(0.4, 0.7, n1));
+    r *= lerp(1.0, 1.1, joint);
+}
+"""
+ROAD_COLOUR = ROAD_COMMON + "return float4(saturate(col * Bright), saturate(r));"
+ROAD_NORMAL = ROAD_COMMON + "return normalize(nv + tilt - dot(tilt, nv) * nv);"
+ROAD_SCALARS = (("Mode", 0.0), ("Tile", 3.0), ("Bright", 1.0), ("Rough", 1.0), ("NS", 0.5), ("LaneDark", 0.8), ("Marking", 0.0), ("Cracks", 0.0),
+                ("Patches", 0.0), ("JointGrass", 0.0), ("GrassEdge", 1.0), ("Ruts", 0.0), ("Dish", 0.0), ("Cell", 0.8), ("Missing", 0.0),
+                ("Polish", 0.8), ("EdgeUV1", 0.0), ("Grime", 0.3), ("BlockLen", 1.0), ("SlabW", 100.0), ("Uneven", 0.0), ("Junction", 0.0),
+                ("Tile2", 3.0), ("Rough2", 0.5))
+ROAD_NAMES = {"Bright": "Brightness", "Rough": "Roughness", "NS": "NormalStrength", "Cell": "CellSize", "EdgeUV1": "EdgeFromUV1",
+              "BlockLen": "BlockLength", "SlabW": "SlabWidth", "Tile": "TileSize", "Tile2": "SecondTile", "Rough2": "SecondRoughness"}
+
+
+def build_road_master(path, white, flat):
+    """Streets, kerbs, pavements and squares: see ROAD_COMMON. World-space normal; two-sided for the skirts."""
+    mat = fresh_material(path)
+    g = Graph(mat)
+    ins = {"P": (g.expr(unreal.MaterialExpressionWorldPosition, -1400, 0), ""), "VN": (g.expr(unreal.MaterialExpressionVertexNormalWS, -1400, 100), ""),
+           "UV0": (g.expr(unreal.MaterialExpressionTextureCoordinate, -1400, 200, coordinate_index=0), ""),
+           "UV1": (g.expr(unreal.MaterialExpressionTextureCoordinate, -1400, 300, coordinate_index=1), "")}
+    for i, (n, d, s) in enumerate((("A", "Albedo", ST.SAMPLERTYPE_COLOR), ("AN", "NormalMap", ST.SAMPLERTYPE_NORMAL),
+                                   ("AR", "RoughnessMap", ST.SAMPLERTYPE_LINEAR_GRAYSCALE), ("B", "Second", ST.SAMPLERTYPE_COLOR),
+                                   ("G", "Grass", ST.SAMPLERTYPE_COLOR))):
+        ins[n] = (tex_param(g, d, flat if s == ST.SAMPLERTYPE_NORMAL else white, s, -1400, 400 + 100 * i), "")
+    for i, (n, v) in enumerate(ROAD_SCALARS):
+        ins[n] = (g.scalar(ROAD_NAMES.get(n, n), v, -1700, 100 * i), "")
+    ins["Tint"] = (g.vector("BaseColor", (1.0, 1.0, 1.0), -1700, 2200), "")
+    ins["GrassTint"] = (g.vector("GrassTint", (0.62, 0.70, 0.42), -1700, 2300), "")
+    ins["Tint2"] = (g.vector("SecondTint", (1.0, 1.0, 1.0), -1700, 2400), "")
+    col = custom_node(g, ROAD_COLOUR, F4, ins, -800, 0, "RoadColour")
+    g.out(g.mask(col, -500, 0, r=True, g=True, b=True), unreal.MaterialProperty.MP_BASE_COLOR)
+    g.out(_alpha(g, col, -500, 120), unreal.MaterialProperty.MP_ROUGHNESS)
+    g.out(custom_node(g, ROAD_NORMAL, F3, ins, -800, 400, "RoadNormal"), unreal.MaterialProperty.MP_NORMAL)
+    mat.set_editor_property("tangent_space_normal", False)
+    mat.set_editor_property("two_sided", True)
+    return finish(mat)
+
+
+def build_foliage_master(path, atlas):
+    """Leaf and needle cards (blender/trees.py): masked by the atlas's alpha, two-sided, lit through.
+    UV0: the atlas; UV1.x: how deep the card sits in its crown (0 outside, 1 at the heart: darker), UV1.y: a
+    random number per card. Each tree (an instance) gets its own tint between TintA and TintB and its own
+    brightness; a few (Yellowing) turn yellow in places. A slight sway, more on the outer cards."""
+    mat = fresh_material(path)
+    mat.set_editor_property("blend_mode", unreal.BlendMode.BLEND_MASKED)
+    mat.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_TWO_SIDED_FOLIAGE)
+    mat.set_editor_property("two_sided", True)
+    mat.set_editor_property("opacity_mask_clip_value", 0.4)
+    mat.set_editor_property("used_with_instanced_static_meshes", True)
+    g = Graph(mat)
+    uv1 = g.expr(unreal.MaterialExpressionTextureCoordinate, -1400, 200, coordinate_index=1)
+    tex = g.expr(unreal.MaterialExpressionTextureSampleParameter2D, -1100, 0, parameter_name="Atlas", texture=atlas,
+                 sampler_type=ST.SAMPLERTYPE_COLOR)
+    rnd = g.expr(unreal.MaterialExpressionPerInstanceRandom, -1400, 300)
+    col = custom_node(g, """
+float3 tint = lerp(TintA, TintB, frac(R * 3.17));
+float card = 0.85 + 0.3 * frac(D.y * 13.7);
+float3 c = C * tint * card * lerp(1.0, Inner, saturate(D.x)) * Bright * (0.88 + 0.24 * frac(R * 11.3));
+float y = step(1.0 - Yellow, frac(R * 5.71)) * frac(D.y * 3.3);
+return lerp(c, dot(c, float3(0.3, 0.59, 0.11)) * YellowTint * 2.0, y * 0.6);""", F3,
+                      {"C": (tex, "RGB"), "D": (uv1, ""), "R": (rnd, ""), "TintA": (g.vector("TintA", (0.95, 1.0, 0.90), -1400, 400), ""),
+                       "TintB": (g.vector("TintB", (1.05, 0.98, 0.85), -1400, 500), ""), "Inner": (g.scalar("InnerShade", 0.45, -1400, 600), ""),
+                       "Bright": (g.scalar("Brightness", 1.0, -1400, 700), ""), "Yellow": (g.scalar("Yellowing", 0.0, -1400, 800), ""),
+                       "YellowTint": (g.vector("YellowTint", (0.95, 0.80, 0.35), -1400, 900), "")}, -700, 100, "LeafColour")
+    g.out(col, unreal.MaterialProperty.MP_BASE_COLOR)
+    g.out(g.mul(col, g.scalar("Translucency", 0.55, -700, 300), -450, 250), unreal.MaterialProperty.MP_SUBSURFACE_COLOR)
+    g.out(tex, unreal.MaterialProperty.MP_OPACITY_MASK, "A")
+    g.out(g.scalar("Roughness", 0.55, -450, 400), unreal.MaterialProperty.MP_ROUGHNESS)
+    g.out(g.scalar("Specular", 0.35, -450, 480), unreal.MaterialProperty.MP_SPECULAR)
+    wind = custom_node(g, """
+float ph = dot(P.xy, float2(0.013, 0.011));
+float sw = sin(T * 1.3 + ph) * 0.6 + sin(T * 2.7 + ph * 1.7 + D.y * 6.0) * 0.4;
+return float3(sw, sw * 0.6, 0.0) * Wind * (0.4 + 0.6 * (1.0 - saturate(D.x)));""", F3,
+                       {"P": (g.expr(unreal.MaterialExpressionWorldPosition, -1100, 700), ""), "D": (uv1, ""),
+                        "T": (g.expr(unreal.MaterialExpressionTime, -1100, 800), ""), "Wind": (g.scalar("Wind", 3.0, -1100, 900), "")},
+                       -700, 700, "LeafSway")
+    g.out(wind, unreal.MaterialProperty.MP_WORLD_POSITION_OFFSET)
+    return finish(mat)
+
+
+def build_tuft_master(path, map_default):
+    """Grass tufts (blender/trees.py tuft_meshes()): dark at the root, light at the tip (UV0.x: up the blade,
+    UV0.y: a random number per blade), straw-coloured where the ground map says dry, darker under the crowns.
+    Between FadeStart and FadeEnd cm from the camera the blades sink into the ground, where the ground's own
+    texture has taken over; nearer they sway a little."""
+    mat = fresh_material(path)
+    mat.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_TWO_SIDED_FOLIAGE)
+    mat.set_editor_property("two_sided", True)
+    mat.set_editor_property("used_with_instanced_static_meshes", True)
+    g = Graph(mat)
+    uv = g.expr(unreal.MaterialExpressionTextureCoordinate, -1400, 0)
+    P = g.expr(unreal.MaterialExpressionWorldPosition, -1400, 100)
+    col = custom_node(g, """
+float2 xy = P.xy / 100.0;
+float4 m = Texture2DSampleLevel(Map, MapSampler, (xy + H) / (2.0 * H), 0.0);
+float3 tip = lerp(Tip, DryTip, smoothstep(0.4, 0.85, m.a));
+float3 c = lerp(Root, tip, saturate(UV.x)) * (0.75 + 0.5 * frac(UV.y * 7.3 + R * 3.1));
+return c * lerp(1.0, 0.7, m.g);""", F3,
+                      {"UV": (uv, ""), "P": (P, ""), "R": (g.expr(unreal.MaterialExpressionPerInstanceRandom, -1400, 200), ""),
+                       "Map": (tex_param(g, "GroundMap", map_default, ST.SAMPLERTYPE_LINEAR_COLOR, -1400, 300), ""),
+                       "H": (g.scalar("MapHalf", 640.0, -1400, 400), ""), "Root": (g.vector("RootColor", (0.035, 0.05, 0.015), -1400, 500), ""),
+                       "Tip": (g.vector("TipColor", (0.20, 0.26, 0.07), -1400, 600), ""),
+                       "DryTip": (g.vector("DryTipColor", (0.42, 0.36, 0.17), -1400, 700), "")}, -700, 0, "TuftColour")
+    g.out(col, unreal.MaterialProperty.MP_BASE_COLOR)
+    g.out(g.mul(col, g.const(0.6, -700, 250), -450, 250), unreal.MaterialProperty.MP_SUBSURFACE_COLOR)
+    g.out(g.scalar("Roughness", 0.7, -450, 350), unreal.MaterialProperty.MP_ROUGHNESS)
+    wpo = custom_node(g, """
+float f = saturate((length(P - Cam) - FadeStart) / max(FadeEnd - FadeStart, 1.0));
+float k = UV.x * UV.x;
+float ph = dot(P.xy, float2(0.021, 0.017));
+float2 w = float2(sin(T * 1.9 + ph), sin(T * 1.4 + ph * 1.3)) * Wind * k;
+return float3(w * (1.0 - f), -UV.x * Height * f);""", F3,
+                      {"UV": (uv, ""), "P": (P, ""), "Cam": (g.expr(unreal.MaterialExpressionCameraPositionWS, -1100, 600), ""),
+                       "T": (g.expr(unreal.MaterialExpressionTime, -1100, 700), ""), "FadeStart": (g.scalar("FadeStart", 5000.0, -1100, 800), ""),
+                       "FadeEnd": (g.scalar("FadeEnd", 8000.0, -1100, 900), ""), "Height": (g.scalar("SinkDepth", 55.0, -1100, 1000), ""),
+                       "Wind": (g.scalar("Wind", 2.0, -1100, 1100), "")}, -700, 700, "TuftFade")
+    g.out(wpo, unreal.MaterialProperty.MP_WORLD_POSITION_OFFSET)
+    return finish(mat)
+
+
+def build_garland_master(path, atlas, data):
+    """The festoons' leaves, fruit and roses (blender/festive.py; the atlas: tools/garland_atlas.py). Masked by the
+    atlas's alpha, two-sided foliage lit through the leaves; no sway, so the shadows stay cached. The data map
+    holds each leaf's normal (R G, DirectX), its roughness (B: bay laurel waxy, oak dull) and how much light passes
+    through (A). UV1.x: how deep in the bundle (darker), UV1.y: a random number per card. Each garland (an instance)
+    gets its own green between TintA and TintB, each card a little more or less, and a few cards (Yellowing) are
+    turning; only what is green is tinted, so fruit, roses and flowers keep their colours."""
+    mat = fresh_material(path)
+    mat.set_editor_property("blend_mode", unreal.BlendMode.BLEND_MASKED)
+    mat.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_TWO_SIDED_FOLIAGE)
+    mat.set_editor_property("two_sided", True)
+    mat.set_editor_property("opacity_mask_clip_value", 0.4)
+    mat.set_editor_property("used_with_instanced_static_meshes", True)
+    g = Graph(mat)
+    uv1 = g.expr(unreal.MaterialExpressionTextureCoordinate, -1400, 200, coordinate_index=1)
+    tex = g.expr(unreal.MaterialExpressionTextureSampleParameter2D, -1100, 0, parameter_name="Atlas", texture=atlas,
+                 sampler_type=ST.SAMPLERTYPE_COLOR)
+    dat = g.expr(unreal.MaterialExpressionTextureSampleParameter2D, -1100, 350, parameter_name="Data", texture=data,
+                 sampler_type=ST.SAMPLERTYPE_LINEAR_COLOR)
+    rnd = g.expr(unreal.MaterialExpressionPerInstanceRandom, -1400, 300)
+    col = custom_node(g, """
+float green = saturate((C.g / max(C.r, 0.002) - 1.1) * 3.0);
+float ri = frac(R * 7.31);
+float rc = D.y;
+float3 leaf = C * lerp(TintA, TintB, frac(ri + rc * 0.37)) * (0.78 + 0.44 * frac(rc * 13.7));
+float y = step(1.0 - Yellow, frac(rc * 5.71 + ri * 2.3));
+leaf = lerp(leaf, dot(leaf, float3(0.3, 0.59, 0.11)) * YellowTint * 1.6, y * 0.65);
+float3 c = lerp(C * (0.9 + 0.2 * frac(rc * 3.3)), leaf, green);
+return c * lerp(1.0, Inner, saturate(D.x)) * Bright;""", F3,
+                      {"C": (tex, "RGB"), "D": (uv1, ""), "R": (rnd, ""), "TintA": (g.vector("TintA", (0.80, 0.92, 0.78), -1400, 400), ""),
+                       "TintB": (g.vector("TintB", (1.08, 1.04, 0.78), -1400, 500), ""), "Inner": (g.scalar("InnerShade", 0.35, -1400, 600), ""),
+                       "Bright": (g.scalar("Brightness", 1.0, -1400, 700), ""), "Yellow": (g.scalar("Yellowing", 0.06, -1400, 800), ""),
+                       "YellowTint": (g.vector("YellowTint", (0.95, 0.80, 0.35), -1400, 900), "")}, -700, 100, "GarlandColour")
+    g.out(col, unreal.MaterialProperty.MP_BASE_COLOR)
+    nrm = custom_node(g, """
+float2 xy = (N.rg * 2.0 - 1.0) * Strength;
+return float3(xy, sqrt(saturate(1.0 - dot(xy, xy))));""", F3,
+                      {"N": (dat, "RGBA"), "Strength": (g.scalar("NormalStrength", 1.0, -1100, 650), "")}, -700, 400, "GarlandNormal")
+    g.out(nrm, unreal.MaterialProperty.MP_NORMAL)
+    g.out(g.mul(dat, g.scalar("RoughnessScale", 1.0, -700, 560), -450, 520, a_out="B"), unreal.MaterialProperty.MP_ROUGHNESS)
+    g.out(g.scalar("Specular", 0.55, -450, 600), unreal.MaterialProperty.MP_SPECULAR)
+    lit = g.mul(col, g.scalar("Translucency", 0.6, -700, 700), -450, 680)
+    g.out(g.mul(lit, dat, -250, 700, b_out="A"), unreal.MaterialProperty.MP_SUBSURFACE_COLOR)
+    ao = custom_node(g, "return lerp(1.0, AO, saturate(D.x));", F1, {"D": (uv1, ""), "AO": (g.scalar("DepthOcclusion", 0.55, -700, 850), "")},
+                     -450, 820, "GarlandDepth")
+    g.out(ao, unreal.MaterialProperty.MP_AMBIENT_OCCLUSION)
+    g.out(tex, unreal.MaterialProperty.MP_OPACITY_MASK, "A")
+    return finish(mat)
+
+
+def build_banner_master(path, fabric, fabric_normal, mask):
+    """The games-day banners and arch hangings lettered S P Q R (blender/festive.py lettered(); the mask:
+    tools/banner_texture.py, R the gold, G a dark edge round it, B the thread's highlight). UV0 lays the design on
+    the cloth, UV1 is metres across and along it, for the wool's weave (the stone sets' Fabric061 at TileSize
+    metres). The wool takes its dye from Wool, as the plain cloths' M_Stone instances do (albedo x tint x
+    brightness); the gold is embroidered thread, a little metallic and smoother, its weave flatter."""
+    mat = fresh_material(path)
+    mat.set_editor_property("used_with_instanced_static_meshes", True)
+    g = Graph(mat)
+    uv0 = g.expr(unreal.MaterialExpressionTextureCoordinate, -1600, 0)
+    uv1 = g.expr(unreal.MaterialExpressionTextureCoordinate, -1600, 300, coordinate_index=1)
+    weave = g.op(unreal.MaterialExpressionDivide, uv1, g.scalar("TileSize", 0.12, -1600, 400), -1400, 320)
+    m = g.expr(unreal.MaterialExpressionTextureSampleParameter2D, -1200, 0, parameter_name="Mask", texture=mask,
+               sampler_type=ST.SAMPLERTYPE_LINEAR_COLOR)
+    g.connect(uv0, "", m, "UVs")
+    f = g.expr(unreal.MaterialExpressionTextureSampleParameter2D, -1200, 300, parameter_name="Fabric", texture=fabric,
+               sampler_type=ST.SAMPLERTYPE_COLOR)
+    g.connect(weave, "", f, "UVs")
+    fn = g.expr(unreal.MaterialExpressionTextureSampleParameter2D, -1200, 600, parameter_name="FabricNormal", texture=fabric_normal,
+                sampler_type=ST.SAMPLERTYPE_NORMAL)
+    g.connect(weave, "", fn, "UVs")
+    col = custom_node(g, """
+float gold = M.r;
+float3 wool = F * Wool * Bright * (1.0 - EdgeShade * M.g);
+float lum = dot(F, float3(0.3, 0.59, 0.11));
+float3 thread = Gold * (0.70 + 0.6 * lum) * (1.0 + 0.35 * M.b);
+return lerp(wool, thread, gold);""", F3,
+                      {"M": (m, "RGB"), "F": (f, "RGB"), "Wool": (g.vector("Wool", (0.62, 0.06, 0.05), -1600, 700), ""),
+                       "Gold": (g.vector("Gold", (0.95, 0.66, 0.24), -1600, 800), ""), "Bright": (g.scalar("Brightness", 0.9, -1600, 900), ""),
+                       "EdgeShade": (g.scalar("EdgeShade", 0.55, -1600, 1000), "")}, -800, 0, "BannerColour")
+    g.out(col, unreal.MaterialProperty.MP_BASE_COLOR)
+    g.out(g.mul(m, g.scalar("GoldMetallic", 0.7, -800, 250), -550, 250, a_out="R"), unreal.MaterialProperty.MP_METALLIC)
+    g.out(g.lerp(g.scalar("Roughness", 0.88, -800, 350), g.scalar("GoldRoughness", 0.42, -800, 420), m, -550, 350, alpha_out="R"),
+          unreal.MaterialProperty.MP_ROUGHNESS)
+    nrm = custom_node(g, """
+float s = lerp(Strength, Strength * 0.4, M.r);
+return normalize(float3(N.xy * s, N.z));""", F3,
+                      {"N": (fn, "RGB"), "M": (m, "RGB"), "Strength": (g.scalar("NormalStrength", 0.6, -1600, 1100), "")}, -800, 600, "BannerNormal")
+    g.out(nrm, unreal.MaterialProperty.MP_NORMAL)
+    return finish(mat)
+
+
+# --------------------------------------------------------------------------
+# The gladiators' ghost skin (AGhostGladiator; tried in the GhostMH test project, its variant C)
+#
+# M_GhostSkin: translucent, lit by the translucency volume (soft, no shadows), a faint body and a Fresnel rim, its
+# density drifting with a slowly rising noise, softened where it meets the sand (depth fade) and thinning towards
+# the feet as the arena's mist does. Only the surface nearest the camera of each figure is drawn: every part of a
+# figure writes custom depth with the figure's stencil (index + 1, r.CustomDepth=3), and a pixel behind its own
+# figure's nearest surface is dropped, so arms, shield and helmet do not pile up layer on layer. The kit uses the
+# same material with Kit = 1 (a cooler, brighter colour) and a denser body (set per instance by the arena).
+
+GHOST_SKIN_HLSL = r"""
+struct FGN
+{
+	float Hash(float3 p) { p = frac(p * 0.3183099 + 0.1); p *= 17.0; return frac(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+	float Noise(float3 x)
+	{
+		float3 i = floor(x); float3 f = frac(x); f = f * f * (3.0 - 2.0 * f);
+		float a = lerp(lerp(Hash(i), Hash(i + float3(1, 0, 0)), f.x), lerp(Hash(i + float3(0, 1, 0)), Hash(i + float3(1, 1, 0)), f.x), f.y);
+		float b = lerp(lerp(Hash(i + float3(0, 0, 1)), Hash(i + float3(1, 0, 1)), f.x), lerp(Hash(i + float3(0, 1, 1)), Hash(i + float3(1, 1, 1)), f.x), f.y);
+		return lerp(a, b, f.z);
+	}
+	float Fbm(float3 x) { return 0.62 * Noise(x) + 0.38 * Noise(x * 2.17 + 11.3); }
+};
+FGN Fn;
+float3 n = normalize(N);
+float3 v = normalize(V);
+float F = pow(1.0 - saturate(abs(dot(n, v))), RimPower);
+float nz = Fn.Fbm(P * NoiseScale + float3(0.0, 0.0, -Secs * 0.25));
+float wide = Fn.Fbm(P * (NoiseScale * 0.35) + float3(Secs * 0.03, 0.0, -Secs * 0.08));
+float m = lerp(1.0 - NoiseAmp, 1.0 + NoiseAmp, 0.6 * nz + 0.4 * wide);
+float a = saturate((Body + Rim * F) * m);
+a *= lerp(FeetLow, 1.0, saturate(P.z / 70.0));
+float front = 1.0;
+if (FrontOnly > 0.5 && abs(Sten - (Id + 1.0)) < 0.5 && PixD > CustD + 1.5)
+{
+	front = 0.0;
+}
+return float4(a * front, F, m, front);
+"""
+
+
+def _ghost_inputs(g, custom, scene=True):
+    names = ("N", "V", "P", "Secs", "Body", "Rim", "RimPower", "NoiseScale", "NoiseAmp", "FeetLow", "FrontOnly",
+             "Sten", "Id", "PixD", "CustD")
+    ins = []
+    for n in names:
+        ci = unreal.CustomInput()
+        ci.set_editor_property("input_name", n)
+        ins.append(ci)
+    custom.set_editor_property("inputs", ins)
+    g.connect(g.expr(unreal.MaterialExpressionPixelNormalWS, -900, -400), "", custom, "N")
+    g.connect(g.expr(unreal.MaterialExpressionCameraVectorWS, -900, -340), "", custom, "V")
+    rel = g.op(unreal.MaterialExpressionSubtract, g.expr(unreal.MaterialExpressionWorldPosition, -1100, -280),
+               g.expr(unreal.MaterialExpressionObjectPositionWS, -1100, -220), -900, -260)
+    g.connect(rel, "", custom, "P")
+    g.connect(g.expr(unreal.MaterialExpressionTime, -900, -180), "", custom, "Secs")
+    y = -120
+    for name, v in (("Body", 0.26), ("Rim", 0.7), ("RimPower", 1.8), ("NoiseScale", 0.06), ("NoiseAmp", 0.45),
+                    ("FeetLow", 0.55), ("FrontOnly", 1.0)):
+        g.connect(g.scalar(name, v, -900, y), "", custom, name)
+        y += 60
+    if scene:
+        st = g.expr(unreal.MaterialExpressionSceneTexture, -900, y, scene_texture_id=unreal.SceneTextureId.PPI_CUSTOM_STENCIL)
+        g.connect(g.mask(st, -700, y, a_out="Color"), "", custom, "Sten")
+        cd = g.expr(unreal.MaterialExpressionSceneTexture, -900, y + 80, scene_texture_id=unreal.SceneTextureId.PPI_CUSTOM_DEPTH)
+        g.connect(g.mask(cd, -700, y + 80, a_out="Color"), "", custom, "CustD")
+    else:
+        # opaque materials cannot read custom depth: the depth test does the work
+        g.connect(g.const(0.0, -900, y), "", custom, "Sten")
+        g.connect(g.const(1.0e9, -900, y + 80), "", custom, "CustD")
+    gid = g.expr(unreal.MaterialExpressionScalarParameter, -900, y + 160, parameter_name="GhostId", default_value=0.0)
+    gid.set_editor_property("use_custom_primitive_data", True)
+    gid.set_editor_property("primitive_data_index", 0)
+    g.connect(gid, "", custom, "Id")
+    g.connect(g.expr(unreal.MaterialExpressionPixelDepth, -900, y + 220), "", custom, "PixD")
+
+
+def _ghost_colour(g, custom, x, y):
+    """Emissive: the glow, a little in the body and most at the rim, kit a shade cooler and brighter."""
+    F = g.mask(custom, x, y, r=False, g=True, a_out="")
+    m = g.mask(custom, x, y + 60, r=False, b=True, a_out="")
+    k = g.scalar("Kit", 0.0, x, y + 120)
+    rimglow = g.add(g.scalar("GlowBody", 0.12, x, y + 180), g.mul(F, g.scalar("GlowRim", 0.6, x, y + 240), x + 200, y + 220), x + 400, y + 200)
+    em = g.mul(g.mul(rimglow, m, x + 550, y + 200), g.vector("GhostGlow", (0.032, 0.040, 0.056), x + 550, y + 300), x + 750, y + 250)
+    em = g.mul(em, g.add(g.const(1.0, x + 600, y + 400), g.mul(k, g.const(0.4, x + 600, y + 460), x + 750, y + 440), x + 900, y + 420), x + 1050, y + 300)
+    col = g.lerp(g.vector("GhostColor", (0.20, 0.25, 0.34), x + 750, y - 100), g.vector("KitColor", (0.24, 0.29, 0.38), x + 750, y - 20), k, x + 950, y - 60)
+    return em, col
+
+
+def build_ghost_skin(path):
+    mat = fresh_material(path)
+    mat.set_editor_property("blend_mode", unreal.BlendMode.BLEND_TRANSLUCENT)
+    mat.set_editor_property("translucency_lighting_mode", unreal.TranslucencyLightingMode.TLM_VOLUMETRIC_DIRECTIONAL)
+    mat.set_editor_property("two_sided", False)
+    for prop, v in (("used_with_skeletal_mesh", True), ("used_with_static_lighting", False)):
+        try:
+            mat.set_editor_property(prop, v)
+        except Exception as e:
+            log("prop %s: %s" % (prop, e))
+    g = Graph(mat)
+    custom = g.expr(unreal.MaterialExpressionCustom, -500, 0, code=GHOST_SKIN_HLSL,
+                    output_type=unreal.CustomMaterialOutputType.CMOT_FLOAT4, description="GhostSkin")
+    _ghost_inputs(g, custom)
+    a = g.mask(custom, -200, 0)
+    fade = g.expr(unreal.MaterialExpressionDepthFade, 0, 100)
+    g.connect(a, "", fade, "Opacity")
+    g.connect(g.scalar("FadeDist", 12.0, -200, 160), "", fade, "FadeDistance")
+    g.out(fade, unreal.MaterialProperty.MP_OPACITY)
+    em, col = _ghost_colour(g, custom, -200, 300)
+    g.out(em, unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+    g.out(col, unreal.MaterialProperty.MP_BASE_COLOR)
     return finish(mat)

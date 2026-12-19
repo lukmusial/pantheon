@@ -36,7 +36,7 @@ TRANSIT = 4.5     # seconds between neighbouring statues (3 s swung too fast bet
 
 def statue_height(key):
     for d in ("painted", "processed"):
-        f = os.path.join(ROOT, "assets", "statues", d, key + ".json")
+        f = os.path.join(ROOT, "..", "shared", "assets", "statues", d, key + ".json")
         if os.path.exists(f):
             info = json.load(open(f))
             if "size_m" in info:

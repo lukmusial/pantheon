@@ -1,7 +1,7 @@
 {
  "statues": {
   "apollo_belvedere": {
-   "file": "../pantheon/assets/statues/painted/apollo_belvedere.fbx",
+   "file": "../shared/assets/statues/painted/apollo_belvedere.fbx",
    "who": "Apollo",
    "title": "Apollo Belvedere, Vatican, cast in the Royal Cast Collection, Copenhagen (KAS353)",
    "author": "SMK, Statens Museum for Kunst",
@@ -9,7 +9,7 @@
    "url": "https://open.smk.dk/artwork/image/KAS353"
   },
   "apollo_lykeios": {
-   "file": "../pantheon/assets/statues/painted/apollo_lykeios.fbx",
+   "file": "../shared/assets/statues/painted/apollo_lykeios.fbx",
    "who": "Apollo",
    "title": "Apollo Lykeios type, cast in the Royal Cast Collection, Copenhagen (KAS1026)",
    "author": "SMK, Statens Museum for Kunst",
@@ -17,7 +17,7 @@
    "url": "https://open.smk.dk/artwork/image/KAS1026"
   },
   "ares_ludovisi": {
-   "file": "../pantheon/assets/statues/painted/ares_ludovisi.fbx",
+   "file": "../shared/assets/statues/painted/ares_ludovisi.fbx",
    "who": "Mars",
    "seated": true,
    "title": "Ares Ludovisi, cast in the Royal Cast Collection, Copenhagen (KAS250)",
@@ -26,7 +26,7 @@
    "url": "https://open.smk.dk/artwork/image/KAS250"
   },
   "athena_giustiniani": {
-   "file": "../pantheon/assets/statues/painted/athena_giustiniani.fbx",
+   "file": "../shared/assets/statues/painted/athena_giustiniani.fbx",
    "who": "Minerva",
    "title": "Athena Giustiniani, Vatican, cast in the Royal Cast Collection, Copenhagen (KAS255)",
    "author": "SMK, Statens Museum for Kunst",
@@ -34,7 +34,7 @@
    "url": "https://open.smk.dk/artwork/image/KAS255"
   },
   "attic_aesculapius": {
-   "file": "../pantheon/assets/statues/painted/attic_aesculapius.fbx",
+   "file": "../shared/assets/statues/painted/attic_aesculapius.fbx",
    "who": "Aesculapius",
    "title": "Asklepios Giustini type",
    "author": "Scan the World",
@@ -42,7 +42,7 @@
    "url": "https://zenodo.org/records/21679742"
   },
   "attic_juno": {
-   "file": "../pantheon/assets/statues/painted/attic_juno.fbx",
+   "file": "../shared/assets/statues/painted/attic_juno.fbx",
    "who": "Juno",
    "title": "Juno at The Palace of Versailles, France",
    "author": "Scan the World",
@@ -50,7 +50,7 @@
    "url": "https://zenodo.org/records/21290234"
   },
   "attic_vulcan": {
-   "file": "../pantheon/assets/statues/painted/attic_vulcan.fbx",
+   "file": "../shared/assets/statues/painted/attic_vulcan.fbx",
    "who": "Vulcan",
    "title": "Vulcan, 1861, after Thorvaldsen (not ancient: no complete ancient Vulcan found)",
    "author": "Geoffrey Marchal",
@@ -58,7 +58,7 @@
    "url": "https://zenodo.org/records/10351688"
   },
   "ceres_louvre": {
-   "file": "../pantheon/assets/statues/painted/ceres_louvre.fbx",
+   "file": "../shared/assets/statues/painted/ceres_louvre.fbx",
    "who": "Ceres",
    "title": "Julie en Ceres at The Louvre, Paris",
    "author": "Scan the World",
@@ -66,7 +66,7 @@
    "url": "https://zenodo.org/records/21487644"
   },
   "diana_gabii": {
-   "file": "../pantheon/assets/statues/painted/diana_gabii.fbx",
+   "file": "../shared/assets/statues/painted/diana_gabii.fbx",
    "who": "Diana",
    "title": "Diana von Gabii",
    "author": "VIMUNE",
@@ -74,7 +74,7 @@
    "url": "https://sketchfab.com/3d-models/diana-von-gabii-173b01a18a7b4a0dae067332ca4ee216"
   },
   "dionysus": {
-   "file": "../pantheon/assets/statues/painted/dionysus.fbx",
+   "file": "../shared/assets/statues/painted/dionysus.fbx",
    "who": "Bacchus",
    "title": "Dionysus from Hadrian's Villa, cast in the Royal Cast Collection, Copenhagen (KAS196)",
    "author": "SMK, Statens Museum for Kunst",
@@ -82,7 +82,7 @@
    "url": "https://open.smk.dk/artwork/image/KAS196"
   },
   "herakles_lansdowne": {
-   "file": "../pantheon/assets/statues/painted/herakles_lansdowne.fbx",
+   "file": "../shared/assets/statues/painted/herakles_lansdowne.fbx",
    "who": "Hercules",
    "title": "Lansdowne Hercules, from Hadrian's Villa, cast in the Royal Cast Collection, Copenhagen (KAS224)",
    "author": "SMK, Statens Museum for Kunst",
@@ -90,7 +90,7 @@
    "url": "https://open.smk.dk/artwork/image/KAS224"
   },
   "hermes_farnese": {
-   "file": "../pantheon/assets/statues/painted/hermes_farnese.fbx",
+   "file": "../shared/assets/statues/painted/hermes_farnese.fbx",
    "who": "Mercury",
    "title": "Hermes Farnese at The British Museum, London",
    "author": "Scan the World",
@@ -98,7 +98,7 @@
    "url": "https://zenodo.org/records/21679952"
   },
   "hermes_logios": {
-   "file": "../pantheon/assets/statues/painted/hermes_logios.fbx",
+   "file": "../shared/assets/statues/painted/hermes_logios.fbx",
    "who": "Mercury",
    "title": "So-called Germanicus, Hermes Logios type, Louvre, cast in the Royal Cast Collection, Copenhagen (KAS644)",
    "author": "SMK, Statens Museum for Kunst",
@@ -106,7 +106,7 @@
    "url": "https://open.smk.dk/artwork/image/KAS644"
   },
   "jupiter_smyrna": {
-   "file": "../pantheon/assets/statues/painted/jupiter_smyrna.fbx",
+   "file": "../shared/assets/statues/painted/jupiter_smyrna.fbx",
    "who": "Jupiter",
    "title": "Jupiter of Smyrna at The Louvre, Paris",
    "author": "Scan the World",
@@ -114,7 +114,7 @@
    "url": "https://zenodo.org/records/21689479"
   },
   "neptune_nimes": {
-   "file": "../pantheon/assets/statues/painted/neptune_nimes.fbx",
+   "file": "../shared/assets/statues/painted/neptune_nimes.fbx",
    "who": "Neptune",
    "title": "Neptune, Nimes, restored by Iustinian Funie",
    "author": "Oliver Laric, threedscans.com",
@@ -122,7 +122,7 @@
    "url": "https://threedscans.com/uncategorized/neptune-restored-by-iustinian-funie/"
   },
   "venus_capitoline": {
-   "file": "../pantheon/assets/statues/painted/venus_capitoline.fbx",
+   "file": "../shared/assets/statues/painted/venus_capitoline.fbx",
    "who": "Venus",
    "title": "Capitoline Venus, cast in the Royal Cast Collection, Copenhagen (KAS493)",
    "author": "SMK, Statens Museum for Kunst",
@@ -130,7 +130,7 @@
    "url": "https://open.smk.dk/artwork/image/KAS493"
   },
   "attic_ceres": {
-   "file": "../pantheon/assets/statues/painted/attic_ceres.fbx",
+   "file": "../shared/assets/statues/painted/attic_ceres.fbx",
    "who": "Ceres seated",
    "seated": true,
    "title": "Statue of Demeter",
@@ -139,8 +139,8 @@
    "url": "https://zenodo.org/records/21691619"
   },
   "meleager": {
-   "file": "assets/statues/painted/meleager.fbx",
-   "raw": "assets/statues/raw/20203637/model.glb",
+   "file": "../shared/assets/statues/painted/meleager.fbx",
+   "raw": "../shared/assets/statues/raw/20203637/model.glb",
    "who": "Meleager",
    "title": "Statue of Meleager",
    "author": "Scan the World",
@@ -148,8 +148,8 @@
    "url": "https://zenodo.org/records/20203637"
   },
   "pollux": {
-   "file": "assets/statues/painted/pollux.fbx",
-   "raw": "assets/statues/raw/21290112/model.glb",
+   "file": "../shared/assets/statues/painted/pollux.fbx",
+   "raw": "../shared/assets/statues/raw/21290112/model.glb",
    "who": "Pollux",
    "title": "Castor and Pollux 2",
    "author": "Scan the World",
@@ -157,8 +157,8 @@
    "url": "https://zenodo.org/records/21290112"
   },
   "urania": {
-   "file": "assets/statues/painted/urania.fbx",
-   "raw": "assets/statues/raw/20235401/model.glb",
+   "file": "../shared/assets/statues/painted/urania.fbx",
+   "raw": "../shared/assets/statues/raw/20235401/model.glb",
    "who": "Urania",
    "title": "Muse, the so-called Urania",
    "author": "Scan the World",
@@ -166,8 +166,8 @@
    "url": "https://zenodo.org/records/20235401"
   },
   "thalia": {
-   "file": "assets/statues/painted/thalia.fbx",
-   "raw": "assets/statues/raw/21670894/model.glb",
+   "file": "../shared/assets/statues/painted/thalia.fbx",
+   "raw": "../shared/assets/statues/raw/21670894/model.glb",
    "who": "Thalia",
    "title": "Thalia, Muse of Comedy at The British Museum, London",
    "author": "Scan the World",
@@ -175,8 +175,8 @@
    "url": "https://zenodo.org/records/21670894"
   },
   "ganymede": {
-   "file": "assets/statues/painted/ganymede.fbx",
-   "raw": "assets/statues/raw/21162327/model.glb",
+   "file": "../shared/assets/statues/painted/ganymede.fbx",
+   "raw": "../shared/assets/statues/raw/21162327/model.glb",
    "who": "Ganymede",
    "title": "Ganymede with eagle",
    "author": "Scan the World",
@@ -184,8 +184,8 @@
    "url": "https://zenodo.org/records/21162327"
   },
   "jupiter_lens": {
-   "file": "assets/statues/painted/jupiter_lens.fbx",
-   "raw": "assets/statues/raw/21248344/model.glb",
+   "file": "../shared/assets/statues/painted/jupiter_lens.fbx",
+   "raw": "../shared/assets/statues/raw/21248344/model.glb",
    "who": "Jupiter",
    "title": "Jupiter at the Louvre, Lens",
    "author": "Scan the World",
@@ -193,8 +193,8 @@
    "url": "https://zenodo.org/records/21248344"
   },
   "isis": {
-   "file": "assets/statues/painted/isis.fbx",
-   "raw": "assets/statues/raw/21172006/model.glb",
+   "file": "../shared/assets/statues/painted/isis.fbx",
+   "raw": "../shared/assets/statues/raw/21172006/model.glb",
    "who": "Isis",
    "turn": [
     0,
@@ -207,8 +207,8 @@
    "url": "https://zenodo.org/records/21172006"
   },
   "venus_genetrix": {
-   "file": "assets/statues/painted/venus_genetrix.fbx",
-   "raw": "assets/statues/raw/21161796/model.glb",
+   "file": "../shared/assets/statues/painted/venus_genetrix.fbx",
+   "raw": "../shared/assets/statues/raw/21161796/model.glb",
    "who": "Venus Genetrix",
    "turn": [
     0,
@@ -221,8 +221,8 @@
    "url": "https://zenodo.org/records/21161796"
   },
   "silenus_bacchus": {
-   "file": "assets/statues/painted/silenus_bacchus.fbx",
-   "raw": "assets/statues/raw/21171865/model.glb",
+   "file": "../shared/assets/statues/painted/silenus_bacchus.fbx",
+   "raw": "../shared/assets/statues/raw/21171865/model.glb",
    "who": "Silenus with the young Bacchus",
    "turn": [
     0,
@@ -235,8 +235,8 @@
    "url": "https://zenodo.org/records/21171865"
   },
   "athena_velletri": {
-   "file": "assets/statues/painted/athena_velletri.fbx",
-   "raw": "assets/statues/raw/21353998/model.glb",
+   "file": "../shared/assets/statues/painted/athena_velletri.fbx",
+   "raw": "../shared/assets/statues/raw/21353998/model.glb",
    "who": "Minerva",
    "title": "Athena of Velletri at the Louvre, Paris",
    "author": "Scan the World",
@@ -244,8 +244,8 @@
    "url": "https://zenodo.org/records/21353998"
   },
   "athena_cesarini": {
-   "file": "assets/statues/painted/athena_cesarini.fbx",
-   "raw": "assets/statues/raw/21411163/model.glb",
+   "file": "../shared/assets/statues/painted/athena_cesarini.fbx",
+   "raw": "../shared/assets/statues/raw/21411163/model.glb",
    "who": "Minerva with the basket",
    "title": "Athena Cesarini",
    "author": "Scan the World",
@@ -253,8 +253,8 @@
    "url": "https://zenodo.org/records/21411163"
   },
   "ares_borghese": {
-   "file": "assets/statues/painted/ares_borghese.fbx",
-   "raw": "assets/statues/raw/21670970/model.glb",
+   "file": "../shared/assets/statues/painted/ares_borghese.fbx",
+   "raw": "../shared/assets/statues/raw/21670970/model.glb",
    "who": "Mars",
    "title": "Ares Borghese at The Louvre, Paris",
    "author": "Scan the World",
@@ -262,8 +262,8 @@
    "url": "https://zenodo.org/records/21670970"
   },
   "athena_mattei": {
-   "file": "assets/statues/painted/athena_mattei.fbx",
-   "raw": "assets/statues/raw/21671547/model.glb",
+   "file": "../shared/assets/statues/painted/athena_mattei.fbx",
+   "raw": "../shared/assets/statues/raw/21671547/model.glb",
    "who": "Minerva",
    "turn": [
     0,
@@ -276,8 +276,8 @@
    "url": "https://zenodo.org/records/21671547"
   },
   "hercules_telephus": {
-   "file": "assets/statues/painted/hercules_telephus.fbx",
-   "raw": "assets/statues/raw/21689289/model.glb",
+   "file": "../shared/assets/statues/painted/hercules_telephus.fbx",
+   "raw": "../shared/assets/statues/raw/21689289/model.glb",
    "who": "Hercules with Telephus",
    "title": "Hercules and Telephus at The Louvre, Paris",
    "author": "Scan the World",
@@ -285,8 +285,8 @@
    "url": "https://zenodo.org/records/21689289"
   },
   "hercules_farnese": {
-   "file": "assets/statues/painted/hercules_farnese.fbx",
-   "raw": "assets/statues/raw/21689305/model.glb",
+   "file": "../shared/assets/statues/painted/hercules_farnese.fbx",
+   "raw": "../shared/assets/statues/raw/21689305/model.glb",
    "who": "Hercules resting",
    "turn": [
     0,
@@ -301,44 +301,44 @@
  },
  "left_out": {
   "castor": {
-   "file": "assets/statues/painted/castor.fbx",
-   "raw": "assets/statues/raw/21167771/model.glb",
+   "file": "../shared/assets/statues/painted/castor.fbx",
+   "raw": "../shared/assets/statues/raw/21167771/model.glb",
    "who": "Castor",
    "zenodo": 21167771
   },
   "diana_rospigliosi": {
-   "file": "assets/statues/painted/diana_rospigliosi.fbx",
-   "raw": "assets/statues/raw/21681199/model.glb",
+   "file": "../shared/assets/statues/painted/diana_rospigliosi.fbx",
+   "raw": "../shared/assets/statues/raw/21681199/model.glb",
    "who": "Diana hunting",
    "zenodo": 21681199
   },
   "mars_ultor": {
-   "file": "assets/statues/painted/mars_ultor.fbx",
-   "raw": "assets/statues/raw/21411883/model.glb",
+   "file": "../shared/assets/statues/painted/mars_ultor.fbx",
+   "raw": "../shared/assets/statues/raw/21411883/model.glb",
    "who": "Mars the Avenger",
    "zenodo": 21411883
   },
   "hercules_young": {
-   "file": "assets/statues/painted/hercules_young.fbx",
-   "raw": "assets/statues/raw/21248749/model.glb",
+   "file": "../shared/assets/statues/painted/hercules_young.fbx",
+   "raw": "../shared/assets/statues/raw/21248749/model.glb",
    "who": "Young Hercules",
    "zenodo": 21248749
   },
   "apollo_kithara": {
-   "file": "assets/statues/painted/apollo_kithara.fbx",
-   "raw": "assets/statues/raw/21244731/model.glb",
+   "file": "../shared/assets/statues/painted/apollo_kithara.fbx",
+   "raw": "../shared/assets/statues/raw/21244731/model.glb",
    "who": "Apollo with the kithara",
    "zenodo": 21244731
   },
   "aesculapius_roman": {
-   "file": "assets/statues/painted/aesculapius_roman.fbx",
-   "raw": "assets/statues/raw/21164919/model.glb",
+   "file": "../shared/assets/statues/painted/aesculapius_roman.fbx",
+   "raw": "../shared/assets/statues/raw/21164919/model.glb",
    "who": "Aesculapius",
    "zenodo": 21164919
   },
   "juno_versailles": {
-   "file": "assets/statues/painted/juno_versailles.fbx",
-   "raw": "assets/statues/raw/21290234/model.glb",
+   "file": "../shared/assets/statues/painted/juno_versailles.fbx",
+   "raw": "../shared/assets/statues/raw/21290234/model.glb",
    "who": "Juno",
    "zenodo": 21290234,
    "turn": [

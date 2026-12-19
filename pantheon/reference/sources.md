@@ -1,5 +1,9 @@
 # Reference images — sources
 
+The assets shared with the Colosseum (the statue scans, the ambientCG textures, the JangaFX fire) are recorded in
+[`shared/reference/sources.md`](../../shared/reference/sources.md), the statues one by one in
+[`shared/assets/statues/manifest.md`](../../shared/assets/statues/manifest.md). This file lists the reference images.
+
 All files are in `reference/images/`. All were downloaded from Wikimedia Commons on 2026-11-21 as scaled
 renderings (the stored pixel size is given; the Commons original is often larger). Author and licence are as
 recorded on the Commons file page at download time — check the page before any redistribution. CC BY / BY-SA

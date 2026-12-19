@@ -1,0 +1,24 @@
+# Shared by the Pantheon and the Colosseum. Downloaded or generated binaries: large, and rebuilt from the
+# scripts and manifests (shared/README.md, shared/reference/sources.md)
+
+# statue library: scans as downloaded, normalised (process_statues.py of either project), painted
+# (blender/paint_statues.py)
+assets/statues/raw/
+assets/statues/processed/
+assets/statues/painted/
+
+# ambientCG texture sets (CC0), fetched again from ambientcg.com
+assets/textures/
+
+# JangaFX fire simulations (CC0) and the flipbooks rendered from them (blender/render_fire_flipbook.py)
+assets/fire/
+
+# the statue painter's Python environment, its model weights and its per-statue cache
+tools/polychromy_venv/
+tools/polychromy_cache/
+
+# check pictures written by the shared scripts
+renders/
+
+__pycache__/
+*.pyc

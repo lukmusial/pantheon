@@ -2795,7 +2795,7 @@ def place_statues():
     root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
     marble = bpy.data.materials.get("M_WhiteMarble")
     for s in STATUE_SLOTS:
-        path = os.path.join(root, "assets", "statues", "processed", s["statue"] + ".fbx")
+        path = os.path.join(root, "..", "shared", "assets", "statues", "processed", s["statue"] + ".fbx")
         if not os.path.exists(path):
             print("missing statue", path)
             continue

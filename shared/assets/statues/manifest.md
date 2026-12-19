@@ -2,10 +2,12 @@
 
 Last updated: 2026-11-21. Status: see "Download status" at the end for anything still pending or failed.
 
-All files are under `assets/statues/raw/<short_name>/`. Nothing here needed a login
+The library is shared by the Pantheon and the Colosseum since 2026-12-19 (`shared/README.md`). This file began
+as the Pantheon's search for scans; the Colosseum's additions are listed at the end. All files are under
+`shared/assets/statues/raw/<short_name>/`. Nothing here needed a login
 or credentials. Triangle counts and bounding boxes come from
-`blender/inspect_mesh.py`; completeness notes come from 4-view Workbench renders made
-with `blender/render_preview.py` (looked at by eye, not measured).
+`pantheon/blender/inspect_mesh.py`; completeness notes come from 4-view Workbench renders made
+with `pantheon/blender/render_preview.py` (looked at by eye, not measured).
 
 Rating scale (1-5): 5 = high-detail, complete, ancient type, ready for a hero or near shot; 4 = high detail with
 missing limbs or minor issues; 3 = usable mid/background or good type but soft detail; 2 = distant background or
@@ -245,3 +247,30 @@ applies to edited meshes.
 All 17 files above downloaded completely (size checked against the Zenodo API), about 0.8 GB in total. Not verified:
 the museums of demeter_seated_stw, ceres_woman_stw, juno_versailles_stw, nerva_jupiter_stw and bacchus_statuette_stw
 (not named in the records); whether juno_versailles_stw is ancient or a modern copy; real heights.
+
+## Added for the Colosseum (2026-12-14 to 2026-12-15)
+
+Scanned for the statues in the Colosseum's arches and its imperial box, downloaded to
+`shared/assets/statues/raw/<Zenodo record>/`, normalised by `colosseum/blender/process_statues.py --raw` and painted
+by `shared/blender/paint_statues.py`. Which figure stands where, and the scans looked at and left out, are in
+`colosseum/assets/statues/manifest.md` and `colosseum/reference/statues.json`.
+
+| Key | Figure | Title of the scan | Author | Licence | Source |
+|---|---|---|---|---|---|
+| meleager | Meleager | Statue of Meleager | Scan the World | CC BY-NC-SA 4.0 | https://zenodo.org/records/20203637 |
+| pollux | Pollux | Castor and Pollux 2 | Scan the World | CC BY-NC-SA 4.0 | https://zenodo.org/records/21290112 |
+| urania | Urania | Muse, the so-called Urania | Scan the World | CC BY-NC-SA 4.0 | https://zenodo.org/records/20235401 |
+| thalia | Thalia | Thalia, Muse of Comedy at The British Museum, London | Scan the World | CC BY-NC-SA 4.0 | https://zenodo.org/records/21670894 |
+| ganymede | Ganymede | Ganymede with eagle | Scan the World | CC BY-NC-SA 4.0 | https://zenodo.org/records/21162327 |
+| jupiter_lens | Jupiter | Jupiter at the Louvre, Lens | Scan the World | CC BY-NC-SA 4.0 | https://zenodo.org/records/21248344 |
+| isis | Isis | Statue of the Egyptian Goddess Isis | Scan the World | CC BY-NC-SA 4.0 | https://zenodo.org/records/21172006 |
+| venus_genetrix | Venus Genetrix | Venus Genetrix at The Louvre, Paris | Scan the World | CC BY-NC-SA 4.0 | https://zenodo.org/records/21161796 |
+| silenus_bacchus | Silenus with the young Bacchus | Silenus holding Bacchus at The Louvre, Paris | Scan the World | CC BY-NC-SA 4.0 | https://zenodo.org/records/21171865 |
+| athena_velletri | Minerva | Athena of Velletri at the Louvre, Paris | Scan the World | CC BY-NC-SA 4.0 | https://zenodo.org/records/21353998 |
+| athena_cesarini | Minerva with the basket | Athena Cesarini | Scan the World | CC BY-NC-SA 4.0 | https://zenodo.org/records/21411163 |
+| ares_borghese | Mars | Ares Borghese at The Louvre, Paris | Scan the World | CC BY-NC-SA 4.0 | https://zenodo.org/records/21670970 |
+| athena_mattei | Minerva | Mattei Athena at The Louvre, Paris | Scan the World | CC BY-NC-SA 4.0 | https://zenodo.org/records/21671547 |
+| hercules_telephus | Hercules with Telephus | Hercules and Telephus at The Louvre, Paris | Scan the World | CC BY-NC-SA 4.0 | https://zenodo.org/records/21689289 |
+| hercules_farnese | Hercules resting | The Farnese Hercules at The Jardin des Tuileries, Paris | Scan the World | CC BY-NC-SA 4.0 | https://zenodo.org/records/21689305 |
+| hadrian_emperor (body) | Hadrian, seated | Emperor Seated On The Throne As Augustus (Herculaneum) | Scan the World | CC BY-NC-SA 4.0 | https://zenodo.org/records/21164633 |
+| hadrian_emperor (head) | Hadrian | Hadrian | Scan the World | CC BY-NC-SA 4.0 | https://zenodo.org/records/21247757 |

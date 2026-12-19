@@ -20,7 +20,9 @@ import sys
 import unreal
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import pantheon_materials as pm  # noqa: E402
+# the material library shared with the Colosseum (shared/ue/scripts/material_lib.py)
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "shared", "ue", "scripts"))
+import material_lib as pm  # noqa: E402
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 FBX_DIR = os.path.join(ROOT, "assets", "architecture", "fbx")

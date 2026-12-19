@@ -4,7 +4,7 @@ Usage:
     blender -b --factory-startup --python blender/process_statues.py -- <key> [<key> ...]
     blender -b --factory-startup --python blender/process_statues.py -- --list
 
-Writes assets/statues/processed/<key>.fbx, <key>.json and renders/previews/statues/<key>.png
+Writes shared/assets/statues/processed/<key>.fbx, <key>.json and renders/previews/statues/<key>.png
 (front view, camera on -Y looking at +Y, i.e. what the rotunda centre sees after placement).
 
 After processing, a statue stands on z = 0 with its base centred on the origin, faces -Y
@@ -21,8 +21,10 @@ import bpy
 from mathutils import Matrix, Vector
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-RAW = os.path.join(ROOT, "assets", "statues", "raw")
-OUT = os.path.join(ROOT, "assets", "statues", "processed")
+# the statue library is shared with the Colosseum (shared/assets/statues)
+SHARED = os.path.abspath(os.path.join(ROOT, "..", "shared"))
+RAW = os.path.join(SHARED, "assets", "statues", "raw")
+OUT = os.path.join(SHARED, "assets", "statues", "processed")
 PREVIEW = os.path.join(ROOT, "renders", "previews", "statues")
 
 # key: source file (relative to RAW), target height in metres including the scan's own plinth,
@@ -71,7 +73,7 @@ STATUES = {
     "augustus_jupiter_hermitage": dict(src="augustus_jupiter_hermitage_stw/f42cfb85fed7b26149043ec86e59d39f_normalized.glb",
                                        height=2.3, yaw=0.0),
     # Agrippa: generated with TRELLIS.2 (microsoft/TRELLIS.2 Space) from the public-domain photo of the
-    # colossal Venice Agrippa (Commons "Agrip2.jpg"); see assets/statues/raw/agrippa_gen3d/notes.md
+    # colossal Venice Agrippa (Commons "Agrip2.jpg"); see shared/assets/statues/raw/agrippa_gen3d/notes.md
     "agrippa_portico": dict(src="agrippa_gen3d/agrippa_trellis2.glb", height=3.3, yaw=0.0),
 }
 DEFAULT_MAX_TRIS = 1_500_000

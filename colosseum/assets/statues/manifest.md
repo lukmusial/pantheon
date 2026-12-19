@@ -3,7 +3,8 @@
 32 figures fill the 156 arches of the second and third storeys. **Which statue stood where is not known**: the
 choice is a reconstruction from gods, heroes and demigods, as the app's credits say. All were changed for this
 project: cut to 150,000 triangles, scaled to one height, put on a pedestal, and painted (Roman statues were; the
-colours are ours). The list is kept in `reference/statues.json`, the places in `reference/statue_slots.json`.
+colours are ours). The list is kept in `reference/statues.json`, the places in `reference/statue_slots.json`. The scans themselves
+are in the statue library shared with the Pantheon, `shared/assets/statues` (its manifest lists every scan).
 
 Most scans allow only non-commercial use, and adaptations must be shared under the same licence.
 
@@ -45,7 +46,7 @@ Most scans allow only non-commercial use, and adaptations must be shared under t
 ## The emperor in his box
 
 Hadrian, seated, is the only solid figure in the building. He is made from two scans: the body of a seated emperor
-and the head of a Hadrian bust. The joined figure is painted as a living man (`blender/paint_statues.py`) and
+and the head of a Hadrian bust. The joined figure is painted as a living man (`shared/blender/paint_statues.py`) and
 crowned with a gilded laurel wreath (`blender/emperor_wreath.py`). The wreath is ours.
 
 | Key | Figure | Title of the scan | Author | Licence | Source |

@@ -22,7 +22,6 @@ ue/Colosseum/Binaries/
 # Python environments, model caches, Blender backups
 tools/venv-gen3d/
 tools/polychromy_venv
-tools/polychromy_cache/
 __pycache__/
 *.pyc
 *.blend1
@@ -64,3 +63,7 @@ assets/emperor/
 assets/crowd/full/
 assets/crowd/mh/src/
 assets/crowd/mh/cast/
+
+# links into shared/assets (shared/README.md): the ambientCG sets both projects use, the campfire flipbook;
+# assets/textures/* also covers the links, which a pattern ending in / does not
+assets/textures/*

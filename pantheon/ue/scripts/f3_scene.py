@@ -1,7 +1,7 @@
 """F3 "ghosts in the fog": the scene, a test camera and a render preset.
 
 Copies /Game/Maps/Pantheon to /Game/F3/F3_Pantheon and adds:
-- GhostFog: a box over the rotunda floor carrying the Volume-domain fog (pantheon_materials.build_ghost_fog),
+- GhostFog: a box over the rotunda floor carrying the Volume-domain fog (material_lib.build_ghost_fog),
   tagged F3Fog;
 - invisible walkers (UE5 mannequin, walk cycle, hidden from the camera and from ray tracing), tagged
   F3Walker, moved along paths by the sequence;
@@ -22,7 +22,9 @@ import sys
 import unreal
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import pantheon_materials as pm  # noqa: E402
+# the material library shared with the Colosseum (shared/ue/scripts/material_lib.py)
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "shared", "ue", "scripts"))
+import material_lib as pm  # noqa: E402
 
 F3 = "/Game/F3"
 RUNTIME = "/Game/F3Runtime"   # cooked into the walk-through app (DefaultGame.ini)

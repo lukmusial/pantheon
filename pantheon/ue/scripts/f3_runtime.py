@@ -1,9 +1,9 @@
 """F3 "ghosts in the fog": the assets the walk-through app needs, in /Game/F3Runtime (cooked, see
 DefaultGame.ini). AF3GhostDriver loads them at run time:
 
-- M_GhostFog / MI_GhostFog: the thin floor fog (pantheon_materials.build_ghost_fog);
+- M_GhostFog / MI_GhostFog: the thin floor fog (material_lib.build_ghost_fog);
 - M_GhostMist / MI_GhostMist: the ghosts and their trails, volumes of mist marched in the pixel shader
-  (pantheon_materials.build_ghost_mist);
+  (material_lib.build_ghost_mist);
 - /Game/Materials/M_Statue: the statues' master material, rebuilt with the eyes that follow the visitor
   in ghost mode (F3_STATUE=0 skips it);
 - MM_Idle: a copy of the mannequin's idle, the standing base pose (only this animation is cooked, not
@@ -20,18 +20,20 @@ import sys
 import unreal
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import pantheon_materials as pm  # noqa: E402
+# the material library shared with the Colosseum (shared/ue/scripts/material_lib.py)
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "shared", "ue", "scripts"))
+import material_lib as pm  # noqa: E402
 
 RUNTIME = "/Game/F3Runtime"
 IDLE_SRC = "/Game/Characters/Mannequins/Anims/Unarmed/MM_Idle"
 
-# floor fog: parameters of MI_GhostFog (see pantheon_materials.build_ghost_fog). A third of the first
+# floor fog: parameters of MI_GhostFog (see material_lib.build_ghost_fog). A third of the first
 # density: at 0.06 the 18 m across the rotunda hid everything below waist height. The ghosts are no
 # longer drawn in the fog grid (too coarse for a figure), so GhostDensity is unused.
 FOG_PARAMS = {"Density": 0.02, "Haze": 0.0, "FogTop": 140.0, "WaveAmp": 70.0, "WispReach": 60.0,
               "FogFade": 60.0, "PatchLow": 0.3, "PatchHigh": 1.5, "Soft": 14.0, "GhostDensity": 0.0,
               "CarveAmount": 0.0}
-# the ghosts: parameters of MI_GhostMist (see pantheon_materials.build_ghost_mist). Density is per cm
+# the ghosts: parameters of MI_GhostMist (see material_lib.build_ghost_mist). Density is per cm
 # of mist along the view ray. HaloReach + BodyNoise (cm) must stay within the pad the driver gives each
 # body capsule (BodyPad in F3GhostDriver.cpp).
 MIST_PARAMS = {"Density": 0.016, "Soft": 5.0, "Blend": 4.0, "BodyNoise": 3.5, "NoiseScale": 0.085,
@@ -86,7 +88,7 @@ def copy_idle():
 
 def build_statue():
     """The statue master again, as build_scene.py builds it: it carries the eyes that follow the
-    visitor in ghost mode (pantheon_materials.statue_eyes), off unless the app turns them on."""
+    visitor in ghost mode (material_lib.statue_eyes), off unless the app turns them on."""
     return pm.build_statue_master("/Game/Materials/M_Statue", unreal.load_asset("/Game/Textures/T_Marble021_Color"))
 
 

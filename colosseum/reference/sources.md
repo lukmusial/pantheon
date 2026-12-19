@@ -1,5 +1,9 @@
 # Sources
 
+The assets shared with the Pantheon (the statue scans, the ambientCG stone, metal and plaster sets, the JangaFX fire)
+are recorded in [`shared/reference/sources.md`](../../shared/reference/sources.md), the statues one by one in
+[`shared/assets/statues/manifest.md`](../../shared/assets/statues/manifest.md). This file lists the Colosseum's own.
+
 ## Texts and measurements
 - Platner & Ashby, *A Topographical Dictionary of Ancient Rome* (1929), "Amphitheatrum Flavium", LacusCurtius.
 - Rosin & Trucco, *The Amphitheatre Construction Problem*: figure 7 holds the survey points of the seven ring walls.
@@ -48,6 +52,7 @@ Photos are looked at, not built into the app.
   falling stroke, thin rising one), short serifs in the past state; the photos show plainer, weathered cuts.
 
 ## Textures
+The first ten of these are shared with the Pantheon and kept in `shared/assets/textures/`.
 ambientCG, CC0: Travertine009, Marble006/012/014/021, Granite002A/004A, Plaster001, Metal008/048C, Ground054,
 Ground103, Planks039, Bricks097, Rock062, Fabric061, Grass004, Asphalt031, RoofingTiles006 (the last three for the surroundings,
 fetched 2026-12-15), PavingStones070, PavingStones138.

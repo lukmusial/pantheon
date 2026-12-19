@@ -2,8 +2,8 @@
 
 Run (after each paint of the figure, which writes the figure without it):
     Blender -b --factory-startup -P blender/emperor_wreath.py
-Reads assets/statues/painted/hadrian_seated.fbx (blender/paint_statues.py) and writes
-assets/statues/painted/hadrian_emperor.fbx, which ue/scripts/build_scene.py places in the imperial box.
+Reads shared/assets/statues/painted/hadrian_seated.fbx (blender/paint_statues.py) and writes
+shared/assets/statues/painted/hadrian_emperor.fbx, which ue/scripts/build_scene.py places in the imperial box.
 
 The figure is 2 m high with its base, facing -Y; the head was measured on the painted mesh (2026-12-15): its crown
 at z 1.98, the brow at about 1.78, the hairline at 1.87 over the forehead, the skull centred near (0.05, 0.445).
@@ -23,8 +23,9 @@ from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SRC = os.path.join(ROOT, "assets", "statues", "painted", "hadrian_seated.fbx")
-OUT = os.path.join(ROOT, "assets", "statues", "painted", "hadrian_emperor.fbx")
+# the painted statues are in the library shared with the Pantheon (shared/assets/statues)
+SRC = os.path.join(ROOT, "..", "shared", "assets", "statues", "painted", "hadrian_seated.fbx")
+OUT = os.path.join(ROOT, "..", "shared", "assets", "statues", "painted", "hadrian_emperor.fbx")
 
 CENTRE = Vector((0.05, 0.445))
 Z_FRONT, Z_BACK = 1.875, 1.915     # the band's height over the forehead and at the back of the head

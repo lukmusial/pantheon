@@ -27,7 +27,8 @@ ditto "$ROOT/ue/Pantheon/Saved/StagedBuilds/Mac/Pantheon-Mac-Shipping.app" "$APP
 strip -x "$APP/Contents/MacOS/Pantheon-Mac-Shipping" 2>/dev/null
 {
     cat "$ROOT/docs/app_credits.txt"
-    for f in assets/statues/manifest.md assets/paintings/sources.md assets/eagle/photos/SOURCES.md; do
+    # the statue manifest is shared with the Colosseum
+    for f in ../shared/assets/statues/manifest.md assets/paintings/sources.md assets/eagle/photos/SOURCES.md; do
         printf '\n\n==== %s ====\n\n' "$f"
         cat "$ROOT/$f"
     done

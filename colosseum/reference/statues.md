@@ -18,13 +18,16 @@ app must say so. The ruin has none.
 - The opening is 4.20 m wide and 6.45 m high. Standing figures are 3.70 m with their own base, seated ones 3.10 m,
   on a pedestal of 0.55 m: estimates.
 - 150,000 triangles each, with three reduced levels made by Unreal.
-- Paint follows the rules of the Pantheon project (`blender/polychromy_palette.json`); which colour each figure
+- Paint follows the rules of the Pantheon project (`shared/blender/polychromy_palette.json`); which colour each figure
   wears is our choice.
 
 ## Adding a figure
-1. Put the scan in `assets/statues/raw/<id>/`, add an entry to `statues.json` (`raw`, `file`, licence fields).
+The scans, the painter and its settings are shared with the Pantheon in `shared/` at the top of the repository
+(`shared/README.md`); paths in `statues.json` are relative to this project's folder.
+1. Put the scan in `shared/assets/statues/raw/<id>/`, add an entry to `statues.json` (`raw`, `file`, licence fields)
+   and its licence to `shared/assets/statues/manifest.md`.
 2. `blender -b --factory-startup --python blender/process_statues.py -- --raw <key>`; set `turn` until the picture
-   in `assets/statues/processed/` shows its front.
-3. Regions and colours in `blender/polychromy_regions.json` and `polychromy_palette.json`, then
+   in `shared/assets/statues/processed/` shows its front.
+3. Regions and colours in `shared/blender/polychromy_regions.json` and `polychromy_palette.json`, then, in `shared/`,
    `tools/polychromy_venv/bin/python blender/paint_statues.py <key>` (about three minutes).
 4. `process_statues.py -- <key> --slots`, then `ue/build.sh statues past`.

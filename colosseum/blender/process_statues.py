@@ -147,7 +147,7 @@ def drop_scraps(obj):
 
 
 def raw(key, cfg):
-    """A new scan made ready for painting: assets/statues/processed/<key>.fbx, two metres tall."""
+    """A new scan made ready for painting: shared/assets/statues/processed/<key>.fbx, two metres tall."""
     obj = load(os.path.join(ROOT, cfg["raw"]))
     settle(obj, 2.0)
     before = reduce(obj, RAW_TRIS)
@@ -155,7 +155,7 @@ def raw(key, cfg):
     upright(obj, cfg)
     settle(obj, 2.0)
     bpy.ops.object.shade_smooth_by_angle(angle=math.radians(60))
-    folder = os.path.join(ROOT, "assets", "statues", "processed")
+    folder = os.path.join(ROOT, "..", "shared", "assets", "statues", "processed")   # the library shared with the Pantheon
     os.makedirs(folder, exist_ok=True)
     obj.name = obj.data.name = key
     bpy.ops.export_scene.fbx(filepath=os.path.join(folder, key + ".fbx"), use_selection=True, apply_scale_options="FBX_SCALE_UNITS",

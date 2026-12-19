@@ -16,7 +16,9 @@ import json
 import os
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-CACHE = os.path.join(ROOT, "tools", "polychromy_cache")
+# the statue painter, its cache and the painted statues are shared with the Colosseum (shared/)
+SHARED = os.path.abspath(os.path.join(ROOT, "..", "shared"))
+CACHE = os.path.join(SHARED, "tools", "polychromy_cache")
 OUT = os.path.join(ROOT, "ue", "Pantheon", "Source", "Pantheon", "F3StatueEyes.inl")
 
 
@@ -32,9 +34,9 @@ def iris_colour(palette, key):
 
 
 def main():
-    palette = json.load(open(os.path.join(ROOT, "blender", "polychromy_palette.json")))
+    palette = json.load(open(os.path.join(SHARED, "blender", "polychromy_palette.json")))
     rows = []
-    for path in sorted(glob.glob(os.path.join(ROOT, "assets", "statues", "painted", "*.json"))):
+    for path in sorted(glob.glob(os.path.join(SHARED, "assets", "statues", "painted", "*.json"))):
         key = json.load(open(path))["key"]
         fpath = os.path.join(CACHE, key, "face.json")
         if not os.path.exists(fpath):

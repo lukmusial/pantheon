@@ -22,13 +22,16 @@ import sys
 import unreal
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-if HERE not in sys.path:
-    sys.path.insert(0, HERE)
-import pantheon_materials as pm  # noqa: E402
 ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
+# shared with the Colosseum: the material library, the statues, the ambientCG textures, the fire flipbooks
+SHARED = os.path.abspath(os.path.join(ROOT, "..", "shared"))
+for _p in (HERE, os.path.join(SHARED, "ue", "scripts")):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
+import material_lib as pm  # noqa: E402
 ARCH_DIR = os.path.join(ROOT, "assets", "architecture", "fbx")
-STATUE_DIR = os.path.join(ROOT, "assets", "statues", "processed")
-PAINTED_DIR = os.path.join(ROOT, "assets", "statues", "painted")
+STATUE_DIR = os.path.join(SHARED, "assets", "statues", "processed")
+PAINTED_DIR = os.path.join(SHARED, "assets", "statues", "painted")
 CAPITAL_FBX = os.path.join(ROOT, "assets", "architecture", "capital", "capital.fbx")
 CAPITAL_PKG = "/Game/Architecture/Capital"
 PAINT_TEX_DIR = os.path.join(ROOT, "assets", "paintings", "textures")
@@ -92,7 +95,7 @@ def ue_loc(p):
 # Materials
 # --------------------------------------------------------------------------
 
-TEX_DIR = os.path.join(ROOT, "assets", "textures")
+TEX_DIR = os.path.join(SHARED, "assets", "textures")
 TEX_PKG = "/Game/Textures"
 WAT = "/Engine/Functions/Engine_MaterialFunctions01/Texturing/WorldAlignedTexture.WorldAlignedTexture"
 
@@ -383,8 +386,8 @@ def build_instances(master):
 
 
 # two views of the simulation, 128 looping frames each, in a 16x16 sheet (tools/assemble_flipbook.py)
-FIRE_SHEET = os.path.join(ROOT, "assets", "fire", "flipbooks", "campfire_2x128_16x16.png")
-SMOKE_SHEET = os.path.join(ROOT, "assets", "fire", "flipbooks", "campfire_smoke_2x128_16x16.png")
+FIRE_SHEET = os.path.join(SHARED, "assets", "fire", "flipbooks", "campfire_2x128_16x16.png")
+SMOKE_SHEET = os.path.join(SHARED, "assets", "fire", "flipbooks", "campfire_smoke_2x128_16x16.png")
 # width and height in cm; base = how far below the light slot the flame starts (m)
 FLAMES = {
     "stand": dict(Width=20.0, Height=30.0, USpan=0.62, EmissiveStrength=22.0, FramesPerSecond=30.0, base=0.10,
@@ -808,7 +811,7 @@ LEAK_TEX = [_DECALS + "Leakage_%s/High/%s_tier_1/Textures/T_%s_4K_B-O" % (k, k, 
 
 
 def leak_materials():
-    """One instance of M_Leak (pantheon_materials.build_leak) per Megascans streak texture."""
+    """One instance of M_Leak (material_lib.build_leak) per Megascans streak texture."""
     textures = [unreal.load_asset(p) for p in LEAK_TEX if assets.does_asset_exist(p)]
     if not textures:
         return []
