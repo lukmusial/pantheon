@@ -1,0 +1,25 @@
+# the junctions from far off and low, four frames each with the camera moved a little: surfaces lying in one plane would flicker between them
+f_fori0 ruin 0 -330 60 150 -112 74 0 25 1
+f_fori1 ruin 0 -329.1 60.5 150.35 -112 74 0 25 1
+f_fori2 ruin 0 -328.2 61 150.7 -112 74 0 25 1
+f_fori3 ruin 0 -327.3 61.5 151.05 -112 74 0 25 1
+f_gregorio0 ruin 0 -300 -330 120 -112 -135 0 25 1
+f_gregorio1 ruin 0 -299.1 -329.5 120.35 -112 -135 0 25 1
+f_gregorio2 ruin 0 -298.2 -329 120.7 -112 -135 0 25 1
+f_gregorio3 ruin 0 -297.3 -328.5 121.05 -112 -135 0 25 1
+f_labicana0 ruin 0 330 200 130 130 66 0 25 1
+f_labicana1 ruin 0 330.9 200.5 130.35 130 66 0 25 1
+f_labicana2 ruin 0 331.8 201 130.7 130 66 0 25 1
+f_labicana3 ruin 0 332.7 201.5 131.05 130 66 0 25 1
+f_fori_low0 ruin 0 -230 60 14 -112 74 0 40 1
+f_fori_low1 ruin 0 -229.1 60.5 14.35 -112 74 0 40 1
+f_fori_low2 ruin 0 -228.2 61 14.7 -112 74 0 40 1
+f_fori_low3 ruin 0 -227.3 61.5 15.05 -112 74 0 40 1
+f_sacra0 past 0 -330 -200 120 -135 -85 0 25 1
+f_sacra1 past 0 -329.1 -199.5 120.35 -135 -85 0 25 1
+f_sacra2 past 0 -328.2 -199 120.7 -135 -85 0 25 1
+f_sacra3 past 0 -327.3 -198.5 121.05 -135 -85 0 25 1
+f_east0 past 0 420 40 120 238 45 0 25 1
+f_east1 past 0 420.9 40.5 120.35 238 45 0 25 1
+f_east2 past 0 421.8 41 120.7 238 45 0 25 1
+f_east3 past 0 422.7 41.5 121.05 238 45 0 25 1

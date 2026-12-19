@@ -1,0 +1,531 @@
+#include "ColosseumGameMode.h"
+
+#include "ColosseumArena.h"
+#include "ColosseumCrowd.h"
+#include "ColosseumFigure.h"
+#include "ColosseumSound.h"
+#include "ColosseumTime.h"
+#include "Components/InputComponent.h"
+#include "EngineUtils.h"
+#include "GameFramework/DefaultPawn.h"
+#include "GameFramework/GameUserSettings.h"
+#include "Camera/PlayerCameraManager.h"
+#include "GameFramework/PlayerController.h"
+#include "HAL/IConsoleManager.h"
+#include "Misc/CommandLine.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Parse.h"
+#include "Misc/Paths.h"
+#include "RHI.h"
+#include "RHIStats.h"
+#include "UnrealClient.h"
+
+namespace
+{
+	FVector ToUnreal(const FVector& B) { return FVector(B.X, -B.Y, B.Z) * 100.0; }
+
+	constexpr float WarmSeconds = 4.0f;
+	constexpr float MeasureSeconds = 4.0f;
+
+	void SetCVar(const TCHAR* Name, float Value)
+	{
+		if (IConsoleVariable* C = IConsoleManager::Get().FindConsoleVariable(Name))
+		{
+			C->Set(Value, ECVF_SetByCode);
+		}
+	}
+}
+
+AColosseumGameMode::AColosseumGameMode()
+{
+	PrimaryActorTick.bCanEverTick = true;
+	DefaultPawnClass = ADefaultPawn::StaticClass();
+}
+
+void AColosseumGameMode::RestartPlayer(AController* NewPlayer)
+{
+	const FVector Eye = ToUnreal(FVector(-20.0, -4.0, 1.7));
+	RestartPlayerAtTransform(NewPlayer, FTransform((ToUnreal(FVector(30.0, 12.0, 14.0)) - Eye).Rotation(), Eye));
+}
+
+void AColosseumGameMode::BeginPlay()
+{
+	Super::BeginPlay();
+	Time = GetWorld()->SpawnActor<AColosseumTime>();
+	// the sound in the world (silent under -nosound); the film records it (TickFilm)
+	Sound = GetWorld()->SpawnActor<AColosseumSound>();
+	Sound->SetTime(Time);
+	// the Pantheon app's "smooth": high, 50 % internal resolution
+	if (UGameUserSettings* Settings = UGameUserSettings::GetGameUserSettings())
+	{
+		Settings->SetOverallScalabilityLevel(2);
+		Settings->ApplyNonResolutionSettings();
+	}
+	SetCVar(TEXT("r.ScreenPercentage"), 50.0f);
+	SetCVar(TEXT("r.Lumen.ScreenProbeGather.DownsampleFactor"), 12.0f);
+
+	if (APlayerController* PC = GetWorld()->GetFirstPlayerController())
+	{
+		PC->InputComponent->BindKey(EKeys::T, IE_Pressed, Time.Get(), &AColosseumTime::Switch);
+		PC->InputComponent->BindKey(EKeys::G, IE_Pressed, Time.Get(), &AColosseumTime::ToggleGhosts);
+		// 1, 2, 3: half, three quarters or all of the crowd
+		const FKey QualityKeys[] = {EKeys::One, EKeys::Two, EKeys::Three};
+		for (int32 q = 0; q < 3; ++q)
+		{
+			PC->InputComponent->BindKey(QualityKeys[q], IE_Pressed, this, q == 0 ? &AColosseumGameMode::QualityLow : q == 1 ? &AColosseumGameMode::QualityMid : &AColosseumGameMode::QualityHigh);
+		}
+	}
+	FString FilmFile;
+	if (FParse::Value(FCommandLine::Get(), TEXT("ColosseumFilm="), FilmFile) && LoadFilm(FilmFile))
+	{
+		SetCVar(TEXT("r.VSync"), 0.0f);
+		SetCVar(TEXT("t.MaxFPS"), 0.0f);
+		float Percent = 100.0f;   // the film is drawn at full resolution
+		FParse::Value(FCommandLine::Get(), TEXT("ColosseumFilmPercent="), Percent);
+		SetCVar(TEXT("r.ScreenPercentage"), Percent);
+		// occlusion is tested against the frame before, so whatever a fast camera uncovers (the cavea through
+		// the gate, a wedge of the crowd past a pier) would be missing for a frame; the film is not drawn live
+		SetCVar(TEXT("r.AllowOcclusionQueries"), 0.0f);
+		Time->SetPast(true);
+		Time->SetGhosts(true);
+		SetQuality(3);
+		return;
+	}
+	if (!FParse::Value(FCommandLine::Get(), TEXT("ColosseumBench="), BenchDir))
+	{
+		Time->SetPast(true);
+		Time->SetGhosts(true);
+		// the walk-through: the games run on their own, a greeting before the emperor, then the fights, in a loop
+		if (AColosseumArena* Arena = Time->GetArena())
+		{
+			Arena->StartProgramme();
+		}
+		return;
+	}
+	SetCVar(TEXT("r.VSync"), 0.0f);
+	SetCVar(TEXT("t.MaxFPS"), 0.0f);
+	FString ViewFile;
+	if (FParse::Value(FCommandLine::Get(), TEXT("ColosseumViews="), ViewFile))
+	{
+		// one view a line: name past|ruin ghosts(0/1) eye x y z, target x y z (Blender metres), field of view[, quality 1-3]
+		TArray<FString> Lines;
+		FFileHelper::LoadFileToStringArray(Lines, *ViewFile);
+		for (const FString& Line : Lines)
+		{
+			TArray<FString> W;
+			const int32 N = Line.ParseIntoArrayWS(W);
+			if ((N == 10 || N == 11) && !Line.StartsWith(TEXT("#")))
+			{
+				FStep Step{W[0], FVector(FCString::Atod(*W[3]), FCString::Atod(*W[4]), FCString::Atod(*W[5])),
+					FVector(FCString::Atod(*W[6]), FCString::Atod(*W[7]), FCString::Atod(*W[8])), W[1] == TEXT("past"), W[2] == TEXT("1")};
+				Step.Fov = FCString::Atof(*W[9]);
+				Step.Quality = N == 11 ? FCString::Atoi(*W[10]) : 3;   // optional: the crowd's quality, 1-3
+				Steps.Add(Step);
+			}
+		}
+		Report = TEXT("view,state,ghosts,quality,fps,frame_ms,gpu_ms\n");
+		return;
+	}
+	const TTuple<const TCHAR*, FVector, FVector> Views[] = {
+		{TEXT("arena"), FVector(-30, -6, 1.7), FVector(30, 12, 14)},
+		{TEXT("frontrow"), FVector(0, -28, 5.6), FVector(4, 30, 12)},
+		{TEXT("top"), FVector(-6, -52, 24), FVector(4, 30, 6)},
+		{TEXT("air"), FVector(60, -110, 110), FVector(0, 0, 8)},
+		{TEXT("outside"), FVector(40, 150, 1.7), FVector(0, 60, 20)}};
+	for (const auto& V : Views)
+	{
+		Steps.Add({V.Get<0>(), V.Get<1>(), V.Get<2>(), true, false});
+		Steps.Add({V.Get<0>(), V.Get<1>(), V.Get<2>(), true, true});
+		Steps.Add({V.Get<0>(), V.Get<1>(), V.Get<2>(), false, false});
+	}
+	// both directions, every frame saved; tools/check_switch.py looks for a flash of the new state
+	for (int32 i = 0; i < 4; ++i)
+	{
+		const auto& V = Views[i / 2 * 2];
+		const bool bFromPast = i % 2 == 0;
+		Steps.Add({FString::Printf(TEXT("switch_%s_from_%s"), V.Get<0>(), bFromPast ? TEXT("past") : TEXT("ruin")), V.Get<1>(), V.Get<2>(), bFromPast, true, true});
+	}
+	if (FParse::Param(FCommandLine::Get(), TEXT("ColosseumSwitchOnly")))   // with -UseFixedTimeStep -FPS=60
+	{
+		bSaveSwitch = true;
+		Steps.RemoveAll([](const FStep& S) { return !S.bSwitch; });
+	}
+	Report = TEXT("view,state,ghosts,quality,fps,frame_ms,gpu_ms\n");
+}
+
+void AColosseumGameMode::SetQuality(int32 Quality) const
+{
+	if (Time && Time->GetCrowd())
+	{
+		Time->GetCrowd()->SetQuality(Quality);
+	}
+}
+
+void AColosseumGameMode::Place(const FStep& Step) const
+{
+	if (APlayerController* PC = GetWorld()->GetFirstPlayerController())
+	{
+		const FVector Eye = ToUnreal(Step.Eye);
+		if (APawn* Pawn = PC->GetPawn())
+		{
+			Pawn->SetActorEnableCollision(false);
+			Pawn->SetActorLocation(Eye);
+		}
+		PC->PlayerCameraManager->SetFOV(Step.Fov);
+		FRotator View = (ToUnreal(Step.LookAt) - Eye).Rotation();
+		View.Roll = Step.Roll;
+		PC->SetControlRotation(View);
+	}
+}
+
+void AColosseumGameMode::Shoot(const FString& Name) const
+{
+	FScreenshotRequest::RequestScreenshot(BenchDir / Name + TEXT(".png"), false, false);
+}
+
+void AColosseumGameMode::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	if (!BenchDir.IsEmpty())
+	{
+		TickBench(DeltaSeconds);
+	}
+	else if (Film.Num() > 0)
+	{
+		TickFilm();
+	}
+}
+
+bool AColosseumGameMode::LoadFilm(const FString& File)
+{
+	// The film is recorded from the game itself, offscreen, with a fixed time step (-UseFixedTimeStep -FPS=30),
+	// so game time advances by exactly one film frame per rendered frame however long a frame takes, and the
+	// bout, which is seeded, is the same on every run. One line each (# comments):
+	//     <seconds> <x y z> <look-at x y z> <field of view>     a camera key, Blender metres
+	//     salute <seconds>     the pair go to stand before the emperor's box (give 0: from the start)
+	//     raise <seconds>      and raise their swords to him
+	//     bout <seconds>       the bout begins
+	//     ruin <seconds>       the switch to today (keep the camera still for about 1.5 s from here)
+	//     ghosts <seconds> 0|1
+	//     hit <seconds> [bout] an exchange of that bout (0-3, default 0: the lead pair before the box) starts
+	//                          and its first blow lands
+	//     follow <from> <to> look|both <x y> [bout]   the keys are written for that bout's fight standing at
+	//                          x y; between those times what the camera looks at (and with both, the camera
+	//                          too) moves by how far the fight is from there, easing in and out over 2 s
+	// The camera flies a smooth curve through the keys (Hermite, Catmull-Rom tangents in time); a key that
+	// repeats its neighbour's place is a hold. Options:
+	//     -ColosseumFilmOut=<folder>   where the frames and cues.csv go (default Saved/Film)
+	//     -ColosseumFilmStep=<n>       save only every n-th frame (a quick look at the path)
+	//     -ColosseumFilmFrom=<s> -ColosseumFilmTo=<s>   save only that part (the frames before still run, so
+	//                                  the bout is where it would be)
+	//     -ColosseumFilmWarm=<s>       seconds held on the first key first, for the lighting (default 6)
+	//     -ColosseumFilmPercent=<n>    internal resolution (default 100)
+	// With sound (ue/film.sh passes -DeterministicAudio) the main mix of the saved span is written to
+	// <folder>/mix_ue.wav, sample-locked to the frames (AColosseumSound; its options there).
+	TArray<FString> Lines;
+	if (!FFileHelper::LoadFileToStringArray(Lines, *File))
+	{
+		UE_LOG(LogTemp, Error, TEXT("ColosseumFilm: cannot read %s"), *File);
+		return false;
+	}
+	for (const FString& Raw : Lines)
+	{
+		const FString Line = Raw.TrimStartAndEnd();
+		if (Line.IsEmpty() || Line.StartsWith(TEXT("#")))
+		{
+			continue;
+		}
+		TArray<FString> F;
+		Line.ParseIntoArrayWS(F);
+		if (F[0] == TEXT("follow") && F.Num() >= 6)
+		{
+			FFilmFollow W;
+			W.T0 = FCString::Atof(*F[1]);
+			W.T1 = FCString::Atof(*F[2]);
+			W.bEye = F[3] == TEXT("both");
+			W.From = FVector(FCString::Atod(*F[4]), FCString::Atod(*F[5]), 0.0);
+			W.Bout = F.Num() >= 7 ? FCString::Atoi(*F[6]) : 0;
+			FilmFollows.Add(W);
+			continue;
+		}
+		if (!F[0].IsNumeric())
+		{
+			if (F.Num() >= 2)
+			{
+				FilmEvents.Emplace(FCString::Atof(*F[1]), F.Num() > 2 ? F[0] + TEXT(" ") + F[2] : F[0]);
+			}
+			continue;
+		}
+		if (F.Num() < 8)
+		{
+			continue;
+		}
+		FFilmKey K;
+		K.Time = FCString::Atof(*F[0]);
+		K.Eye = FVector(FCString::Atod(*F[1]), FCString::Atod(*F[2]), FCString::Atod(*F[3]));
+		K.LookAt = FVector(FCString::Atod(*F[4]), FCString::Atod(*F[5]), FCString::Atod(*F[6]));
+		K.Fov = FCString::Atof(*F[7]);
+		K.Roll = F.Num() > 8 ? FCString::Atof(*F[8]) : 0.0f;
+		Film.Add(K);
+	}
+	if (Film.Num() < 2)
+	{
+		UE_LOG(LogTemp, Error, TEXT("ColosseumFilm: %s has fewer than two keys"), *File);
+		Film.Empty();
+		return false;
+	}
+	Film.StableSort([](const FFilmKey& A, const FFilmKey& B) { return A.Time < B.Time; });
+	FilmEvents.StableSort([](const TPair<float, FString>& A, const TPair<float, FString>& B) { return A.Key < B.Key; });
+	FilmDir = FPaths::ProjectSavedDir() / TEXT("Film");
+	FParse::Value(FCommandLine::Get(), TEXT("ColosseumFilmOut="), FilmDir);
+	FParse::Value(FCommandLine::Get(), TEXT("ColosseumFilmStep="), FilmStep);
+	FilmStep = FMath::Max(FilmStep, 1);
+	FParse::Value(FCommandLine::Get(), TEXT("ColosseumFilmFrom="), FilmStart);
+	FParse::Value(FCommandLine::Get(), TEXT("ColosseumFilmTo="), FilmEnd);
+	float Warm = 6.0f;
+	FParse::Value(FCommandLine::Get(), TEXT("ColosseumFilmWarm="), Warm);
+	FilmWarmFrames = FMath::RoundToInt(Warm * FilmFps);
+	Cues = TEXT("frame,time,past,excitement,wave,clashes,hits,x,y,z,yaw,fight_x,fight_y,b1_x,b1_y,b2_x,b2_y,b3_x,b3_y,event\n");
+	UE_LOG(LogTemp, Display, TEXT("ColosseumFilm: %d keys, %d events, %.1f s, to %s"), Film.Num(), FilmEvents.Num(), Film.Last().Time, *FilmDir);
+	return true;
+}
+
+void AColosseumGameMode::FilmEvent(const FString& What)
+{
+	AColosseumArena* Arena = Time->GetArena();
+	if (What == TEXT("salute") && Arena)
+	{
+		Arena->HoldSalute();
+	}
+	else if (What == TEXT("raise") && Arena)
+	{
+		Arena->SetSaluteRaised(true);
+		AColosseumFigure::SaluteAll(GetWorld());    // and Hadrian answers
+	}
+	else if (What == TEXT("bout") && Arena)
+	{
+		Arena->StartBout();
+	}
+	else if (What.StartsWith(TEXT("hit")) && Arena)
+	{
+		// "hit" or "hit <bout>"
+		FString Bout;
+		Arena->ForceHit(What.Split(TEXT(" "), nullptr, &Bout) ? FCString::Atoi(*Bout) : 0);
+	}
+	else if (What == TEXT("ruin"))
+	{
+		Time->Switch();
+	}
+	else if (What.StartsWith(TEXT("ghosts ")))
+	{
+		Time->SetGhosts(What.EndsWith(TEXT("1")));
+	}
+	UE_LOG(LogTemp, Display, TEXT("ColosseumFilm: %s"), *What);
+}
+
+void AColosseumGameMode::TickFilm()
+{
+	if (FilmTick < 0 && !Time->IsReady())
+	{
+		return;   // the levels are still loading
+	}
+	++FilmTick;
+	const int32 Frame = FilmTick - FilmWarmFrames;
+	const float T = FMath::Max(Frame, 0) / FilmFps;
+	AColosseumFigure::SetClockAll(GetWorld(), T);
+	if (AColosseumCrowd* Crowd = Time ? Time->GetCrowd() : nullptr)
+	{
+		Crowd->SetFilmClock(Frame / FilmFps, Frame);   // its sway, gestures, mood and rising (the warm-up included)
+	}
+	if (T > Film.Last().Time || (FilmEnd >= 0.0f && T > FilmEnd))
+	{
+		FFileHelper::SaveStringToFile(Cues, *(FilmDir / TEXT("cues.csv")));
+		if (Sound && bFilmRecording)
+		{
+			Sound->StopRecording(FilmDir);    // mix_ue.wav: the frames saved, from the first, one frame of audio each
+		}
+		UE_LOG(LogTemp, Display, TEXT("ColosseumFilm: done, %d frames"), Frame);
+		Film.Empty();
+		FPlatformMisc::RequestExit(false);
+		return;
+	}
+	if (FilmTick == 0 || Frame == 0)
+	{
+		// the first events (a salute from the start) already hold through the warm-up, and the bout's clock
+		// is not used before the film starts
+		while (NextEvent < FilmEvents.Num() && FilmEvents[NextEvent].Key <= 0.0f)
+		{
+			FilmEvent(FilmEvents[NextEvent++].Value);
+		}
+	}
+	if (Sound && Frame >= 0)
+	{
+		Sound->SetFilmClock(T);   // the herald and the salute
+	}
+	FString Fired;
+	while (Frame >= 0 && NextEvent < FilmEvents.Num() && FilmEvents[NextEvent].Key <= T)
+	{
+		Fired += (Fired.IsEmpty() ? TEXT("") : TEXT(";")) + FilmEvents[NextEvent].Value;
+		FilmEvent(FilmEvents[NextEvent++].Value);
+	}
+
+	int32 i = 0;
+	while (i < Film.Num() - 2 && Film[i + 1].Time <= T)
+	{
+		++i;
+	}
+	const FFilmKey& A = Film[i];
+	const FFilmKey& B = Film[i + 1];
+	const float Span = FMath::Max(B.Time - A.Time, 0.001f);
+	const float U = FMath::Clamp((T - A.Time) / Span, 0.0f, 1.0f);
+	auto Curve = [&](FVector FFilmKey::* Member)
+	{
+		auto Tangent = [&](int32 k)
+		{
+			if (k <= 0 || k >= Film.Num() - 1 || (Film[k].*Member).Equals(Film[k - 1].*Member, 0.01)
+				|| (Film[k + 1].*Member).Equals(Film[k].*Member, 0.01))
+			{
+				return FVector::ZeroVector;
+			}
+			return (Film[k + 1].*Member - Film[k - 1].*Member) / FMath::Max(Film[k + 1].Time - Film[k - 1].Time, 0.001f);
+		};
+		const float U2 = U * U, U3 = U2 * U;
+		return (2.0f * U3 - 3.0f * U2 + 1.0f) * (A.*Member) + (U3 - 2.0f * U2 + U) * Span * Tangent(i)
+			+ (-2.0f * U3 + 3.0f * U2) * (B.*Member) + (U3 - U2) * Span * Tangent(i + 1);
+	};
+	FStep Step;
+	Step.Eye = Curve(&FFilmKey::Eye);
+	Step.LookAt = Curve(&FFilmKey::LookAt);
+	Step.Fov = FMath::Lerp(A.Fov, B.Fov, U * U * (3.0f - 2.0f * U));
+	{
+		// the roll as the positions, a curve through the keys (Catmull-Rom tangents), so banking never jerks
+		auto Tangent = [&](int32 k)
+		{
+			return (k <= 0 || k >= Film.Num() - 1) ? 0.0f : (Film[k + 1].Roll - Film[k - 1].Roll) / FMath::Max(Film[k + 1].Time - Film[k - 1].Time, 0.001f);
+		};
+		const float U2 = U * U, U3 = U2 * U;
+		Step.Roll = (2.0f * U3 - 3.0f * U2 + 1.0f) * A.Roll + (U3 - 2.0f * U2 + U) * Span * Tangent(i)
+			+ (-2.0f * U3 + 3.0f * U2) * B.Roll + (U3 - U2) * Span * Tangent(i + 1);
+	}
+
+	const AColosseumArena* Arena = Time->GetArena();
+	for (const FFilmFollow& W : FilmFollows)
+	{
+		if (!Arena || T < W.T0 || T > W.T1)
+		{
+			continue;
+		}
+		const FVector C = Arena->GetFightCentre(W.Bout);
+		const FVector Here(C.X / 100.0, -C.Y / 100.0, 0.0);
+		constexpr float Ease = 2.0f;
+		const float W01 = FMath::Clamp(FMath::Min(T - W.T0, W.T1 - T) / Ease, 0.0f, 1.0f);
+		const FVector Drift = (Here - W.From) * (W01 * W01 * (3.0f - 2.0f * W01));
+		Step.LookAt += Drift;
+		if (W.bEye)
+		{
+			Step.Eye += Drift;
+		}
+	}
+	Place(Step);
+	if (Frame >= 0)
+	{
+		// yaw: the camera's heading in Blender degrees (0 along +X, 90 along +Y), for panning the sound
+		const FVector View = Step.LookAt - Step.Eye;
+		const FVector C = Arena ? Arena->GetFightCentre() : FVector::ZeroVector;
+		// where bouts 1-3 stand (bout 0 is fight_x/y), Blender metres: for checking the camera's follows
+		FString Others;
+		for (int32 b = 1; b < 4; ++b)
+		{
+			const FVector D = Arena ? Arena->GetFightCentre(b) : FVector::ZeroVector;
+			Others += FString::Printf(TEXT("%.2f,%.2f,"), D.X / 100.0, -D.Y / 100.0);
+		}
+		Cues += FString::Printf(TEXT("%d,%.4f,%d,%.4f,%.4f,%d,%d,%.2f,%.2f,%.2f,%.1f,%.2f,%.2f,%s%s\n"), Frame, T, Time->IsPast() ? 1 : 0,
+			Arena ? Arena->GetExcitement() : 0.0f, Arena ? Arena->GetWaveStrength() : 0.0f, Arena ? Arena->GetClashes() : 0,
+			Arena ? Arena->GetHits() : 0, Step.Eye.X, Step.Eye.Y, Step.Eye.Z, FMath::RadiansToDegrees(FMath::Atan2(View.Y, View.X)),
+			C.X / 100.0, -C.Y / 100.0, *Others, *Fired);
+	}
+	if (Sound && !bFilmRecording && Frame >= 0 && T >= FilmStart)
+	{
+		// from the first saved frame: this tick's audio is rendered after it (-DeterministicAudio, ue/film.sh)
+		bFilmRecording = Sound->StartRecording();
+	}
+	if (Frame >= 0 && Frame % FilmStep == 0 && T >= FilmStart)
+	{
+		FScreenshotRequest::RequestScreenshot(FilmDir / FString::Printf(TEXT("frame.%05d.png"), Frame), false, false);
+	}
+}
+
+void AColosseumGameMode::TickBench(float DeltaSeconds)
+{
+	if (StepIndex >= 0 && StepIndex < Steps.Num())
+	{
+		const FStep& S = Steps[StepIndex];
+		if (!Time->IsReady() && !Time->IsSwitching())
+		{
+			return;
+		}
+		if (StepTime < WarmSeconds)
+		{
+			Place(S);   // again and again: at start the player is put back at its spawn point
+		}
+		StepTime += DeltaSeconds;
+		const FString Tag = FString::Printf(TEXT("%s_%s%s%s"), *S.Name, S.bPast ? TEXT("past") : TEXT("ruin"), S.bGhosts ? TEXT("_ghosts") : TEXT(""),
+			S.Quality < 3 ? *FString::Printf(TEXT("_q%d"), S.Quality) : TEXT(""));
+		if (StepTime < WarmSeconds)
+		{
+			return;
+		}
+		if (S.bSwitch)
+		{
+			if (SwitchShot == 0)
+			{
+				Time->Switch();
+			}
+			if (bSaveSwitch && SwitchShot < 240)
+			{
+				Shoot(FString::Printf(TEXT("%s_%03d"), *S.Name, SwitchShot));
+			}
+			if (++SwitchShot < 20 || Time->IsSwitching() || StepTime < WarmSeconds + 5.0f)
+			{
+				return;
+			}
+		}
+		else if (StepTime < WarmSeconds + MeasureSeconds)
+		{
+			++Frames;
+			FrameSum += DeltaSeconds;
+			GpuSum += FPlatformTime::ToMilliseconds(RHIGetGPUFrameCycles(0));
+			return;
+		}
+		else if (!bShot)
+		{
+			bShot = true;
+			Report += FString::Printf(TEXT("%s,%s,%d,%d,%.1f,%.2f,%.2f\n"), *S.Name, S.bPast ? TEXT("past") : TEXT("ruin"), S.bGhosts, S.Quality, Frames / FrameSum,
+				1000.0 * FrameSum / Frames, GpuSum / Frames);
+			Shoot(Tag);
+			return;
+		}
+		else if (StepTime < WarmSeconds + MeasureSeconds + 0.5f)
+		{
+			return;
+		}
+	}
+	if (++StepIndex >= Steps.Num())
+	{
+		FFileHelper::SaveStringToFile(Report, *(BenchDir / TEXT("bench.csv")));
+		UE_LOG(LogTemp, Display, TEXT("Colosseum bench:\n%s"), *Report);
+		BenchDir.Empty();
+		FPlatformMisc::RequestExit(false);
+		return;
+	}
+	StepTime = 0.0f;
+	Frames = 0;
+	FrameSum = GpuSum = 0.0;
+	bShot = false;
+	SwitchShot = 0;
+	Time->SetPast(Steps[StepIndex].bPast);
+	Time->SetGhosts(Steps[StepIndex].bGhosts);
+	SetQuality(Steps[StepIndex].Quality);
+	Place(Steps[StepIndex]);
+}
+

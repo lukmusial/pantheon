@@ -1,0 +1,16 @@
+# looking out from the piazza and down on it: phase 7 judges "no bare ground from any viewpoint"
+o_west past 0 -105 10 1.7 -300 -40 10 80
+o_north past 0 0 100 1.7 40 300 15 80
+o_east past 0 110 -10 1.7 300 40 10 80
+o_south past 0 0 -95 1.7 -40 -300 15 80
+o_attic past 0 -40 -75 48 -300 -250 0 80
+o_high past 0 -260 -200 120 0 0 0 55
+r_o_west ruin 0 -105 10 1.7 -300 -40 10 80
+r_o_north ruin 0 0 100 1.7 40 300 15 80
+r_o_east ruin 0 110 -10 1.7 300 40 10 80
+r_o_south ruin 0 0 -95 1.7 -40 -300 15 80
+r_o_high ruin 0 -260 -200 120 0 0 0 55
+o_colossus past 0 -95 -20 1.7 -130 30 25 70
+o_meta past 0 -100 -75 1.7 -125 -59 8 70
+r_o_arch ruin 0 -95 -70 1.7 -115 -92 10 70
+r_o_meta ruin 0 -100 -75 1.7 -125 -59 0 70

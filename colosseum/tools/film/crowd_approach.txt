@@ -1,0 +1,9 @@
+# A walk at the audience, for judging its hand-overs (ue/film.sh with FILM_PATH; format as flythrough.txt):
+# from the sand about 35 m before the north stands, over the podium, up into the rows to 2-3 m, then a turn along them.
+0     11.0  -6.0  1.8    10.0 40.0 12.0   70
+4     11.0  12.0  3.2    10.0 45.0 13.0   70
+8     10.6  26.0  7.6     9.0 50.0 15.0   70
+11.5  10.4  32.6 11.0     8.5 56.0 17.5   70
+14.5  10.3  33.6 11.6    30.0 40.0 12.5   70
+18    10.3  33.6 11.6    32.0 31.0  9.5   70
+20    10.3  33.6 11.6    32.0 31.0  9.5   70

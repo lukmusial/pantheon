@@ -1,0 +1,15 @@
+# the Ludus Magnus between Via Labicana and Via di San Giovanni in Laterano: from the air, straight down, and walking Via Labicana past it both ways
+# name state ghosts eye x y z, target x y z (Blender metres), field of view, crowd quality
+l_air ruin 0 150 150 80 205 62 0 60 1
+l_air_south ruin 0 250 -40 70 205 58 0 60 1
+l_down ruin 0 212 50 150 212 57 0 60 1
+l_down_west ruin 0 175 52 60 176 60 0 60 1
+l_walk_east_road ruin 0 149.7 76.0 1.34 214.5 83.1 1.24 80 1
+l_walk_west_road ruin 0 267.3 90.5 1.68 205.2 81.9 1.11 80 1
+l_walk_east_pavement ruin 0 166.3 68.8 1.28 227.1 76.1 1.48 80 1
+l_walk_west_pavement ruin 0 264.2 81.3 1.71 200.9 72.6 1.11 80 1
+l_walk_parapet ruin 0 200.9 72.6 1.31 214.0 55.0 -2.35 80 1
+l_air past 0 150 150 80 205 62 0 60 1
+l_air_south past 0 250 -40 70 205 58 0 60 1
+l_down past 0 212 50 150 212 57 0 60 1
+l_down_west past 0 175 52 60 176 60 0 60 1

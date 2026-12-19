@@ -1,0 +1,9 @@
+# The Meta Sudans, a test for flicker: the camera moves a metre in four frames past two views, 30 m off at walking height
+# (frames 15-18) and from the air 280 m off (frames 142-145). FILM_SOUND=0 FILM_RES=1920x1080
+# FILM_PATH=tools/film/meta_sudans_flicker.txt ue/film.sh renders/meta_sudans/flicker -ColosseumFilmFrom=0.45 -ColosseumFilmTo=4.9
+0.00  -97.08 -49.31 1.20  -125.60 -59.11 7.00  70.0  0.0
+1.00  -99.92 -43.29 1.20  -125.60 -59.11 7.00  70.0  0.0
+1.20  -99.92 -43.29 1.20  -125.60 -59.11 7.00  70.0  0.0
+1.21  -302.10 -197.44 140.00  -125.60 -59.11 5.00  9.0  0.0
+4.21  -302.10 -197.44 140.00  -125.60 -59.11 5.00  9.0  0.0
+5.21  -297.90 -202.56 140.00  -125.60 -59.11 5.00  9.0  0.0

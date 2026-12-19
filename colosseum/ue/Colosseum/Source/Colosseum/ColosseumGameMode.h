@@ -1,0 +1,103 @@
+// Spawns the time switch. Keys: T past / ruin, G ghosts, 1 2 3 crowd of 50, 75 or 100 %.
+// -ColosseumBench=<folder>: measures fixed viewpoints with and without ghosts, films two switches, quits.
+// -ColosseumFilm=<file>: flies a scripted camera path, saves every frame and a cue sheet for the sound, quits
+// (see LoadFilm).
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/GameModeBase.h"
+#include "ColosseumGameMode.generated.h"
+
+class AColosseumSound;
+class AColosseumTime;
+
+UCLASS()
+class COLOSSEUM_API AColosseumGameMode : public AGameModeBase
+{
+	GENERATED_BODY()
+
+public:
+	AColosseumGameMode();
+
+	virtual void Tick(float DeltaSeconds) override;
+	virtual void RestartPlayer(AController* NewPlayer) override;
+
+protected:
+	virtual void BeginPlay() override;
+
+private:
+	struct FStep
+	{
+		FString Name;
+		FVector Eye;      // Blender metres
+		FVector LookAt;
+		bool bPast = true;
+		bool bGhosts = false;
+		bool bSwitch = false;
+		float Fov = 90.0f;
+		int32 Quality = 3;
+		float Roll = 0.0f;  // degrees, the film's banking into turns
+	};
+
+	void Place(const FStep& Step) const;
+	void SetQuality(int32 Quality) const;
+	void QualityLow() { SetQuality(1); }
+	void QualityMid() { SetQuality(2); }
+	void QualityHigh() { SetQuality(3); }
+	void Shoot(const FString& Name) const;
+	void TickBench(float DeltaSeconds);
+
+	/** A camera key of the film: when, where (Blender metres), what it looks at, field of view. */
+	struct FFilmKey
+	{
+		float Time = 0.0f;
+		FVector Eye;
+		FVector LookAt;
+		float Fov = 70.0f;
+		float Roll = 0.0f;  // degrees, optional ninth column
+	};
+	bool LoadFilm(const FString& File);
+	void TickFilm();
+	void FilmEvent(const FString& What);
+	TArray<FFilmKey> Film;
+	TArray<TPair<float, FString>> FilmEvents;   // sorted by time
+	/** follow <from> <to> look|both <x y>: between those times the look-at (and the eye) move with the fight,
+	 * by how far it is from x y (Blender metres, where the keys were written for it). */
+	struct FFilmFollow
+	{
+		float T0 = 0.0f;
+		float T1 = 0.0f;
+		bool bEye = false;
+		FVector From = FVector::ZeroVector;
+		int32 Bout = 0;
+	};
+	TArray<FFilmFollow> FilmFollows;
+	int32 NextEvent = 0;
+	FString FilmDir;
+	int32 FilmTick = -1;
+	int32 FilmWarmFrames = 0;
+	int32 FilmStep = 1;
+	float FilmFps = 30.0f;
+	float FilmStart = 0.0f;   // seconds of the film to begin at (a test of a later part)
+	float FilmEnd = -1.0f;
+	FString Cues;
+
+	UPROPERTY()
+	TObjectPtr<AColosseumTime> Time;
+	UPROPERTY()
+	TObjectPtr<AColosseumSound> Sound;
+	bool bFilmRecording = false;
+
+	FString BenchDir;
+	TArray<FStep> Steps;
+	int32 StepIndex = -1;
+	float StepTime = 0.0f;
+	int32 Frames = 0;
+	double FrameSum = 0.0;
+	double GpuSum = 0.0;
+	bool bShot = false;
+	int32 SwitchShot = 0;
+	bool bSaveSwitch = false;   // saving every frame slows the switch, so timing runs leave it off
+	FString Report;
+};

@@ -1,0 +1,235 @@
+{
+ "about": "What stands today, by bay (0 = east entrance, 20 = north, 40 = west, 60 = south). Read from photos, to about one bay; phase 4 builds from it.",
+ "photos": {
+  "a3": "Rom_Colosseum_Sept_2021_3.jpg",
+  "a4": "Rom_Colosseum_Sept_2021_4.jpg",
+  "w": "02_Colosseum_Exterior.jpg",
+  "i2": "0_Colosseum_Rome_111001_2a.jpg",
+  "i7": "0_Colosseum_Rome_111001_7a.jpg",
+  "c": "04_2022_Roma_Colosseo_Sostruzioni_voltate_a_botte_delle_grad.jpg",
+  "a0": "Foto_aerea_del_Colosseo.jpg",
+  "a7": "Rom_Colosseum_Sept_2021_7.jpg"
+ },
+ "outer_wall": {
+  "bays": [
+   4,
+   36
+  ],
+  "storeys": 4,
+  "from": "Platner & Ashby: arches XXIII to LIV",
+  "seen": [
+   "a3",
+   "w"
+  ],
+  "note": "The attic stops at bay 35 or 36; its broken west edge slopes and has a brick face",
+  "attic_ends_before_bay": 36
+ },
+ "stern_buttress": {
+  "bays_filled_with_brick": [
+   4,
+   5
+  ],
+  "wedge_bays": [
+   2,
+   3
+  ],
+  "top": "rises to the attic's top, narrowing, with a set-back above the first storey",
+  "seen": [
+   "a3",
+   "a0"
+  ],
+  "note": "Plain brick wedge against the east end; the first two arches are walled up in all three storeys"
+ },
+ "valadier_buttress": {
+  "year": 1826,
+  "storeys_by_bay": {
+   "37": [
+    2,
+    2
+   ],
+   "38": [
+    1,
+    2
+   ],
+   "39": [
+    0,
+    2
+   ],
+   "40": [
+    0,
+    2
+   ],
+   "41": [
+    0,
+    1
+   ]
+  },
+  "seen": [
+   "w"
+  ],
+  "note": "bay: storeys rebuilt on the line of the outer wall, storeys on the second wall. Brick with travertine trim; each storey ends in a sloping brick edge"
+ },
+ "corridor_behind_outer_wall": {
+  "bays": [
+   6,
+   34
+  ],
+  "floors": [
+   1,
+   2,
+   3
+  ],
+  "seen": [
+   "a4"
+  ],
+  "note": "Third storey open to the sky; the modern steel roof or scaffold along bays 8 to 30 is left out"
+ },
+ "radial_walls": {
+  "outer_ring": "third wall to ring 4: bare sloping walls above a terrace at second-floor level",
+  "outer_slabs": [
+   [
+    15,
+    29
+   ],
+   [
+    37,
+    41
+   ]
+  ],
+  "inner_ring": "ring 4 to ring 5: an arcade at ring 5, then bare sloping walls",
+  "inner_slabs": [
+   [
+    1,
+    6
+   ],
+   [
+    12,
+    17
+   ],
+   [
+    22,
+    34
+   ]
+  ],
+  "seen": [
+   "a4",
+   "a0",
+   "a7",
+   "i2",
+   "i7",
+   "c"
+  ],
+  "outer_slab_remnants": [
+   [
+    30,
+    36
+   ]
+  ],
+  "outer_no_walls": [
+   [
+    77,
+    79
+   ]
+  ],
+  "holes": {
+   "outer": [
+    17,
+    20,
+    24
+   ],
+   "inner": [
+    5,
+    16,
+    24,
+    28,
+    33
+   ]
+  },
+  "note": "The inner walls stop short of the terrace wall: about 5.5 m on the south side (bays 42 to 78), 4.5 m under the northern slabs; the slab at bays 1 to 6 reaches it",
+  "inner_no_arcade": [
+   [
+    35,
+    50
+   ]
+  ],
+  "inner_no_walls": [
+   [
+    37,
+    38
+   ],
+   [
+    41,
+    45
+   ]
+  ],
+  "plastered_terrace_wall": [
+   [
+    35,
+    45
+   ]
+  ],
+  "note_west": "Round the west entrance the inner ring is an open space in front of a plastered wall with doors; at bays 46 to 50 the bare walls come down to the ground without an arcade (i2, i7)"
+ },
+ "rebuilt_seats": {
+  "bays": [
+   1,
+   2
+  ],
+  "seen": [
+   "a4",
+   "c"
+  ],
+  "note": "Small wedge of white marble seats near the deck, north of the east entrance"
+ },
+ "deck": {
+  "x_from": 18.0,
+  "x_to": 41.5,
+  "seen": [
+   "a3",
+   "a4"
+  ],
+  "note": "Pale modern floor over the eastern part of the arena, rail on its west edge"
+ },
+ "hypogeum": {
+  "straight_walls": "on each side of an open middle corridor two pairs of walls, cross walls between each pair",
+  "curved_walls": 3,
+  "outer_wall": "niches all round",
+  "seen": [
+   "a4",
+   "c"
+  ]
+ },
+ "third_wall": {
+  "outside_face_of": "bays 42 to 3; the two corridors in front of it are gone",
+  "top": 30.5,
+  "no_upper_wall": [
+   [
+    0,
+    0
+   ],
+   [
+    38,
+    40
+   ],
+   [
+    54,
+    59
+   ],
+   [
+    65,
+    65
+   ]
+  ],
+  "seen": [
+   "w",
+   "a0",
+   "a4",
+   "a7",
+   "i2",
+   "i7",
+   "c"
+  ],
+  "note": "Two arcades of weathered travertine, brick with windows above, every second one open. The brick is gone over bays 38-40 and 54-59 and has a notch one bay wide at 0 and 65. Top height estimated"
+ },
+ "measured": "Bays of the inner rings and of the gaps in the third wall were read by fitting a camera to a4, i2, i7 and c and drawing the bay numbers on them (tools/fit_photos.py)"
+}

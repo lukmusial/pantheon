@@ -1,0 +1,6 @@
+# quality keys 1/2/3 (crowd 50/75/100 %) with the clouds
+q_arena past 1 0 0 1.7 10 20 40 90 1
+q_arena past 1 0 0 1.7 10 20 40 90 2
+q_arena past 1 0 0 1.7 10 20 40 90 3
+q_top past 1 -6 -52 24 4 30 6 90 1
+q_top past 1 -6 -52 24 4 30 6 90 3

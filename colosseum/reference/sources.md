@@ -1,0 +1,190 @@
+# Sources
+
+## Texts and measurements
+- Platner & Ashby, *A Topographical Dictionary of Ancient Rome* (1929), "Amphitheatrum Flavium", LacusCurtius.
+- Rosin & Trucco, *The Amphitheatre Construction Problem*: figure 7 holds the survey points of the seven ring walls.
+- colosseo.it (Parco archeologico del Colosseo): history, number of statues, buttresses.
+- the-colosseum.net, "numbers". Its position of the Stern buttress contradicts the aerial photos.
+- Wikipedia, "Colosseum": cross-checks only.
+
+dimensions.md says for every size which of these it comes from, or that it is an estimate.
+
+## Pictures (Wikimedia Commons; images/, not committed; licences in images/list.tsv)
+- Elevation, section and half plan with a scale: *Iconographic Encyclopedia of Science, Literature and Art*, plate 415
+  (public domain). Basis of the attic, the orders and the section.
+- Aerials: "Rom Colosseum Sept 2021" 1 to 7 (CC BY-SA 4.0). Basis of ruin_map.json.
+- West front: "02 Colosseum Exterior" (CC BY 4.0).
+- "Le colisée (représentation historique)" (CC BY-SA 3.0): a modern reconstruction, used for ideas only.
+
+Photos are looked at, not built into the app.
+
+## Entrance numbers over the ground-floor arches (blender/arch_numbers.py), researched 2026-12-15
+- Platner & Ashby 1929 (above): 80 arches below; the four at the ends of the two axes were the main entrances and
+  unnumbered; the other 76 numbered (CIL VI 1796 = 32263), "the numbers being cut on the façade just beneath the
+  architrave"; the standing part of the outer wall holds "the arches numbered XXIII to LIV".
+- C. Colagrossi, *L'anfiteatro Flavio nei suoi venti secoli di storia* (Florence 1913), public domain, Project
+  Gutenberg 68663 (https://www.gutenberg.org/ebooks/68663), the chapter on the building:
+  - the numbers are "incisi al di sopra degli archivolti" and are copied from CIL VI 32263 as they are cut:
+    XXIII XXIIII XXV *xxvi* XXVII XXVIII XXVIIII XXX ... XXXVIII, unnumbered arch, XXXVIIII XL XLI ... XLVII ....
+    XLVIIII ... L LI LII LIII LIIII. So 4 and 9 are written IIII and VIIII, but 40 is XL. *xxvi* is printed in
+    lower-case italics and XLVIII is missing: taken as lost or unread when CIL was compiled, and left off the ruin.
+    Not checked against the CIL volume itself or a recent photo of those two arches.
+  - "Il numero I trovavasi a destra di chi guarda l'Anfiteatro dalla parte del Celio; il numero LXXVI a sinistra":
+    I is right of the south entrance seen from the Caelian, so the numbers rise counter-clockwise seen from above
+    (south, east, north, west); the arch without a number on the north side lies "fra i numeri XXXVIII e XXXVIIII".
+    The model: bays 61-79 = I-XVIIII, east entrance (bay 0), bays 1-19 = XX-XXXVIII, north entrance (bay 20),
+    bays 21-39 = XXXVIIII-LVII, west entrance (bay 40), bays 41-59 = LVIII-LXXVI, south entrance (bay 60);
+    XXIII-LIIII are bays 4-36, XXIII at the east (Stern) end. grid.arch_number(), checked in arch_numbers.check().
+- Red paint and size: traces of red found on the numerals of the north side's first order during the restoration
+  of 2013-2015 (ANSA, 21 January 2015, "Colosseum had red-painted numbers"); letters 34 cm high, cut about 2 cm deep
+  (essenceofrome.com, "Colosseum: the numbers engraved on the arches were red"; no primary report found).
+- Photo "Colosseum-Entrance LII.jpg", Wikimedia Commons, CC BY-SA 3.0: LII cut in the wall between the archivolt's
+  crown and the architrave's underside, its top close to the underside; narrow incised strokes, no clear serifs.
+  Measured on it against the archivolt (0.48 m wide in the model), the letters are about 0.8 of that strip's height,
+  0.40-0.45 m; the model takes the published 34 cm. Stroke about 2.5-3 cm wide.
+- Photo "04 2022 Roma (Colosseo- Arcate esterne) FO228645", Paolo Villa, Wikimedia Commons, CC BY-SA 4.0: arcades
+  from street level, for the look of the weathered strip over the arches (no number legible in it).
+- Letter forms: Roman square capitals reduced to what a cut numeral needs: thick and thin strokes (V and X thick
+  falling stroke, thin rising one), short serifs in the past state; the photos show plainer, weathered cuts.
+
+## Textures
+ambientCG, CC0: Travertine009, Marble006/012/014/021, Granite002A/004A, Plaster001, Metal008/048C, Ground054,
+Ground103, Planks039, Bricks097, Rock062, Fabric061, Grass004, Asphalt031, RoofingTiles006 (the last three for the surroundings,
+fetched 2026-12-15), PavingStones070, PavingStones138.
+
+For the surroundings' ground, streets and trees (blender/surroundings.py, blender/trees.py), also ambientCG, CC0, fetched
+2026-12-15 at 2K (https://ambientcg.com/view?id=<name>):
+- grass, earth and gravel of the ground: Grass002, Grass003, Ground037, Gravel040
+- streets: Asphalt026C (carriageway; Asphalt031 for the repairs), PavingStones127 (sampietrini, fan-laid setts)
+- bark: Bark014 (umbrella pine), Bark011 (plane, the mottled bark), Bark001 (holm oak and the rest)
+- leaves for the foliage atlas: LeafSet019 (cypress sprays), LeafSet022 (holm oak, laurel), LeafSet010 (plane),
+  LeafSet013 (oleander), LeafSet024 (young trees)
+
+Made by the build, no outside source: assets/textures/Foliage/FoliageAtlas.png (blender/trees.py: the leaf sets
+above cut into sprigs, the pine's needles drawn), assets/textures/Ground/GroundMap_Past.png and GroundMap_Ruin.png
+(blender/surroundings.py: paths, verges, shade and dryness drawn from reference/surroundings.json).
+
+For the games-day garlands (blender/festive.py), ambientCG, CC0 (https://docs.ambientcg.com/license/), fetched
+2026-12-15 at 2K-JPG from https://ambientcg.com/get?file=<name>_2K-JPG.zip (Color, NormalDX, Opacity, Roughness kept):
+- LeafSet003 (https://ambientcg.com/view?id=LeafSet003): lance-shaped leaves, used as bay laurel
+- LeafSet016 (https://ambientcg.com/view?id=LeafSet016): oak
+- LeafSet017 (https://ambientcg.com/view?id=LeafSet017): ivy
+with LeafSet022 and LeafSet013 from above. tools/garland_atlas.py cuts them into sprigs and draws the rest itself
+(grapes, rose, the skins of apple and pomegranate, myrtle-like blossom, acorns, ivy berries): it writes
+assets/textures/Festive/GarlandAtlas.png and GarlandData.png.
+
+For the game's sky since 2026-12-19, the photographed sky (cloud option "b", the default, ue/scripts/clouds_options.py),
+Poly Haven, licence CC0 1.0 Universal, public domain (https://polyhaven.com/license), fetched 2026-12-18:
+"Kloofendal 48d Partly Cloudy (Pure Sky)" by Greg Zaal (photo) and Jarod Guest (sky edits),
+https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky, the 16k Radiance HDR from
+https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/16k%2B/kloofendal_48d_partly_cloudy_puresky_16k.hdr (262 MB).
+Its upper half, normalised, the sun clamped and a cloud mask in alpha, is
+assets/textures/Sky_Kloofendal48/sky_k48_upper_16k.exr (made with Blender by tools/sky_convert.py).
+
+## Temple of Venus and Roma today (blender/temple_venus_roma.py), compared 2026-12-16
+Photos from Wikimedia Commons, looked at, not built in (renders beside them: the photo-matched bench views ph_*):
+- "Rome - Temple of Venus and Roma, coffered apse" (SRP1998, CC BY 4.0); "Coffered apse of the Temple of Venus
+  and Roma, Rome" (CC0): the lozenge coffers, deep, white, the half-dome's lower part bare concrete.
+- "Tempio di Venere, dal Colosseo" (Carlo Pelagalli, panoramio, CC BY-SA 3.0); "Temple of Venus and Roma (June
+  2015)" (MainlyTwelve, CC BY-SA 4.0); "Rome Temple of Venus and Rome 2020 P01" (Fallaner, CC BY-SA 4.0): the
+  open apse faces east, to the Colosseum; brick faces with rows of putlog holes, patches of lost facing, scars.
+- "RomaTempioVenere&RomaDaPalatino" (CC BY-SA 3.0), "Colonne Tempio Venere Colosseo Roma 09feb08" (CC BY-SA
+  3.0), "Roma-colosseodaltempiodivenere01" (CC BY 2.0): grey granite shafts at several heights on white bases,
+  drums lying in the grass, the clipped hedges, the lawn.
+- "RomaTempioVenere SantaFrancescaRomana" (Herager, CC BY 3.0): Roma's cella, porphyry columns before niches.
+The brick facing (assets/textures/Latericium_4K) is drawn by tools/latericium_texture.py; brick and joint sizes
+are estimates from these photos.
+
+## Road junctions round the piazza (blender/surroundings.py Mouth), compared 2026-12-16
+OpenStreetMap, the extract of 2026-12-15 already used for the positions (bbox 12.4870-12.4975 E, 41.8870-41.8935 N,
+© OpenStreetMap contributors, ODbL; reference/surroundings_research.md), read again for how the streets meet:
+- Piazza del Colosseo and the ground west of the building are pedestrian ways tagged surface=sett; Via dei Fori
+  Imperiali (asphalt, 3 lanes) runs into them from the north-west; Via Sacra is a pedestrian way of setts.
+- The roadway of Piazza del Colosseo east of the building (secondary, asphalt) carries Via Celio Vibenna on
+  north to Via Labicana; Via di San Giovanni in Laterano (cobblestone) joins it from the east. The model's Via
+  Celio Vibenna now does the same (it stopped 45 m short of Via Labicana, in an elbow with San Giovanni).
+- Via Nicola Salvi (secondary, asphalt, 2 lanes) comes down to Via Labicana about 40 m east of the piazza, and a
+  pedestrian stretch of it comes down to Via dei Fori Imperiali some 50 m north-west of the piazza's edge: the
+  model's two junctions were moved to about those places.
+Kerb radii (6 m and more), the crossings and stop lines, and how far the asphalt runs into the setts are
+estimates, not measured. No photographs were consulted for this.
+
+## Meta Sudans (blender/meta_sudans.py, ue/scripts/fountain.py), compared 2026-12-16
+Texts (what each gives: reference/surroundings_research.md, "1. Meta Sudans"):
+- https://en.wikipedia.org/wiki/Meta_Sudans: up to 17 m high; a pool 16 m wide and 1.4 m deep; the water "sweated"
+  out at the top and ran down; the core over 9 m high into the 20th century.
+- https://it.wikipedia.org/wiki/Meta_Sudans: 17, perhaps 18 m; a bronze ball pierced with holes on top; the coin.
+- https://cultura.gov.it/luogo/parco-archeologico-del-colosseo-meta-sudans (Ministry of Culture): a marble-clad base
+  cylinder, perhaps with niches, under a cone with a flower or a sphere; a concentric perimeter of the 4th century.
+- Molari, citing Panella 1996, https://amsacta.unibo.it/7948/1/molari-7948.pdf: the central body 7 m across at
+  its base, a lead pipe of about 90 cm. His own thesis (a water tower 45-50 m high) and his 18 m shell are not used.
+Pictures, looked at beside the renders (renders/meta_sudans/evidence.jpg), not built in and not kept in the
+repository, because their sources' licences were not recorded:
+- two photographs of the stripped core, 1860 and 1865 (Altobelli and Molins): the tiers, the pipe's shaft, the kerb;
+- Piranesi's view of 1756, the shaft labelled "Vacuo del tubo";
+- a sestertius of Titus, 80-81: the slender cone with its finial on a base, left of the amphitheatre;
+- a modern reconstruction picture on Wikimedia, author not known: the general arrangement only, no statues taken.
+Nothing in the model is copied from a picture: the drum's size, the eight niches, the mouldings, the parapet and
+the finial's size are estimates, and the two widths of the pool as two phases (16 m about 130 AD, 25 m from the
+4th century) is an inference. The water's noise picture (assets/textures/Fountain/FountainFlow.png) is drawn by
+tools/fountain_texture.py; the marble is the arches' (ambientCG Marble021, CC0).
+Its sound (assets/sound/fountain.wav) is one effect generated with ElevenLabs on 2026-12-16 (prompt in
+tools/elevenlabs_sound.py; reference/sound.md).
+
+## The gladiators as living men (reference/gladiator_kit.md), researched 2026-12-16
+Texts (what each gives, and what is attested as against reconstructed or estimated: reference/gladiator_kit.md):
+- M. Junkelmann, "Familia Gladiatoria", in Köhne and Ewigleben (eds), *Gladiators and Caesars* (2000), read as the
+  scanned text at https://archive.org/details/bub_gb_5pzs975hnpoC (page numbers may be one out): the Pompeii finds,
+  the kit of each type, manica, leg wraps, belt, shields, net, breastplate.
+- https://pompeiiinpictures.com/pompeiiinpictures/R8/8%2007%2016%20p7.htm: Naples inventory numbers of the barracks'
+  helmets and greaves and what is embossed on them.
+- https://penelope.uchicago.edu/encyclopaedia_romana/gladiators/galerus.html, .../ocrea.html, .../provocator.html,
+  .../hoplomachus.html (Encyclopaedia Romana).
+- https://www.collezionegalleriaborghese.it/en/opere/floor-mosaic-with-gladiators-and-hunters-3 (Galleria Borghese's
+  catalogue): the only colours we have in words (loincloths, belts, one shield); 3rd to 4th century.
+- Kanz and Grossschmidt, *Forensic Science International* 160 (2006) 207-216; Lösch and others, *PLoS ONE* 2014,
+  https://pmc.ncbi.nlm.nih.gov/articles/PMC4198250: the Ephesus gladiators' age, height and diet.
+No picture of a find, mosaic or fresco was downloaded, copied or traced. Every texture of the kit and the body
+(assets/gladiators/textures) is computed by tools/gladiator_textures.py; the embossed and painted designs are our
+own drawings after the descriptions.
+What the skin is made of:
+- The face: assets/emperor/textures/T_GuardA_Head_BC.png and T_Head_N/R.png, the project's own bake of the head scan
+  by Lee Perry-Smith (Infinite-Realities), CC BY 3.0, made for Hadrian and the guards; credit: "Head scan by Lee
+  Perry-Smith, www.ir-ltd.net, CC BY 3.0". T_Glad_Head_BC/R/M are derived from it.
+- The body mesh, the eyes', teeth's and lashes' materials, the strand hair material, and (used in place, not copied
+  into the repository) the body's colour variation, normal and pore detail: Epic's MetaHuman content
+  (MetaHumanCharacter plugin and its Optional library, installed with the engine), under the Unreal Engine licence;
+  usable in Unreal projects only.
+
+## The audience's figures (2026-12-16)
+Nothing was downloaded for them. They are made by `blender/crowd_real.py` from what the emperor's party and the
+gladiators already use, so the same credits and limits apply:
+- bodies, the seated toga and tunic: assets/emperor/hadrian/SK_Hadrian.fbx and assets/gladiators/Gladiator_FullBody.fbx
+  (Epic's MetaHuman content, Unreal Engine licence, usable in Unreal projects only);
+- heads: mixes of the three faces of Hadrian and the two guards, with their colour textures (the bake of Lee
+  Perry-Smith's head scan, CC BY 3.0, credited as above);
+- hair, beards and brows: the same characters' grooms (assets/emperor, Alembic), thickened into a surface;
+- all other dress (tunics, cloaks, stola, palla, the standing figures' wrap) is cut and dropped here by cloth
+  simulation.
+What they wear and where they sit, with the ancient and modern sources: reference/audience.md.
+
+## The audience's figures on MakeHuman (2026-12-16, evening)
+They replace the figures above. Made by `blender/crowd_mh_cast.py` (base figures) and `blender/crowd_mh.py`
+(pose, dress, export) from MakeHuman assets; the files kept are in assets/crowd/mh/src, with every asset's author,
+licence and source in assets/crowd/mh/LICENSES.md. In short:
+- base mesh, face and body targets, game-engine rig, skins, eyes, brows, lashes, five hair styles (short01, short02,
+  short04, afro01, braid01): MakeHuman system assets, CC0 (makehumancommunity.org; used through MPFB 2.0.18, whose
+  code is GPL and is not part of the project);
+- hair: culturalibre_hair_02 (culturalibre, CC0, makehumancommunity.org/node/2892) and rehmanpolanski_hair_bun_brown
+  (RehmanPolanski, CC0, node/2477);
+- beards: culturalibre_faun_beard (culturalibre, CC0, node/2356), grinsegold_beard_sigmund_wip (grinsegold, CC0,
+  node/877), and two under CC BY 4.0 that must be credited: "Full beard" by grinsegold (node/188) and "Scruffy beard 1"
+  by Elvaerwyn (node/2611), from the MakeHuman community asset repository;
+- all dress (tunic with its clavi, stola, palla, paenula, hood, the toga) is made here and settled by cloth
+  simulation; nothing else was downloaded.
+Some community files carry a stale "AGPL3" template line in their headers; the repository and its pack metadata give
+the licences above.
+
+## Left out on purpose
+Two complete models made from Google Earth pictures (Sketchfab "rjgarnicap", Zenodo 10345265): the uploader's
+licence probably does not cover Google's images.
