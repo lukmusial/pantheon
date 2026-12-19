@@ -15,9 +15,10 @@
 //
 // Near the visitor a card is flat, so the nearest seats, up to MaxNear of them within 8 m, get the figure
 // itself as a mesh (/Game/Runtime/Crowd/Fig<number>_<state>, state 0 at rest, 1 cheering), changing over with
-// their cards up to the farthest seat given a mesh; the meshes cast shadows. A spectator rising is the mesh at
-// rest changing over into the cheering one (at cheer 0.3), then growing from a crouch: each seat in
-// its own time (0.3-0.6 s) and a little after the mood has passed it (up to MaxDelay), cards and meshes alike.
+// their cards up to the farthest seat given a mesh; the meshes cast shadows. A spectator rising: the mesh at rest
+// moves on to the pose half way up, where the cheering one takes over in the same pose (at cheer 0.5) and moves on
+// to its own (the card changes picture there and grows from a crouch): each seat in its own time (0.3-0.6 s) and a
+// little after the mood has passed it (up to MaxDelay), cards and meshes alike.
 //
 // The crowd's clock (sway, gestures, the mood's easing, rising): the film's own (SetFilmClock, from
 // AColosseumGameMode) when the film renders, so that two renders of a frame match; the world's in the game.
@@ -77,6 +78,7 @@ private:
 	void BuildNearOld();
 	void BuildNearFull(UMaterialInterface* Base);
 	float CheerOf(float Random, float Azimuth, float Lag, int32 Class) const;
+	void UpdateKept(const FVector& Camera, float Scale, float MeshFade, float DeltaSeconds);
 
 	struct FNearSeat
 	{
@@ -85,6 +87,7 @@ private:
 		int32 Kind, Share, Class;     // Kind: the old look's kind, or the full look's place in the list of figures
 		bool bMirror;                 // the full look: the figure's mirror image
 		float Drop;                   // the full look: how much deeper the step below the seat is than the figures' 0.44 m (m)
+		int32 Group = -1, Instance = -1;   // its card: the component in Groups and the instance in it
 	};
 	TArray<FNearSeat> AllSeats;
 	TMap<FIntPoint, TArray<int32>> SeatCells;    // seats by 3 m square, for the near figures
@@ -121,6 +124,11 @@ private:
 	int32 FilmFrame = 0;
 	bool bFilmClockSet = false;
 	bool bMoodSet = false;
+	// Close spectators (2026-12-19, UpdateKept): the seats near the camera, by their shown cheer. A card there keeps its
+	// pose (the material reads it from the card's last custom float, as cheer + 1; 0: its own rule, CHEER_HLSL), a near
+	// mesh rises or sits slowly, and once the camera has gone the card catches up with its own rule.
+	TMap<int32, float> Kept;
+	TMap<int32, float> KeptSent;                 // what the cards were last given (seat: cheer + 1)
 	static constexpr int32 MaxNear = 200;
 	float Solid = 1.0f;
 

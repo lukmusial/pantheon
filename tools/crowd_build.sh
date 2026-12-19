@@ -15,6 +15,8 @@ ALL=$(blender -b --factory-startup --python blender/crowd_mh.py -- list 2>/dev/n
 for v in ${2:-$ALL}; do for s in 0 1; do echo "$v $s"; done; done | xargs -P "$JOBS" -L 1 sh -c \
     'blender -b --factory-startup --python blender/crowd_mh.py -- $0 $1 preview > '"$OUT"'/log/v$0_$1.log 2>&1; grep -E "^figure|^[A-Za-z]*Error" '"$OUT"'/log/v$0_$1.log | tail -1 | cut -c1-200'
 tools/polychromy_venv/bin/python tools/crowd_atlas_mh.py | tail -3
+# the cards' in-between poses for rising and sitting down (atlas_r_*.png, "rise" in atlas.json)
+tools/polychromy_venv/bin/python tools/crowd_atlas_mh.py --rise | tail -3
 # how they sit: groups, shifts, empty places (ue/Colosseum/Content/Data/crowd_places.bin)
 tools/polychromy_venv/bin/python tools/crowd_places.py | tail -1
 echo ready > "$OUT/state"

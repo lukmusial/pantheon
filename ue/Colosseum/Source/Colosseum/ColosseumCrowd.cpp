@@ -5,6 +5,8 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/Texture.h"
 #include "Engine/World.h"
+#include "Engine/Engine.h"
+#include "Engine/GameViewportClient.h"
 #include "GameFramework/GameModeBase.h"
 #include "GameFramework/PlayerController.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -23,8 +25,10 @@ namespace
 	constexpr int32 Classes = 7;              // the full look's classes
 	// a card's custom data: random, figure (old look: kind), yaw (radians), class (old look: tier), azimuth (radians),
 	// size, how late the seat follows the mood (0-1), and the full look's drop (how much deeper the step below the
-	// seat is than the figures' 0.44 m, in metres: the materials draw a seated figure's legs out to it)
-	constexpr int32 CardFloats = 8;
+	// seat is than the figures' 0.44 m, in metres: the materials draw a seated figure's legs out to it), and the full
+	// look's kept cheer + 1 of a seat near the camera (0: the card follows its own rule; AColosseumCrowd::UpdateKept)
+	constexpr int32 CardFloats = 9;
+	constexpr int32 KeptFloat = 8;
 	constexpr int32 NearFloats = 6;           // a near figure's: random, class (old look: kind), weight, size, yaw (radians), drop
 	// The full look: no two seats this close (cm) show the same figure, as far as the class's figures allow
 	constexpr float SameFaceApart = 200.0f;
@@ -214,6 +218,16 @@ void AColosseumCrowd::BeginPlay()
 	{
 		Material->SetScalarParameterValue(TEXT("Legs"), Tune);
 	}
+	// -ColosseumCrowdCheer=<0-1>: the cards too held at that stage of the rise (stills of the rise, as the near figures)
+	if (FParse::Value(FCommandLine::Get(), TEXT("ColosseumCrowdCheer="), Tune))
+	{
+		Material->SetScalarParameterValue(TEXT("HeldCheer"), Tune);
+	}
+	// -ColosseumCrowdWarp=0: a rising card's pictures not moved towards the figure's pose between them (crowd_look.py)
+	if (FParse::Value(FCommandLine::Get(), TEXT("ColosseumCrowdWarp="), Tune))
+	{
+		Material->SetScalarParameterValue(TEXT("Warp"), Tune);
+	}
 	// -ColosseumCrowdSolid=: the full look's figures thinned to this share of their pixels (1: whole), cards and near figures
 	FParse::Value(FCommandLine::Get(), TEXT("ColosseumCrowdSolid="), Solid);
 	Material->SetScalarParameterValue(TEXT("Solid"), Solid);
@@ -327,16 +341,21 @@ void AColosseumCrowd::BeginPlay()
 			}
 		}
 		Places[Group].Emplace(FRotator(0.0f, Yaw, 0.0f), Pos, FVector(Size));
-		Custom[Group].Append({S.Random, static_cast<float>(Kind), FMath::DegreesToRadians(Yaw), static_cast<float>(Class), Azimuth, Size, Lag, Drop});
+		Custom[Group].Append({S.Random, static_cast<float>(Kind), FMath::DegreesToRadians(Yaw), static_cast<float>(Class), Azimuth, Size, Lag, Drop, 0.0f});
 		SeatCells.FindOrAdd(CellOf(Pos)).Add(AllSeats.Num());
 		AllSeats.Add({Pos, Yaw, S.Random, Azimuth, Size, Lag, Kind, Share, Class, bMirror, Drop});
+		AllSeats.Last().Group = Group;                // the group's number for now: its component's index below
+		AllSeats.Last().Instance = Places[Group].Num() - 1;
 	}
+	TArray<int32> GroupIndex;
+	GroupIndex.Init(-1, NumGroups);
 	for (int32 g = 0; g < NumGroups; ++g)
 	{
 		if (Places[g].IsEmpty())
 		{
 			continue;
 		}
+		GroupIndex[g] = Groups.Num();
 		UInstancedStaticMeshComponent* C = NewObject<UInstancedStaticMeshComponent>(this);
 		C->SetupAttachment(RootComponent);
 		C->SetMobility(EComponentMobility::Movable);
@@ -359,6 +378,10 @@ void AColosseumCrowd::BeginPlay()
 		C->MarkRenderStateDirty();
 		Groups.Add(C);
 		GroupShare.Add(g % Shares);
+	}
+	for (FNearSeat& S : AllSeats)
+	{
+		S.Group = GroupIndex[S.Group];
 	}
 	if (UMaterialInterface* NearBase = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Runtime/M_NearGhost.M_NearGhost")))
 	{
@@ -656,16 +679,18 @@ void AColosseumCrowd::UpdateNear(float DeltaSeconds)
 	// n-th nearest seat changes smoothly as the camera moves, so a seat joins or leaves the meshes only
 	// where its mesh is invisible (film1 frame 4231: a fixed fade with a capped set made them pop).
 	float Cut = NearReach - 50.0f;
+	// -ColosseumNearMax=<n>: another cap on the meshes (to measure)
+	static const int32 NearMax = []() { int32 V = MaxNear; FParse::Value(FCommandLine::Get(), TEXT("ColosseumNearMax="), V); return FMath::Max(V, 1); }();
 	static const bool bLog = FParse::Param(FCommandLine::Get(), TEXT("ColosseumCrowdLog"));   // the hand-over per frame, to the log
 	if (bLog)
 	{
 		UE_LOG(LogTemp, Display, TEXT("ColosseumCrowd near: %d seats within %.0f cm, cut %.0f cm"), Found.Num(), NearReach,
-			Found.Num() > MaxNear ? FMath::Min(Cut, Found[MaxNear].Key) : Cut);
+			Found.Num() > NearMax ? FMath::Min(Cut, Found[NearMax].Key) : Cut);
 	}
-	if (Found.Num() > MaxNear)
+	if (Found.Num() > NearMax)
 	{
-		Cut = FMath::Min(Cut, Found[MaxNear].Key);
-		Found.SetNum(MaxNear);
+		Cut = FMath::Min(Cut, Found[NearMax].Key);
+		Found.SetNum(NearMax);
 	}
 	// The full look's figures nearly match their cards. Each seat changes from card to mesh at once, at its own
 	// distance within the band (the materials test the seat's pivot against NearFade + NearWidth x its own share), so
@@ -682,16 +707,42 @@ void AColosseumCrowd::UpdateNear(float DeltaSeconds)
 		M->SetScalarParameterValue(TEXT("NearFade"), Cut - Width);
 		M->SetScalarParameterValue(TEXT("NearWidth"), Width);
 	}
+	if (bFull)
+	{
+		// how large a figure is in the picture: the film's distances (both films have a focal length of 1.18 frame
+		// heights) for this view's, so a closer view or a wider lens keeps the same figures
+		float Scale = 1.0f;
+		FVector2D Size(0.0, 0.0);
+		if (GEngine && GEngine->GameViewport)
+		{
+			GEngine->GameViewport->GetViewportSize(Size);
+		}
+		const float Fov = PC->PlayerCameraManager->GetFOVAngle();
+		if (Size.X > 0.0 && Size.Y > 0.0 && Fov > 1.0f)
+		{
+			const float Focal = 0.5f * Size.X / FMath::Tan(FMath::DegreesToRadians(0.5f * Fov)) / FMath::Min(Size.X, Size.Y);
+			Scale = FMath::Clamp(1.18f / Focal, 0.25f, 4.0f);
+		}
+		UpdateKept(Camera, Scale, Cut - Width, DeltaSeconds);
+	}
 	// A spectator rising to cheer: in the old look the mesh at rest fades into the cheering one as the cards blend.
-	// In the full look the mesh at rest gives way to the standing one early in the rise (at cheer 0.3; the two exist
-	// together around it), and the standing one grows from a crouch to its height (the materials do that from the weight
-	// given here, as the cards do).
+	// In the full look the mesh at rest rises towards the pose half way up, where the standing one takes over in the
+	// same pose and rises on to its own (at cheer 0.5; the two exist together around it). The materials do that from
+	// the weight given here (crowd_look.py: RISE_HLSL, SWAP_HLSL).
 	const int32 Total = AllSeats.Num();
 	TArray<TPair<int32, float>> Shown;
 	for (const TPair<float, int32>& F : Found)
 	{
 		const FNearSeat& S = AllSeats[F.Value];
-		float Cheer = CheerOf(S.Random, S.Azimuth, S.Lag, S.Class);
+		const float* KeptCheer = bFull ? Kept.Find(F.Value) : nullptr;
+		float Cheer = KeptCheer ? *KeptCheer : CheerOf(S.Random, S.Azimuth, S.Lag, S.Class);
+		// -ColosseumCrowdCheer=<0-1>: every near figure held at that stage of its rise (stills of the rise; the cards
+		// are held by their material's HeldCheer, above)
+		static const float HeldCheer = []() { float V = -1.0f; FParse::Value(FCommandLine::Get(), TEXT("ColosseumCrowdCheer="), V); return V; }();
+		if (HeldCheer >= 0.0f)
+		{
+			Cheer = HeldCheer;
+		}
 		int32 Rest = S.Kind, Up = CheeringKind(S.Kind);
 		if (bFull)
 		{
@@ -699,12 +750,12 @@ void AColosseumCrowd::UpdateNear(float DeltaSeconds)
 			Rest = S.Kind * 2;
 			Up = S.Kind * 2 + 1;
 		}
-		// the full look: both meshes around the swap between them (cheer 0.3, crowd_look.py: SWAP_HLSL)
-		if (Cheer < (bFull ? 0.46f : 0.99f))
+		// the full look: both meshes around the swap between them (cheer 0.5, crowd_look.py: SWAP_HLSL)
+		if (Cheer < (bFull ? 0.62f : 0.99f))
 		{
 			Shown.Emplace(Rest * Total + F.Value, 1.0f - Cheer);
 		}
-		if (Cheer > (bFull ? 0.14f : 0.01f))
+		if (Cheer > (bFull ? 0.38f : 0.01f))
 		{
 			Shown.Emplace(Up * Total + F.Value, Cheer);
 		}
@@ -773,5 +824,123 @@ void AColosseumCrowd::UpdateNear(float DeltaSeconds)
 			C->SetCustomData(i, MakeArrayView(&Data[K][i * NearFloats], NearFloats), false);
 		}
 		C->MarkRenderStateDirty();
+	}
+}
+
+void AColosseumCrowd::UpdateKept(const FVector& Camera, float Scale, float MeshFade, float DeltaSeconds)
+{
+	// Close spectators (the user, 2026-12-19: "close up ones need either to stay seated while camera pans, or
+	// transition should take at least 2 seconds to look realistic"). A card rises in five pictures (POSE_HLSL); slowed
+	// down its steps would show. So, by the film's distances (Scale: see UpdateNear):
+	//   - within HoldIn a seat is kept: it starts from whatever it shows when it comes that close;
+	//   - kept, a near mesh (clear of the hand-over band) rises or sits towards its own rule over 2-3 s (NearRise x
+	//     0.8-1.2), eased in and out, and a card holds its pose;
+	//   - past HoldOut (3 m further, so the edge does not flicker) a kept card goes on to its own rule in 0.6-1.2 s
+	//     and is then let go: the material follows its rule again (CHEER_HLSL), which it then matches.
+	// The cards and meshes read the same value, so a kept pose goes on across the hand-over. In the film all this
+	// runs on the film's clock and camera, one step a frame, so a render gives the same frames whatever it saves.
+	// -ColosseumCrowdHold=<m> (0: off, as before), -ColosseumCrowdNearRise=<s>.
+	static const float HoldIn = []() { float V = 20.0f; FParse::Value(FCommandLine::Get(), TEXT("ColosseumCrowdHold="), V); return FMath::Max(V, 0.0f) * 100.0f; }();
+	static const float NearRise = []() { float V = 2.5f; FParse::Value(FCommandLine::Get(), TEXT("ColosseumCrowdNearRise="), V); return FMath::Max(V, 0.1f); }();
+	static const bool bLog = FParse::Param(FCommandLine::Get(), TEXT("ColosseumCrowdLog"));
+	const float HoldOut = HoldIn + 300.0f;
+	if (HoldIn > 0.0f)
+	{
+		// the seats coming close
+		const float Reach = FMath::Max(HoldIn / Scale, NearReach);
+		const FIntPoint Here = CellOf(Camera);
+		const int32 Span = FMath::CeilToInt(Reach / CellSize);
+		for (int32 dx = -Span; dx <= Span; ++dx)
+		{
+			for (int32 dy = -Span; dy <= Span; ++dy)
+			{
+				if (const TArray<int32>* Cell = SeatCells.Find(Here + FIntPoint(dx, dy)))
+				{
+					for (int32 i : *Cell)
+					{
+						const FNearSeat& S = AllSeats[i];
+						if (S.Share >= Quality || Kept.Contains(i))
+						{
+							continue;
+						}
+						const float D = FVector::Dist(Camera, S.Pos);
+						if (D * Scale < HoldIn || D < NearReach)
+						{
+							Kept.Add(i, CheerOf(S.Random, S.Azimuth, S.Lag, S.Class));
+						}
+					}
+				}
+			}
+		}
+	}
+	// ease: the speed over the rise, slow at either end (normalised: the whole rise takes the seat's time)
+	auto Eased = [](float V) { return 1.4461f * (0.3f + 2.8f * V * (1.0f - V)); };
+	int32 Moving = 0, Holding = 0, Leaving = 0;
+	for (auto It = Kept.CreateIterator(); It; ++It)
+	{
+		const FNearSeat& S = AllSeats[It.Key()];
+		float& V = It.Value();
+		const float D = FVector::Dist(Camera, S.Pos);
+		if (HoldIn > 0.0f && D < MeshFade - 30.0f)
+		{
+			const float Goal = CheerOf(S.Random, S.Azimuth, S.Lag, S.Class);
+			const float Time = NearRise * (0.8f + 0.4f * FMath::Frac(S.Random * 47.9f + 0.29f));
+			const float Step = DeltaSeconds / Time * Eased(V);
+			V = Goal > V ? FMath::Min(V + Step, Goal) : FMath::Max(V - Step, Goal);
+			Moving += V != Goal;
+		}
+		else if (HoldIn > 0.0f && D * Scale < HoldOut)
+		{
+			++Holding;
+		}
+		else
+		{
+			const float Goal = CheerOf(S.Random, S.Azimuth, S.Lag, S.Class);
+			const float Step = DeltaSeconds / (2.0f * (0.30f + 0.30f * FMath::Frac(S.Random * 59.1f + 0.71f)));
+			V = Goal > V ? FMath::Min(V + Step, Goal) : FMath::Max(V - Step, Goal);
+			++Leaving;
+			if (FMath::Abs(V - Goal) < 0.002f)
+			{
+				It.RemoveCurrent();
+			}
+		}
+	}
+	// to the cards: only the groups with a seat changed are sent again
+	TSet<int32> Dirty;
+	auto Send = [&](int32 Seat, float Code)
+	{
+		const FNearSeat& S = AllSeats[Seat];
+		if (Groups.IsValidIndex(S.Group))
+		{
+			Groups[S.Group]->SetCustomDataValue(S.Instance, KeptFloat, Code, false);
+			Dirty.Add(S.Group);
+		}
+	};
+	for (const TPair<int32, float>& K : Kept)
+	{
+		const float Code = 1.0f + FMath::RoundToFloat(K.Value * 256.0f) / 256.0f;
+		float& Sent = KeptSent.FindOrAdd(K.Key, 0.0f);
+		if (Sent != Code)
+		{
+			Sent = Code;
+			Send(K.Key, Code);
+		}
+	}
+	for (auto It = KeptSent.CreateIterator(); It; ++It)
+	{
+		if (!Kept.Contains(It.Key()))
+		{
+			Send(It.Key(), 0.0f);
+			It.RemoveCurrent();
+		}
+	}
+	for (int32 g : Dirty)
+	{
+		Groups[g]->MarkRenderStateDirty();
+	}
+	if (bLog)
+	{
+		UE_LOG(LogTemp, Display, TEXT("ColosseumCrowd kept: %d (moving %d, holding %d, leaving %d), scale %.2f, %d groups sent"),
+			Kept.Num(), Moving, Holding, Leaving, Scale, Dirty.Num());
 	}
 }

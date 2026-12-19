@@ -73,6 +73,14 @@ with LeafSet022 and LeafSet013 from above. tools/garland_atlas.py cuts them into
 (grapes, rose, the skins of apple and pomegranate, myrtle-like blossom, acorns, ivy berries): it writes
 assets/textures/Festive/GarlandAtlas.png and GarlandData.png.
 
+For the game's sky since 2026-12-19, the photographed sky (cloud option "b", the default, ue/scripts/clouds_options.py),
+Poly Haven, licence CC0 1.0 Universal, public domain (https://polyhaven.com/license), fetched 2026-12-18:
+"Kloofendal 48d Partly Cloudy (Pure Sky)" by Greg Zaal (photo) and Jarod Guest (sky edits),
+https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky, the 16k Radiance HDR from
+https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/16k%2B/kloofendal_48d_partly_cloudy_puresky_16k.hdr (262 MB).
+Its upper half, normalised, the sun clamped and a cloud mask in alpha, is
+assets/textures/Sky_Kloofendal48/sky_k48_upper_16k.exr (made with Blender by tools/sky_convert.py).
+
 ## Temple of Venus and Roma today (blender/temple_venus_roma.py), compared 2026-12-16
 Photos from Wikimedia Commons, looked at, not built in (renders beside them: the photo-matched bench views ph_*):
 - "Rome - Temple of Venus and Roma, coffered apse" (SRP1998, CC BY 4.0); "Coffered apse of the Temple of Venus

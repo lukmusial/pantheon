@@ -239,6 +239,7 @@ def lbs(p, idx, wts, T):
 
 
 HEMI = None
+RISE_REACH = 0.12      # metres: how far round a cloth point the body's weights are taken for the rise
 
 
 def directions(count=40):
@@ -383,6 +384,48 @@ def export(fig, n, state, want_preview):
         else:
             near = np.array([kd.find(v.co)[1] for v in o.data.vertices], np.int64)
             W[name] = (bidx[near], bwts[near])
+    # --- the rise moves the dress as the body around it moves: each cloth point takes the mean move of the body's
+    # points around it (Gaussian, within RISE_REACH or twice its distance from the body), and their mean weights
+    # for its normal. Cloth clear of the body is carried, not swung: a sheet hanging from a raised arm comes down
+    # with the arm and still hangs. The forearms and hands are left out unless raised over the shoulder (the seated
+    # toga under the hands stays on the lap, a palla lifted by a raised arm comes down with it). With the nearest
+    # point's weights a skirt bent at the knees parted into trouser legs, the seated toga lying under the hands went
+    # up with the arm, and a cloak hanging from a raised arm swung down through the floor.
+    WR, GR = dict(W), {}
+    if fig.get("rise"):
+        nb = len(bones)
+        L_own = fig["L"]
+        raised = [side for side in ("l", "r") if L_own["hand_" + side].z > L_own["upperarm_" + side].z]
+        loose = np.array([any(k in b for k in ("lowerarm", "hand", "index", "middle", "ring", "pinky", "thumb")) and not b.endswith(tuple("_" + x for x in raised))
+                          for b in bones])
+        firm = np.where(~loose[bidx[:, 0]])[0]
+        dense = np.zeros((len(firm), nb), np.float32)
+        for k in range(bidx.shape[1]):
+            np.add.at(dense, (np.arange(len(firm)), bidx[firm, k]), bwts[firm, k])
+        kf = KDTree(len(firm))
+        for j, i in enumerate(firm):
+            kf.insert(bp[i], j)
+        kf.balance()
+        for name, o, kind in pieces:
+            if kind not in ("garment", "outer") or not len(o.data.vertices):
+                continue
+            rows, cols, vals = [], [], []
+            acc = np.zeros((len(o.data.vertices), nb), np.float32)
+            for v in o.data.vertices:
+                reach = min(max(RISE_REACH, 2.0 * kf.find(v.co)[2]), 0.30)
+                hits = kf.find_range(v.co, reach)
+                j = np.array([h[1] for h in hits], np.int64)
+                g = np.exp(-(np.array([h[2] for h in hits], np.float32) / (0.5 * reach)) ** 2)
+                g /= g.sum()
+                acc[v.index] = g @ dense[j]
+                rows.append(np.full(len(j), v.index, np.int64))
+                cols.append(firm[j])
+                vals.append(g)
+            top = np.argsort(-acc, 1)[:, :4].astype(np.int32)
+            tw = np.take_along_axis(acc, top, 1)
+            WR[name] = (top, tw / np.maximum(tw.sum(1, keepdims=True), 1e-8))
+            GR[name] = (np.concatenate(rows), np.concatenate(cols), np.concatenate(vals).astype(np.float32), len(o.data.vertices))
+        print("rise: arms raised %s; dress carried by %d body points" % (raised or "none", len(firm)))
     # --- the two offsets (world, before the frame)
     P0 = fig["P0"]
     inv = np.linalg.inv(np.stack([P0[b] for b in bones]))
@@ -404,6 +447,13 @@ def export(fig, n, state, want_preview):
         origin = Vector((0.0, feet.y + C.STAND_FORWARD / scale - 0.02, fig["sole_z"] + C.STEP / scale))
     frame = Matrix.Diagonal((scale, scale, scale, 1.0)) @ Matrix.Rotation(math.radians(90.0), 4, "Z") @ Matrix.Translation(-origin)
     F = np.array(frame)
+    # --- the rise: the bones and the frame a quarter and half of the way to the other state (crowd_mh.rise_poses);
+    # each point's move there, in this frame, and its turn half way (for the normals)
+    turn = np.array(Matrix.Rotation(math.radians(90.0), 3, "Z"))
+    rise = []
+    floor_z = float(fig["sole_z"]) - 0.002        # the soles, in the world (both states' stand at the same height in the frame)
+    for share, (mats, at) in sorted((fig.get("rise") or {}).items(), key=lambda kv: abs(kv[0] - (0.0 if seated or state == 0 else 1.0))):
+        rise.append(((np.stack([mats[b] for b in bones]) @ inv).astype(np.float32), np.array(at, np.float32), np.array(origin, np.float32)))
     # --- per piece: offsets, UVs into the layout, attributes; then one mesh
     tex = np.zeros((C.TEX_H, C.TEX_W, 4), np.float32)
     cloth_pieces = []
@@ -412,11 +462,34 @@ def export(fig, n, state, want_preview):
         p = points(o)
         idx, wts = W[name]
         d = [lbs(p, idx, wts, T) - p for T in Ts]
+        # the rise: where a point is in the pose part of the way, in that pose's frame, against where it is in its own
+        ridx, rwts = WR[name]
+        if name in GR:
+            rows, cols, vals, count = GR[name]
+            r = []
+            for T, at, own in rise:
+                body_move = (lbs(bp, bidx, bwts, T) - at) - (bp - own)
+                x = np.zeros((count, 3), np.float32)
+                np.add.at(x, rows, vals[:, None] * body_move[cols])
+                r.append(x)
+        else:
+            r = [(lbs(p, ridx, rwts, T) - at) - (p - own) for T, at, own in rise]
+        # nothing goes under the step the feet stand on
+        for x in r:
+            x[:, 2] = np.maximum(p[:, 2] + x[:, 2], np.minimum(p[:, 2], floor_z)) - p[:, 2]
         o.data.transform(frame)
-        d = [x @ F[:3, :3].T for x in d]
+        d = [x @ F[:3, :3].T for x in d] + [x @ F[:3, :3].T for x in r]
         for k, x in enumerate(d):
             a = o.data.attributes.new("d%d" % (k + 1), "FLOAT_VECTOR", "POINT")
             a.data.foreach_set("vector", np.ascontiguousarray(x, np.float32).ravel())
+        if rise:
+            # the points' turn half way (the weighted bones' rotation), in the frame: the normals there
+            T = rise[-1][0]
+            R = np.einsum("nk,nkij->nij", rwts, T[ridx][:, :, :3, :3])
+            R = np.einsum("ij,njk,lk->nil", turn, R, turn)
+            for k in range(3):
+                a = o.data.attributes.new("m%d" % k, "FLOAT_VECTOR", "POINT")
+                a.data.foreach_set("vector", np.ascontiguousarray(R[:, k, :], np.float32).ravel())
         kd_ = o.data.attributes.new("kind", "INT", "POINT")
         kd_.data.foreach_set("value", np.full(len(o.data.vertices), ("skin", "eye", "hair", "garment", "outer", "shoes").index(kind), np.int32))
         stats[name] = len(o.data.polygons)
@@ -478,10 +551,13 @@ def export(fig, n, state, want_preview):
     me = o.data
     nv = len(me.vertices)
     p = points(o)
-    d1, d2 = np.empty(nv * 3, np.float32), np.empty(nv * 3, np.float32)
-    me.attributes["d1"].data.foreach_get("vector", d1)
-    me.attributes["d2"].data.foreach_get("vector", d2)
-    d1, d2 = d1.reshape(-1, 3), d2.reshape(-1, 3)
+    def vectors(name):
+        a = np.empty(nv * 3, np.float32)
+        me.attributes[name].data.foreach_get("vector", a)
+        return a.reshape(-1, 3)
+    d1, d2 = vectors("d1"), vectors("d2")
+    rising = "d4" in me.attributes
+    dq, dm = (vectors("d3"), vectors("d4")) if rising else (None, None)
     kind = np.empty(nv, np.int32)
     me.attributes["kind"].data.foreach_get("value", kind)
     tris, loops = C.triangles(o)
@@ -490,7 +566,7 @@ def export(fig, n, state, want_preview):
     clothy = kind >= 3
     e = edges[clothy[edges[:, 0]] & clothy[edges[:, 1]]]
     deg = np.bincount(e.ravel(), minlength=nv).astype(np.float32)[:, None]
-    for dd in (d1, d2):
+    for dd in (d1, d2) + ((dq, dm) if rising else ()):
         for _ in range(10):
             acc = np.zeros_like(dd)
             np.add.at(acc, e[:, 0], dd[e[:, 1]])
@@ -519,9 +595,25 @@ def export(fig, n, state, want_preview):
     # offsets into UV sets 1-3 (Unreal turns v over on import: 1 - v stored)
     vert = np.empty(len(me.loops), np.int32)
     me.loops.foreach_get("vertex_index", vert)
-    for k, (a, b) in enumerate(((d1[:, 0], d1[:, 1]), (d1[:, 2], d2[:, 0]), (d2[:, 1], d2[:, 2]))):
+    sets = [(d1[:, 0], d1[:, 1]), (d1[:, 2], d2[:, 0]), (d2[:, 1], d2[:, 2])]
+    if rising:
+        # the rise into UV sets 4-7: the move a quarter (q) and half (m) of the way to the other state, and the corners'
+        # normals half way, octahedral (ue/scripts/crowd_look.py: RISE_HLSL)
+        sets += [(dq[:, 0], dq[:, 1]), (dq[:, 2], dm[:, 0]), (dm[:, 1], dm[:, 2])]
+        R = np.stack([vectors("m%d" % k) for k in range(3)], 1)
+        rn = np.einsum("nij,nj->ni", R, normals)
+        cn = np.empty(len(me.loops) * 3, np.float32)
+        me.corner_normals.foreach_get("vector", cn)
+        nm = np.einsum("nij,nj->ni", R[vert], cn.reshape(-1, 3))
+        nm /= np.maximum(np.abs(nm).sum(1, keepdims=True), 1e-8)
+        fold = (1.0 - np.abs(nm[:, ::-1][:, 1:])) * np.where(nm[:, :2] >= 0.0, 1.0, -1.0)
+        oct_ = np.where(nm[:, 2:3] >= 0.0, nm[:, :2], fold)
+        sets_loop = (oct_[:, 0], oct_[:, 1])
+    for k, (a, b) in enumerate(sets):
         me.uv_layers.new(name="Move%d" % (k + 1)).data.foreach_set("uv", np.stack((a[vert], 1.0 - b[vert]), 1).astype(np.float32).ravel())
-    for a in ("d1", "d2", "kind", "stripe"):
+    if rising:
+        me.uv_layers.new(name="Move7").data.foreach_set("uv", np.stack((sets_loop[0], 1.0 - sets_loop[1]), 1).astype(np.float32).ravel())
+    for a in ("d1", "d2", "d3", "d4", "m0", "m1", "m2", "kind", "stripe"):
         if a in me.attributes:
             me.attributes.remove(me.attributes[a])
     uv = np.empty(len(me.loops) * 2, np.float32)
@@ -533,9 +625,17 @@ def export(fig, n, state, want_preview):
     # the texture (the same for both states)
     tex_name = "Fig%02d_C" % n
     tex_path = os.path.join(C.OUT, "near", tex_name + ".png")
-    save_png(tex, tex_path)
+    # the first state's makes it: the hair under a veil or hood, and so the scalp painted as hair, can differ between
+    # the two, and the one finished last used to win (the standing state's then went on the seated mesh, too)
+    if state == 0 or not os.path.exists(tex_path):
+        save_png(tex, tex_path)
+    # the rise for the cards' in-between pictures (tools/crowd_atlas_mh.py --rise): each point's move a quarter (rq)
+    # and half (rm) of the way to the other state, and its normal half way (rn), in the figure's frame
+    more = {}
+    if rising:
+        more = dict(rq=dq, rm=dm, rn=rn / np.maximum(np.linalg.norm(rn, axis=1, keepdims=True), 1e-8))
     np.savez_compressed(os.path.join(C.OUT, "fig", "v%02d_%d.npz" % (n, state)), p=p, n=normals, tris=tris, uv=uv.reshape(-1, 2)[loops], ao=ao,
-                        d1=d1, d2=d2, kind=kind, stands=np.array(0 if seated else 1), cls=np.array(entry["cls"]), texture=np.array(tex_name))
+                        d1=d1, d2=d2, kind=kind, stands=np.array(0 if seated else 1), cls=np.array(entry["cls"]), texture=np.array(tex_name), **more)
     bpy.ops.object.select_all(action="DESELECT")
     o.select_set(True)
     bpy.context.view_layer.objects.active = o
@@ -544,6 +644,9 @@ def export(fig, n, state, want_preview):
     print("figure %02d state %d (%s): %d points, %d triangles (%s), z %.2f..%.2f, forward %.2f..%.2f, shade %.2f, offsets %.3f %.3f m" % (
         n, state, entry["cls"], nv, len(tris), ", ".join("%s %d" % kv for kv in stats.items()), p[:, 2].min(), p[:, 2].max(), p[:, 0].min(), p[:, 0].max(),
         ao.mean(), np.abs(d1).max(), np.abs(d2).max()))
+    if rising:
+        print("figure %02d state %d rise: half way %.3f m at most, %.3f mean; head top %.3f m above the seat there" % (
+            n, state, np.linalg.norm(dm, axis=1).max(), np.linalg.norm(dm, axis=1).mean(), float((p + dm)[:, 2].max())))
     if want_preview:
         preview(o, n, state, tex_path)
 

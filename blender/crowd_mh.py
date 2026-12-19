@@ -47,11 +47,12 @@ from crowd_mh_list import CAST  # noqa: E402
 import crowd_mh_toga as toga_lib  # noqa: E402
 
 ROOT = os.path.abspath(os.path.join(HERE, ".."))
-OUT = os.path.join(ROOT, "assets", "crowd", "full")
+OUT = os.environ.get("CROWD_OUT") or os.path.join(ROOT, "assets", "crowd", "full")     # CROWD_OUT: elsewhere, for tests
 CAST_DIR = os.path.join(ROOT, "assets", "crowd", "mh", "cast")
 
 STEP = 0.44                    # the feet's step below the seat
 STAND_FORWARD = 0.48           # a standing figure's feet are this far ahead of its seat
+RISE_LEAN = 24.0               # degrees the trunk bends forward half way up from the seat (over the spine; the head a third back)
 ROMAN = 0.955                  # the figures are a little smaller than MakeHuman's (men about 1.68 m, women 1.55 m)
 # what a texel or point is (the texture's alpha; tools/crowd_atlas_real.py and ue/scripts/crowd_look.py: DRESS):
 # hair-like cards below HAIR_TOP hold their cover (0 to HAIR_TOP), 0.2 skin, 0.3 the eyes, 0.4 a thing of its own
@@ -322,6 +323,52 @@ def steps_for(names):
     out = []
     for n in names:
         out += POSES[n]
+    return out
+
+
+def state_names(entry, state):
+    """The gestures of a state (0 at rest, 1 cheering): a togate figure's left arm carries the toga's fold, so it stays
+    bent forward under the cloth whatever the right arm does."""
+    names = list(entry["cheer"] if state else entry["rest"])
+    if entry["dress"].get("toga"):
+        names = [k for k in names if k not in LEFT_ARM_UP and not k.endswith("_l")] + ["toga_l"]
+        if state and not any(k.endswith("_r") for k in names):
+            names.append("high_r")
+    return names
+
+
+def rise_poses(rig, entry, scale, seat_legs, seat_sole, stand_sole, want):
+    """The figure between its two states, for the near mesh's rise (crowd_mh_out: the rise offsets). Each bone turns
+    from its pose at rest to its cheering one (0 to 1); a seated figure's trunk bends forward on the way up (RISE_LEAN
+    at the half) and its feet stay where they are: the ankles move from where they are seated to where they are
+    standing, in the figures' frames, so the figure comes up off the seat over its feet. Returns for each share in
+    want the bones' world matrices and the frame's origin there (the frames of the two states as export makes them)."""
+    roof = entry["cls"] == "roof"
+    ends = []
+    for st in (0, 1):
+        sits = st == 0 and not roof
+        pose(rig, (list(seat_legs) if sits else []) + steps_for(state_names(entry, st)))
+        L = landmarks(rig)
+        ankle = (L["foot_l"] + L["foot_r"]) / 2
+        if sits:
+            origin = Vector((0.0, L["pelvis"].y + 0.03, seat_sole + STEP / scale))
+        else:
+            origin = Vector((0.0, ankle.y + STAND_FORWARD / scale - 0.02, stand_sole + STEP / scale))
+        ends.append(({pb.name: pb.matrix_basis.copy() for pb in rig.pose.bones}, ankle - origin))
+    out = {}
+    for share in want:
+        for pb in rig.pose.bones:
+            la, ra, sa = ends[0][0][pb.name].decompose()
+            lb, rb, sb = ends[1][0][pb.name].decompose()
+            pb.matrix_basis = Matrix.LocRotScale(la.lerp(lb, share), ra.slerp(rb, share), sa.lerp(sb, share))
+        update()
+        if not roof:
+            a = RISE_LEAN * math.sin(math.pi * share)
+            pose(rig, [("spine_01", "turn", "X", 0.35 * a), ("spine_02", "turn", "X", 0.35 * a), ("spine_03", "turn", "X", 0.30 * a),
+                       ("head", "turn", "X", -0.35 * a)], reset=False)
+        L = landmarks(rig)
+        ankle = (L["foot_l"] + L["foot_r"]) / 2
+        out[share] = (bone_matrices(rig), ankle - ends[0][1].lerp(ends[1][1], share))
     return out
 
 
@@ -632,6 +679,93 @@ def shoes(body, rig, bones):
 
 # ------------------------------------------------------------------------------------------------ the figure
 
+CARRY_REACH = (0.06, 0.30)     # metres: how far round a cloth point the body's moves are taken when the arms go up
+
+
+def carries(entry, state):
+    """Standing to cheer in a cloak, palla or hood. Draped on the cheering pose, the raised arm took the cloth up with
+    it and the standing figure wore other clothes than the seated one: a hood or a veil gone off the head, a palla
+    held up like a sheet (CROWD_CARRY=0: as before)."""
+    return state == 1 and any(entry["dress"].get(k) for k in ("cloak", "palla", "hood")) and os.environ.get("CROWD_CARRY", "1") != "0"
+
+
+def arms_down(entry, names):
+    """The state's gestures with the arms as they are at rest (the seated figure's), the rest kept."""
+    def arms(k):
+        return all("arm" in s[0] for s in POSES[k])
+    return [k for k in names if not arms(k)] + [k for k in entry["rest"] if arms(k)]
+
+
+def world_points(o):
+    m = np.array(o.matrix_world)
+    return points(o) @ m[:3, :3].T + m[:3, 3], m
+
+
+def carry_arms(rig, parts, cloths, shoe, weights, bones, P_low, final):
+    """Raise the arms of a figure dressed with them down: the body moves with its own weights, every cloth point by
+    the body's move around it (Gaussian, within CARRY_REACH or twice its distance from the body), so cloth on an arm
+    goes up with it and cloth on the head and shoulders stays; then cloth pushed in is put back outside the body.
+    Returns the new pose's bone matrices and landmarks."""
+    pose(rig, final)
+    P_hi = bone_matrices(rig)
+    T = np.stack([P_hi[b] @ np.linalg.inv(P_low[b]) for b in bones]).astype(np.float32)
+
+    def lbs(p, idx, wts):
+        hom = np.concatenate([p, np.ones((len(p), 1), np.float32)], 1)
+        out = np.zeros_like(p)
+        for k in range(idx.shape[1]):
+            out += wts[:, k:k + 1] * np.einsum("nij,nj->ni", T[idx[:, k]], hom)[:, :3]
+        return out
+
+    def put(o, p, m):
+        set_points(o, (p - m[:3, 3]) @ np.linalg.inv(m[:3, :3]).T)
+
+    body = parts["Body"]
+    bp, _ = world_points(body)
+    bidx, bwts = weights["Body"]
+    moved = lbs(bp, bidx, bwts)
+    move = moved - bp
+    # the cloth follows the arms only so far (CROWD_CARRY_ARM, 0-1): a raised arm comes out from under a cloak or
+    # a palla and lifts its edge, rather than taking the whole side of it up like a wing
+    share = float(os.environ.get("CROWD_CARRY_ARM", "0.3"))
+    on_arm = np.array([any(k in b for k in ("upperarm", "lowerarm", "hand", "index", "middle", "ring", "pinky", "thumb")) for b in bones])
+    armw = (bwts * on_arm[bidx]).sum(1)
+    cloth_move = move * (1.0 - (1.0 - share) * armw)[:, None]
+    kd = KDTree(len(bp))
+    for i, q in enumerate(bp):
+        kd.insert(q, i)
+    kd.balance()
+    for name, o in parts.items():
+        p, m = world_points(o)
+        idx, wts = weights[name]
+        if len(idx) != len(p):
+            near = np.array([kd.find(q)[1] for q in p], np.int64)
+            idx, wts = bidx[near], bwts[near]
+        put(o, lbs(p, idx, wts), m)
+    p, m = world_points(shoe)
+    near = np.array([kd.find(q)[1] for q in p], np.int64)
+    put(shoe, lbs(p, bidx[near], bwts[near]), m)
+    tree = BVHTree.FromPolygons([tuple(map(float, q)) for q in moved], [tuple(f.vertices) for f in body.data.polygons])
+    pushed = 0
+    for name, o in cloths.items():
+        p, m = world_points(o)
+        out = np.empty_like(p)
+        for i, q in enumerate(p):
+            reach = min(max(CARRY_REACH[0], 2.0 * kd.find(q)[2]), CARRY_REACH[1])
+            hits = kd.find_range(q, reach)
+            j = np.array([h[1] for h in hits], np.int64)
+            g = np.exp(-(np.array([h[2] for h in hits], np.float32) / (0.5 * reach)) ** 2)
+            out[i] = q + (g / g.sum()) @ cloth_move[j]
+            loc, nrm, _, dist = tree.find_nearest(Vector(out[i]), 0.04)
+            if loc is not None and (Vector(out[i]) - loc).dot(nrm) < 0.008:
+                out[i] = np.array(loc + nrm * 0.008, np.float32)
+                pushed += 1
+        put(o, out, m)
+    update()
+    print("carry: arms raised over the dress; %d cloth points put back outside the body" % pushed)
+    return P_hi, landmarks(rig)
+
+
 def make(n, state):
     entry = CAST[n]
     rig, parts = load(n)
@@ -645,14 +779,24 @@ def make(n, state):
     roof = entry["cls"] == "roof"
     seated = state == 0 and not roof
     gaze(parts["Eyes"], *entry["gaze"])
-    names = list(entry["cheer"] if state else entry["rest"])
-    if togate:
-        # the left arm carries the toga's fold: it stays bent forward under the cloth, whatever the right arm does
-        names = [k for k in names if k not in LEFT_ARM_UP and not k.endswith("_l")] + ["toga_l"]
-        if state and not any(k.endswith("_r") for k in names):
-            names.append("high_r")
+    names = state_names(entry, state)
     gest = steps_for(names)
+    # a cloak, palla or hood is put on with the arms as they are seated, and the cheering arms are raised after
+    # (carry_arms), so the standing figure wears it as the seated one does: on the head, round the shoulders
+    carry = carries(entry, state)
+    gest_up = gest
+    if carry:
+        gest = steps_for(arms_down(entry, names))
     L0 = landmarks(rig)
+    # the poses on the way between the two states, for the near mesh's rise: from this state's own pose to the half
+    # way one (a quarter and a half of the way; crowd_mh_out: rise offsets). The rig is posed again below.
+    rise = None
+    if os.environ.get("CROWD_RISE", "1") != "0":
+        seat_legs, _, seat_sole = sit_steps(rig, body, step) if not roof else ([], None, None)
+        pose(rig, [])
+        stand_sole = float(evaluated_points(body)[:, 2].min())
+        rise = rise_poses(rig, entry, scale, seat_legs, seat_sole, stand_sole, (0.25, 0.5) if state == 0 else (0.75, 0.5))
+        pose(rig, [])
     legs, seat_z, sole_z = sit_steps(rig, body, step) if seated else ([], None, None)
     if not seated:
         pose(rig, [])
@@ -753,13 +897,15 @@ def make(n, state):
         cloths["Hood"] = o
     for o in [o for o in scene.objects if o.name in ("Seat", "Floor")]:
         bpy.data.objects.remove(o)
+    if carry:
+        P0, L = carry_arms(rig, parts, cloths, shoe, weights, bones, P0, legs + gest_up)
     if seated:
         for name, o in cloths.items():
             if name != "Tunic":
                 trim_on_seat(o, parts["Body"], seat_z, L["pelvis"].y - 0.25)
     covered = bool(dress.get("hood")) or dress.get("palla") == "head"
     return dict(entry=entry, rig=rig, parts=parts, cloths=cloths, paint=paint, shoe=shoe, weights=weights, bones=bones, P0=P0, L=L, seated=seated,
-                sole_z=sole_z, scale=scale, covered=covered)
+                sole_z=sole_z, scale=scale, covered=covered, rise=rise)
 
 
 # ------------------------------------------------------------------------------------------------ cleaning

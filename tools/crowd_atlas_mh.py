@@ -27,6 +27,7 @@ import glob
 import json
 import math
 import os
+import sys
 
 import numpy as np
 import torch
@@ -40,6 +41,13 @@ SUPER = 3
 # frame: cell in px, size in m, centre (forward, up) from the seat, the card's plane this far before the centre
 FRAMES = {0: dict(cell=(112, 176), size=(1.0, 1.6), centre=(0.26, 0.27), reach=1.0),
           1: dict(cell=(136, 216), size=(1.25, 2.0), centre=(0.30, 0.50), reach=1.25)}
+# the rise's in-between poses (rise, below), a frame each, 86 px a metre (all three fit one atlas): wide and high
+# enough for 99 % of the views (a quarter of the way up as the seated figure, half and three quarters wider, with
+# their leaning forward and arms; within RISE_QUAD, the card that holds them)
+RISE_FRAMES = (dict(cell=(90, 139), size=(1.05, 1.62), centre=(0.30, 0.20), reach=1.25),
+               dict(cell=(120, 150), size=(1.40, 1.74), centre=(0.30, 0.26), reach=1.25),
+               dict(cell=(120, 174), size=(1.40, 2.02), centre=(0.30, 0.44), reach=1.25))
+RISE_QUAD = dict(size=(1.40, 2.11), centre=(0.30, 0.445))
 ATLAS = (8192, 8192)
 MOVE = 0.20               # an offset of this many cells is the most the atlas holds
 SHADE = (0.42, 0.58)      # colour = own colour x (SHADE[0] + SHADE[1] x the sky seen)
@@ -214,4 +222,89 @@ def main():
             os.path.join(FULL, "sheet_%d.jpg" % (part // 12)), quality=88)
 
 
-main()
+# The cards' in-between pictures for a seat rising or sitting down (ue/scripts/crowd_look.py: the card shows the
+# nearest of five poses as its seat rises: seated, these three, standing). Each is the near figure's pose at a
+# quarter, half and three quarters of the rise (blender/crowd_mh_out.py stores each point's move a quarter and half
+# of the way to the other state, rq and rm, and its normal half way, rn; the near material plays them on a curve:
+# RISE_HLSL), the first two from the seated figure, the last from the standing one. Without their two offsets: the
+# near figure's sway fades out on the way. One atlas of their own, every seated variant's 36 views of each pose:
+# atlas_r_n.png, atlas_r_c.png as atlas_n and atlas_c, and their layout in atlas.json ("rise").
+RISE_AT = (0.25, 0.5, 0.75)
+
+
+def rise_pose(fig, at):
+    """The figure's points and normals at this share of its rise, as the near material has them (RISE_HLSL)."""
+    rp = at * at * (3.0 - 2.0 * at)
+    s = 2.0 * rp if at <= 0.5 else 2.0 - 2.0 * rp
+    s = min(max(s, 0.0), 1.0)
+    rq, rm = fig["rq"], fig["rm"]
+    p = fig["p"] + s * (4.0 * rq - rm) + s * s * (2.0 * rm - 4.0 * rq)
+    n = fig["n"] * (1.0 - s) + fig["rn"] * s
+    n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-6)
+    out = dict(fig, p=p.astype(np.float32), n=n.astype(np.float32))
+    out["d1"] = np.zeros_like(fig["d1"])
+    out["d2"] = np.zeros_like(fig["d2"])
+    return out
+
+
+def rise():
+    lay = json.load(open(os.path.join(FULL, "atlas.json")))
+    variants = [int(l.split()[0]) for l in open(os.path.join(FULL, "figures.txt"))]
+    seated = variants[:lay["variants"] - lay["roof"]]
+    # where each seated variant's eyes are (up from the seat, forward) seated, in the three poses and standing: the card
+    # moves its picture between them as the seat rises (ue/scripts/crowd_look.py: WARP_HLSL)
+    eyes = []
+    for v in seated:
+        row = []
+        for at, st in ((None, 0),) + tuple((a, 0 if a <= 0.5 else 1) for a in RISE_AT) + ((None, 1),):
+            raw = np.load(os.path.join(FULL, "fig", "v%02d_%d.npz" % (v, st)))
+            fig = {k: raw[k] for k in raw.files}
+            p = (rise_pose(fig, at) if at is not None else fig)["p"][fig["kind"] == 1]
+            row.append((round(float(p[:, 2].mean()), 4), round(float(p[:, 0].mean()), 4)))
+        eyes.append(row)
+    poses = []
+    for at in RISE_AT:
+        for v in seated:
+            raw = np.load(os.path.join(FULL, "fig", "v%02d_%d.npz" % (v, 0 if at <= 0.5 else 1)))
+            fig = {k: raw[k] for k in raw.files}
+            assert "rm" in fig, "the figures carry no rise (blender/crowd_mh_out.py): make them again"
+            poses.append(((at, v), rise_pose(fig, at)))
+    # the frames, one block of rows each
+    frames, top = [], 0
+    for f in RISE_FRAMES:
+        cols = ATLAS[0] // f["cell"][0]
+        frames.append(dict(f, cols=cols, top=top))
+        top += (len(seated) * VIEWS + cols - 1) // cols * f["cell"][1]
+    assert top <= ATLAS[1], "the rise atlas is full (%d rows of %d)" % (top, ATLAS[1])
+    an = np.zeros((ATLAS[1], ATLAS[0], 4), np.float32)
+    ac = np.zeros((ATLAS[1], ATLAS[0], 4), np.float32)
+    cut = 0
+    for n, ((at, v), fig) in enumerate(poses):
+        frame = frames[n // len(seated)]
+        slot, cols, (cw, ch) = n % len(seated), frame["cols"], frame["cell"]
+        tex = np.asarray(Image.open(os.path.join(FULL, "near", str(fig["texture"]) + ".png")).convert("RGBA"), np.float32) / 255.0
+        pts = dense(fig, tex)
+        for view in range(VIEWS):
+            cover, rest = picture(pts, view, frame)
+            cut += int(max(cover[0].max(), cover[-1].max(), cover[:, 0].max(), cover[:, -1].max()) > 0.5)
+            i = slot * VIEWS + view
+            x0, y0 = (i % cols) * cw, frame["top"] + (i // cols) * ch
+            an[y0:y0 + ch, x0:x0 + cw, 0:2] = rest[..., 0:2] * 0.5 + 0.5
+            an[y0:y0 + ch, x0:x0 + cw, 2] = rest[..., 2]
+            an[y0:y0 + ch, x0:x0 + cw, 3] = cover
+            ac[y0:y0 + ch, x0:x0 + cw, :3] = srgb(rest[..., 3:6])
+            ac[y0:y0 + ch, x0:x0 + cw, 3] = rest[..., 6]
+        print("rise %.2f figure %02d: %d points" % (at, v, len(pts["p"])), flush=True)
+    print("%d of %d pictures reach their cell's border (the standing ones: 1 in 4)" % (cut, len(poses) * VIEWS))
+    Image.fromarray((np.clip(an, 0, 1) * 255 + 0.5).astype(np.uint8)).save(os.path.join(FULL, "atlas_r_n.png"))
+    Image.fromarray((np.clip(ac, 0, 1) * 255 + 0.5).astype(np.uint8)).save(os.path.join(FULL, "atlas_r_c.png"))
+    lay["rise"] = dict(frames=frames, quad=RISE_QUAD, at=list(RISE_AT), seated=len(seated), eyes=eyes)
+    json.dump(lay, open(os.path.join(FULL, "atlas.json"), "w"), indent=1)
+    print("rise atlas %d x %d (%d rows used): %d poses of %d seated variants, cells %s" % (ATLAS[0], ATLAS[1], top, len(RISE_AT), len(seated),
+          ", ".join("%d x %d for %.2f x %.2f m" % (*f["cell"], *f["size"]) for f in frames)))
+
+
+if "--rise" in sys.argv:
+    rise()
+else:
+    main()

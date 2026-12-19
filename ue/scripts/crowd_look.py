@@ -10,11 +10,12 @@ ghosts; the names stay):
                   metre before the seat, so the legs show before the step's edge. The picture is not played in
                   frames: the atlas holds how it moves under the figure's two small changes of pose, and the card
                   shifts it by them, each seat in its own time. Near the border between two views the next is
-                  mixed in. A seat rising shows the standing picture growing from a crouch. Dress, skin and hair
+                  mixed in. A seat rising changes picture half way and the standing one grows from a crouch. Dress, skin and hair
                   are toned per seat. Nothing is drawn as a screen of dots: each seat hands over to its near
                   figure at once, at its own distance in a short band, and a rising figure's picture changes at once.
     M_NearGhost   the nearest figures as meshes with their own textures (one per figure; hair cards hold their
-                  cover in its alpha), moved by the same two offsets (in the meshes' UV sets), their folds'
+                  cover in its alpha), moved by the same two offsets (in the meshes' UV sets), rising and sitting
+                  down in a continuous movement (RISE_HLSL, from the meshes' UV sets 4-7), their folds'
                   shade in vertex colour, masked and lit as the cards are, so the two match where one hands over
                   to the other. (Tried: see-through meshes drawing only their nearest surface. Clean, but lit
                   another way than the cards, and 8 ms at the viewpoint among the spectators.)
@@ -117,16 +118,63 @@ def mood_inputs(g, x, y):
     return {"H%d" % k: (g.vector("Mood%d" % k, (0.15, 0.15, 0.0), x, y + 60 * k), "RGBA") for k in range(MOOD_SAMPLES)}
 
 
-# The swap between sitting and standing: at cheer 0.3, early in the seat's own rise (0.3-0.6 s, after its own delay:
-# CHEER_HLSL), the seated picture or mesh gives way to the standing one, which then grows from a crouch to its height.
-# It is one frame a seat, but the seats come up one after another. (Tried 2026-12-18: a dissolve over cheer 0.15-0.45
-# in a per-frame noise; on the near figures, 2.5-8 m off in the fly-over, it read as a spray of dots for 3-4 frames,
-# film 6 at 92.2 s. The noise and the 0/1 form are kept, so a dissolve is one line away.)
-SWAP_HLSL = "(%s > 0.30 ? 1.0 : 0.0)"
+# The swap between sitting and standing: half way through the seat's own rise (0.3-0.6 s, after its own delay:
+# CHEER_HLSL), the seated picture or mesh gives way to the standing one. It is one frame a seat, but the seats come
+# up one after another, and a near figure is then in the same pose either way (RISE_HLSL), so only its dress
+# changes. (Before 2026-12-18 at cheer 0.3, with the standing figure growing from a crouch. Tried 2026-12-18: a
+# dissolve over cheer 0.15-0.45 in a per-frame noise; on the near figures, 2.5-8 m off in the fly-over, it read as a
+# spray of dots for 3-4 frames, film 6 at 92.2 s. The noise and the 0/1 form are kept, so a dissolve is one line away.)
+SWAP_HLSL = "(%s > 0.50 ? 1.0 : 0.0)"
 
-# A rising figure: early in the rise the seated picture (or mesh) gives way to the standing one, which then grows
-# from a crouch (0.74 of its height, the seated figure's) to its full height, feet on the step below the seat.
-GROW_HLSL = "lerp(0.74, 1.0, smoothstep(0.3, 1.0, %s))"
+# A rising card shows the nearest of five pictures of its figure: seated, a quarter, half and three quarters of the
+# way up (the near figure's own poses there, RISE_HLSL: tools/crowd_atlas_mh.py --rise, an atlas of their own) and
+# standing, each over the eighth of the rise either side of its own share. So a card rises in four steps of a
+# quarter, and where it hands over to its near figure the two are in nearly the same pose. (Before
+# 2026-12-18 evening: one swap half way up, the standing picture growing from 0.82 of its height; the user saw the
+# cards 7-10 m off jump from seated to standing, portrait 92.2 s.)
+POSE_HLSL = """
+float poseF = cheer * 4.0;
+float pose = roof > 0.5 ? (cheer > 0.5 ? 4.0 : 0.0) : floor(poseF + 0.5);
+"""
+# Between its pictures a rising card's picture is moved to where the near figure is at that moment: stretched up
+# from the feet and leant forward, so that the eyes are where the figure's are now (between the five poses' eyes,
+# tools/crowd_atlas_mh.py --rise measures them per figure: "eyes" in atlas.json). So the head rises and comes
+# forward without a break, and at a step only the figure's shape changes, by a quarter of the rise. Worked out at
+# the corners (the figure's own table of eyes) and carried to the pixels: W = stretch, lean (m forward at the eyes),
+# the picture's own eye height. (Tried 2026-12-18: mixing the next picture's colour in towards each step, with the
+# outline moving on coarser covers. Held, half way between two pictures the heads were pale double images; in the
+# film too, 1-2 frames a step.)
+def warp_hlsl(lay):
+    eyes = lay["rise"]["eyes"]
+    ez = ", ".join("%.4f" % e[0] for row in eyes for e in row)
+    ex = ", ".join("%.4f" % e[1] for row in eyes for e in row)
+    return """
+static const float EyeZ[%(n)d] = {%(ez)s};
+static const float EyeX[%(n)d] = {%(ex)s};
+int wFig = int(min(Fig, %(last)d.0) + 0.5) * 5;
+float wF = cheer * 4.0;
+int wK = int(min(floor(wF), 3.0));
+int wPose = int(floor(wF + 0.5));
+float wT = wF - wK;
+float wNowZ = lerp(EyeZ[wFig + wK], EyeZ[wFig + wK + 1], wT), wNowX = lerp(EyeX[wFig + wK], EyeX[wFig + wK + 1], wT);
+bool wRoof = Cls > 5.5;
+float4 warp = wRoof ? float4(1.0, 0.0, EyeZ[wFig], 0.0)
+                    : float4((wNowZ + 0.44) / (EyeZ[wFig + wPose] + 0.44), wNowX - EyeX[wFig + wPose], EyeZ[wFig + wPose], 0.0);
+warp.xy = lerp(float2(1.0, 0.0), warp.xy, Warp);     // -ColosseumCrowdWarp=0: the pictures unmoved, for comparison
+""" % dict(n=5 * len(eyes), ez=ez, ex=ex, last=len(eyes) - 1)
+
+# A near figure rising or sitting down: the mesh moves continuously from its own pose to the one half way to the
+# other state, where the other mesh takes over in the same pose (SWAP_HLSL). blender/crowd_mh_out.py bakes, per
+# point, its move a quarter and half of the way there (UV sets 4-6, the bones turned part of the way, the trunk bent
+# forward, the feet kept on the step) and the normal half way (UV 7, octahedral); between them it runs on a curve
+# (through the quarter), so a limb swings rather than shrinking along the straight line. The pose follows the rise
+# eased in and out (Rp); S is how far this mesh is from its own pose (0 there, 1 half way). The sway fades out on
+# the way, so the two meshes meet without it.
+RISE_HLSL = """
+float rUp = State > 0.5 ? Wt : 1.0 - Wt;
+float Rp = rUp * rUp * (3.0 - 2.0 * rUp);
+float S = State > 0.5 ? saturate(2.0 - 2.0 * Rp) : saturate(2.0 * Rp);
+"""
 
 # The dress and the skin by class (0 senator, 1 knight, 2 citizen in the toga, 3 tunic, 4 dark cloak, 5 woman,
 # 6 standing room) and seat. The textures hold the cloth as plain wool (0.80, 0.78, 0.72) and the skin mid-toned;
@@ -192,6 +240,8 @@ def seat_hlsl(lay):
     (af: in views, el: degrees up), how much the seat cheers, how far the hand-over has gone (fade), and how wide
     the band is in which one view is mixed into the next (band, in views)."""
     return CHEER_HLSL + MIRROR_HLSL + """
+cheer = Kept > 0.5 ? Kept - 1.0 : cheer;  // a seat near the camera: its kept pose (AColosseumCrowd::UpdateKept)
+cheer = Held >= 0.0 ? Held : cheer;       // stills of the rise (-ColosseumCrowdCheer=)
 float cy = cos(Yaw), sy = sin(Yaw);
 float3 mid = Piv + float3(cy * 26.0, sy * 26.0, 35.0) * Size;
 float3 toCam = Cam - mid;
@@ -214,9 +264,10 @@ def pick_hlsl(lay):
 float a0 = floor(af + 0.5);
 float e0 = el < %(lo).1f ? 0.0 : (el < %(hi).1f ? 1.0 : 2.0);
 float roof = Cls > 5.5 ? 1.0 : 0.0;
-float q = (cheer > 0.002 || roof > 0.5) ? 1.0 : 0.0;       // the standing figure's card as soon as the seat begins to rise
-float2 sizeQ = q > 0.5 ? float2(%(w1)f, %(h1)f) : float2(%(w0)f, %(h0)f);
-float2 centreQ = q > 0.5 ? float2(%(cf1)f, %(cu1)f) : float2(%(cf0)f, %(cu0)f);
+// the card: the seated figure's, the standing one's, or on the way up the one that holds all the pictures between
+float q = roof > 0.5 ? 1.0 : (cheer <= 0.002 ? 0.0 : (cheer < 0.999 ? 2.0 : 1.0));
+float2 sizeQ = q > 1.5 ? float2(%(wq)f, %(hq)f) : (q > 0.5 ? float2(%(w1)f, %(h1)f) : float2(%(w0)f, %(h0)f));
+float2 centreQ = q > 1.5 ? float2(%(cfq)f, %(cuq)f) : (q > 0.5 ? float2(%(cf1)f, %(cu1)f) : float2(%(cf0)f, %(cu0)f));
 float drop = roof > 0.5 ? 0.0 : Drop;
 sizeQ.y += max(drop, 0.0);
 centreQ.y -= max(drop, 0.0) * 0.5;
@@ -225,13 +276,14 @@ float ang0 = a0 * %(step_rad)f;
 float ca0 = cos(ang0), sa0 = sin(ang0), ce0 = elevCos[int(e0)], se0 = elevSin[int(e0)];
 float3 right0 = float3(sa0 * mir, -ca0, 0.0), up0 = float3(-se0 * ca0, -se0 * sa0 * mir, ce0);       // a mirror image's picture runs the other way
 """ % dict(lo=(e[0] + e[1]) / 2.0, hi=(e[1] + e[2]) / 2.0, step_rad=6.2831853 / lay["az"],
+           wq=lay["rise"]["quad"]["size"][0], hq=lay["rise"]["quad"]["size"][1], cfq=lay["rise"]["quad"]["centre"][0], cuq=lay["rise"]["quad"]["centre"][1],
            w0=f0["size"][0], h0=f0["size"][1], w1=f1["size"][0], h1=f1["size"][1], cf0=f0["centre"][0], cu0=f0["centre"][1],
            cf1=f1["centre"][0], cu1=f1["centre"][1],
            c0=math.cos(math.radians(e[0])), c1=math.cos(math.radians(e[1])), c2=math.cos(math.radians(e[2])),
            s0=math.sin(math.radians(e[0])), s1=math.sin(math.radians(e[1])), s2=math.sin(math.radians(e[2])))
 
 
-def card_material(lay, tn, tc, tm):
+def card_material(lay, tn, tc, tm, trn, trc):
     mat = ml.fresh_material("/Game/Runtime/M_Crowd")
     mat.set_editor_property("blend_mode", unreal.BlendMode.BLEND_MASKED)
     mat.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_DEFAULT_LIT)
@@ -242,13 +294,16 @@ def card_material(lay, tn, tc, tm):
     g = ml.Graph(mat)
     rnd, fig, yaw, cls, az, size, lag, drop = [g.expr(unreal.MaterialExpressionPerInstanceCustomData, -1900, 100 * i, data_index=i, const_default_value=d)
                                                for i, d in enumerate((0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.5, 0.0))]
+    # the ninth: a seat near the camera kept in its pose, as cheer + 1 (0: its own rule; AColosseumCrowd::UpdateKept)
+    kept = g.expr(unreal.MaterialExpressionPerInstanceCustomData, -1900, 720, data_index=8, const_default_value=0.0)
     cam = g.expr(unreal.MaterialExpressionCameraPositionWS, -1900, 800)
     piv = g.expr(unreal.MaterialExpressionObjectPositionWS, -1900, 880)
     uv = g.expr(unreal.MaterialExpressionTextureCoordinate, -1900, 960)
     t = g.scalar("CrowdTime", 0.0, -1900, 1040)              # the crowd's clock: the film's when it renders (AColosseumCrowd)
     frame = g.scalar("CrowdFrame", 0.0, -1900, 1300)
     seat = {"Rnd": (rnd, ""), "Yaw": (yaw, ""), "Az": (az, ""), "Size": (size, ""), "Lag": (lag, ""), "Cam": (cam, ""), "Piv": (piv, ""), "Cls": (cls, ""), "Drop": (drop, ""),
-            "Near": (g.scalar("NearFade", 250.0, -1650, 540), ""), "Wd": (g.scalar("NearWidth", 500.0, -1650, 600), "")}
+            "Near": (g.scalar("NearFade", 250.0, -1650, 540), ""), "Wd": (g.scalar("NearWidth", 500.0, -1650, 600), ""),
+            "Held": (g.scalar("HeldCheer", -1.0, -1650, 660), ""), "Kept": (kept, "")}
     seat.update(mood_inputs(g, -2150, 100))
     about = seat_hlsl(lay)
     # The card's corners: the picture's plane in the nearest view's frame, a third of a metre before the seat on the
@@ -276,11 +331,13 @@ w += toEye * (min(pull * 100.0 * Size, 0.5 * dv) / dv);
 return w - R;""", F3, dict(seat, UV=(uv, ""), R=(rel, ""), Legs=(g.scalar("Legs", 1.0, -1650, 1200), "")), -1200, 1100)
     g.out(wpo, unreal.MaterialProperty.MP_WORLD_POSITION_OFFSET)
     # worked out at the corners, carried to the pixels
+    # one node for all three, so that the seat's mood and rise are worked out once a corner
     carried = []
-    for i, (code, kind, extra) in enumerate((("return float4(af, el, cheer, fade);", F4, {}), ("return float4(cy, sy, Rnd, band);", F4, {}))):
-        v = custom(g, about + code, kind, dict(seat, **extra), -1200, 100 + 260 * i)
+    v = custom(g, about + warp_hlsl(lay) + "Seat = float4(cy, sy, Rnd, band);\nWarped = warp;\nreturn float4(af, el, cheer, fade);", F4,
+               dict(seat, Fig=(fig, ""), Warp=(g.scalar("Warp", 1.0, -1650, 720), "")), -1200, 100, more=(("Seat", F4), ("Warped", F4)))
+    for i, out in enumerate(("", "Seat", "Warped")):
         vi = g.expr(unreal.MaterialExpressionVertexInterpolator, -900, 100 + 260 * i)
-        g.connect(v, "", vi, "VS")
+        g.connect(v, out, vi, "VS")
         carried.append(vi)
     linear, colour = unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR, unreal.MaterialSamplerType.SAMPLERTYPE_COLOR
     f0, f1 = lay["frames"]["0"], lay["frames"]["1"]
@@ -290,6 +347,12 @@ return w - R;""", F3, dict(seat, UV=(uv, ""), R=(rel, ""), Legs=(g.scalar("Legs"
                   w0=f0["size"][0], h0=f0["size"][1], w1=f1["size"][0], h1=f1["size"][1], cf0=f0["centre"][0], cu0=f0["centre"][1],
                   cf1=f1["centre"][0], cu1=f1["centre"][1], lo=(lay["elevations"][0] + lay["elevations"][1]) / 2.0,
                   hi=(lay["elevations"][1] + lay["elevations"][2]) / 2.0, step_rad=6.2831853 / lay["az"])
+    rise = lay["rise"]
+    for j, f in enumerate(rise["frames"]):
+        values.update({"cw%d" % (j + 2): float(f["cell"][0]), "ch%d" % (j + 2): float(f["cell"][1]), "cols%d" % (j + 2): float(f["cols"]),
+                       "top%d" % (j + 2): float(f["top"]), "w%d" % (j + 2): f["size"][0], "h%d" % (j + 2): f["size"][1],
+                       "cf%d" % (j + 2): f["centre"][0], "cu%d" % (j + 2): f["centre"][1]})
+    assert rise["at"] == [0.25, 0.5, 0.75] and len(rise["frames"]) == 3 and rise["seated"] == lay["variants"] - lay["roof"], "the rise atlas does not match POSE_HLSL"
     head = """
 float af = A.x, el = A.y, cheer = A.z, fade = A.w, cy = B.x, sy = B.y, Rnd = B.z, band = B.w;
 """ + MIRROR_HLSL + pick_hlsl(lay) + """
@@ -307,66 +370,95 @@ float wE = saturate((band * 30.0 - abs(eside)) / (band * 60.0));
 float wB = max(wA, wE);
 float aB = wA >= wE ? a0 + (aside > 0.0 ? 1.0 : -1.0) : a0;
 float eB = wA >= wE ? e0 : eOther;
-// sitting or standing: early in the rise the seated picture gives way to the standing one (SWAP_HLSL; the
-// standing card holds both), which then grows from a crouch to its height
-float stands = n0 < SWAP ? 1.0 : 0.0;
-float t = max(stands, roof);
-float slot = stands > 0.5 ? Fig : (roof > 0.5 ? %(variants).1f + Fig - %(first_roof).1f : Fig);
-float2 sizeT = t > 0.5 ? float2(%(w1)f, %(h1)f) : float2(%(w0)f, %(h0)f);
-float2 centreT = t > 0.5 ? float2(%(cf1)f, %(cu1)f) : float2(%(cf0)f, %(cu0)f);
+// sitting, standing or on the way (POSE_HLSL): the nearest of the five pictures, moved towards where the figure is
+// now (WARP_HLSL: carried from the corners as W)
+POSE_HERE
+float warpS = W.x, warpX = W.y, eyeZ = W.z;
 float2 planeQ = float2((UV.x - 0.5) * sizeQ.x, (0.5 - UV.y) * sizeQ.y);
-float3 shift = float3(centreQ.x - centreT.x, 0.0, centreQ.y - centreT.y);
-float2 planeT = float2(planeQ.x + dot(shift, right0), planeQ.y + dot(shift, up0));
-// the seat's step lies Drop lower than the figures' 0.44 m: a seated figure's legs are drawn out to it, a standing
-// figure stands that much lower
-float zf = planeT.y + centreT.y;
-zf = t > 0.5 ? (roof > 0.5 ? zf : zf + drop) : (zf < 0.0 ? zf * 0.44 / (0.44 + drop) : zf);
-planeT.y = zf - centreT.y;
-if (stands > 0.5 && roof < 0.5)
-{
-    float feet = -0.45 - centreT.y;
-    planeT.y = feet + (planeT.y - feet) / (GROW);
-}
-float2 uvT = float2(planeT.x / sizeT.x + 0.5, 0.5 - planeT.y / sizeT.y);
-float inside = (uvT.x > 0.0 && uvT.x < 1.0 && uvT.y > 0.0 && uvT.y < 1.0) ? 1.0 : 0.0;
-uvT.x = mir < 0.0 ? 1.0 - uvT.x : uvT.x;
-float2 cell = t > 0.5 ? float2(%(cw1)f, %(ch1)f) : float2(%(cw0)f, %(ch0)f);
-float cols = t > 0.5 ? %(cols1)f : %(cols0)f;
-float top = t > 0.5 ? %(top1)f : 0.0;
 float2 atlas = float2(%(aw)f, %(ah)f);
-float2 k = sizeQ / sizeT * cell / atlas;
-float2 gx = ddx(UV) * k, gy = ddy(UV) * k;
-float2 edge = 0.6 / cell;
-// the picture moves under the figure's two offsets, in the seat's own time
-float Stands = stands;
+float2 dUx = ddx(UV), dUy = ddy(UV);
+// the picture moves under the figure's two offsets, in the seat's own time (the in-between pictures hold still: the
+// near figure's sway fades out on the way)
+float Stands = cheer > 0.5 ? 1.0 : 0.0;
 """ % values
-    head = head.replace("GROW", GROW_HLSL % "cheer").replace("SWAP", SWAP_HLSL % "cheer")
-    # one view of the figure (AZ, EL: which), moved, with its direction in the figure's frame
+    head = head.replace("POSE_HERE", POSE_HLSL)
+    # where one of the pictures (pose PV; t 0 seated, 1 standing, 2 in between, from their own atlas) has this pixel
+    frame_of = """
+float pose$ = PV;
+float rp$ = pose$ < 0.5 ? 0.0 : (pose$ < 1.5 ? 0.15625 : (pose$ < 2.5 ? 0.5 : (pose$ < 3.5 ? 0.84375 : 1.0)));
+float st$ = pose$ > 3.5 ? 1.0 : 0.0;
+float t$ = (pose$ > 0.5 && pose$ < 3.5) ? 2.0 : max(st$, roof);
+float r$ = pose$ - 1.0;                  // in between: which (a quarter, half, three quarters up), each a block of its atlas
+float slot$ = t$ > 1.5 ? Fig : (st$ > 0.5 ? Fig : (roof > 0.5 ? %(variants).1f + Fig - %(first_roof).1f : Fig));
+float2 sizeT$ = t$ > 1.5 ? (r$ < 0.5 ? float2(%(w2)f, %(h2)f) : (r$ < 1.5 ? float2(%(w3)f, %(h3)f) : float2(%(w4)f, %(h4)f)))
+                        : (t$ > 0.5 ? float2(%(w1)f, %(h1)f) : float2(%(w0)f, %(h0)f));
+float2 centreT$ = t$ > 1.5 ? (r$ < 0.5 ? float2(%(cf2)f, %(cu2)f) : (r$ < 1.5 ? float2(%(cf3)f, %(cu3)f) : float2(%(cf4)f, %(cu4)f)))
+                          : (t$ > 0.5 ? float2(%(cf1)f, %(cu1)f) : float2(%(cf0)f, %(cu0)f));
+float3 shift$ = float3(centreQ.x - centreT$.x, 0.0, centreQ.y - centreT$.y);
+float2 planeT$ = float2(planeQ.x + dot(shift$, right0), planeQ.y + dot(shift$, up0));
+// the picture leant and stretched from its own pose to the figure's now (WARP_HLSL): the eyes where they are now, the
+// feet where they stand
+float feet$ = -0.44 - drop;
+float tf$ = saturate((planeT$.y + centreT$.y - feet$) / (eyeZ + 0.44 + 1e-3));
+planeT$ -= warpX * float2(right0.x, up0.x) * tf$;
+planeT$.y = feet$ + (planeT$.y + centreT$.y - feet$) / warpS - centreT$.y;
+// the seat's step lies Drop lower than the figures' 0.44 m: a seated figure's legs are drawn out to it, a standing
+// figure stands that much lower, and on the way between the two as the near figure (rp: how far it has risen)
+float zf$ = planeT$.y + centreT$.y + rp$ * drop;
+zf$ = zf$ < 0.0 ? zf$ / (1.0 + (1.0 - rp$) * drop / 0.44) : zf$;
+planeT$.y = zf$ - centreT$.y;
+float2 uvT$ = float2(planeT$.x / sizeT$.x + 0.5, 0.5 - planeT$.y / sizeT$.y);
+float inside$ = (uvT$.x > 0.0 && uvT$.x < 1.0 && uvT$.y > 0.0 && uvT$.y < 1.0) ? 1.0 : 0.0;
+uvT$.x = mir < 0.0 ? 1.0 - uvT$.x : uvT$.x;
+float2 cell$ = t$ > 1.5 ? (r$ < 0.5 ? float2(%(cw2)f, %(ch2)f) : (r$ < 1.5 ? float2(%(cw3)f, %(ch3)f) : float2(%(cw4)f, %(ch4)f)))
+                       : (t$ > 0.5 ? float2(%(cw1)f, %(ch1)f) : float2(%(cw0)f, %(ch0)f));
+float cols$ = t$ > 1.5 ? (r$ < 0.5 ? %(cols2)f : (r$ < 1.5 ? %(cols3)f : %(cols4)f)) : (t$ > 0.5 ? %(cols1)f : %(cols0)f);
+float top$ = t$ > 1.5 ? (r$ < 0.5 ? %(top2)f : (r$ < 1.5 ? %(top3)f : %(top4)f)) : (t$ > 0.5 ? %(top1)f : 0.0);
+float2 k$ = sizeQ / sizeT$ * cell$ / atlas;
+float2 gx$ = dUx * k$, gy$ = dUy * k$;
+float2 edge$ = 0.6 / cell$;
+"""
+    # one view of the figure (AZ, EL: which) in one of the pictures, moved, with its direction in the figure's frame
     view = """
-float i@ = slot * %(views)f + EL * %(az).1f + fmod(fmod(AZ, %(az).1f) + %(az).1f, %(az).1f);
-float2 origin@ = float2(fmod(i@, cols) * cell.x, top + floor(i@ / cols) * cell.y);
-float2 uv@ = (origin@ + clamp(uvT, edge, 1.0 - edge) * cell) / atlas;
-float4 mv@ = (Texture2DSampleGrad(Tm, TmSampler, uv@, gx, gy) - 0.5) * (2.0 * %(move)f);
-uv@ = (origin@ + clamp(uvT - float2(w1 * mv@.r + w2 * mv@.b, w1 * mv@.g + w2 * mv@.a), edge, 1.0 - edge) * cell) / atlas;
-float4 nd@ = Texture2DSampleGrad(Tn, TnSampler, uv@, gx, gy);
-float4 cd@ = Texture2DSampleGrad(Tc, TcSampler, uv@, gx, gy);
+float i@ = slot$ * %(views)f + EL * %(az).1f + fmod(fmod(AZ, %(az).1f) + %(az).1f, %(az).1f);
+float2 origin@ = float2(fmod(i@, cols$) * cell$.x, top$ + floor(i@ / cols$) * cell$.y);
+float2 uv@ = (origin@ + clamp(uvT$, edge$, 1.0 - edge$) * cell$) / atlas;
+float4 nd@, cd@;
+[branch] if (t$ > 1.5)
+{
+    nd@ = Texture2DSampleGrad(Trn, TrnSampler, uv@, gx$, gy$);
+    cd@ = Texture2DSampleGrad(Trc, TrcSampler, uv@, gx$, gy$);
+}
+else
+{
+    float4 mv@ = (Texture2DSampleGrad(Tm, TmSampler, uv@, gx$, gy$) - 0.5) * (2.0 * %(move)f);
+    uv@ = (origin@ + clamp(uvT$ - float2(w1 * mv@.r + w2 * mv@.b, w1 * mv@.g + w2 * mv@.a), edge$, 1.0 - edge$) * cell$) / atlas;
+    nd@ = Texture2DSampleGrad(Tn, TnSampler, uv@, gx$, gy$);
+    cd@ = Texture2DSampleGrad(Tc, TcSampler, uv@, gx$, gy$);
+}
 float2 d@ = nd@.rg * 2.0 - 1.0;
 float vang@ = AZ * %(step_rad)f;
 float vca@ = cos(vang@), vsa@ = sin(vang@), vce@ = elevCos[int(EL)], vse@ = elevSin[int(EL)];
 float3 nl@ = float3(vsa@, -vca@, 0.0) * d@.x + float3(-vse@ * vca@, -vse@ * vsa@, vce@) * d@.y
              + float3(vce@ * vca@, vce@ * vsa@, vse@) * sqrt(saturate(1.0 - dot(d@, d@)));
 """
-    mid = (view.replace("AZ", "a0").replace("EL", "e0").replace("@", "0") + """
-float4 cd = cd0;
-float3 nl = nl0;
-float cover = nd0.a;
+    # a picture's colour, direction, cover and coarse cover, the next view mixed in near a border
+    picture = (frame_of + view.replace("AZ", "a0").replace("EL", "e0").replace("@", "0$") + """
+float4 cd$ = cd0$;
+float3 nl$ = nl0$;
+float cover$ = nd0$.a * inside$;
 [branch] if (wB > 0.004)
-{""" + view.replace("AZ", "aB").replace("EL", "eB").replace("@", "1") + """
-    float k0 = nd0.a * (1.0 - wB), k1 = nd1.a * wB, ks = max(k0 + k1, 1e-4);
-    cd = float4((cd0.rgb * k0 + cd1.rgb * k1) / ks, k0 >= k1 ? cd0.a : cd1.a);
-    nl = nl0 * k0 + nl1 * k1;
-    cover = lerp(nd0.a, nd1.a, wB);
+{""" + view.replace("AZ", "aB").replace("EL", "eB").replace("@", "1$") + """
+    float k0 = nd0$.a * (1.0 - wB), k1 = nd1$.a * wB, ks = max(k0 + k1, 1e-4);
+    cd$ = float4((cd0$.rgb * k0 + cd1$.rgb * k1) / ks, k0 >= k1 ? cd0$.a : cd1$.a);
+    nl$ = nl0$ * k0 + nl1$ * k1;
+    cover$ = lerp(nd0$.a, nd1$.a, wB) * inside$;
 }
+""")
+    mid = (picture.replace("PV", "pose").replace("$", "P") + """
+float4 cd = cdP;
+float3 nl = nlP;
+float cover = coverP;
 float Dress = cd.a;
 """) % values
     tail = """
@@ -376,14 +468,17 @@ Normal = normalize(float3(nl.x * cy - nl.y * sy, nl.x * sy + nl.y * cy, nl.z) + 
 // whole inside the figure; the card gives way to the near figure over the hand-over's band
 // the edge is kept one pixel wide at any distance (the atlas's smaller copies blur the cover)
 float sharp = saturate((cover - 0.5) / max(fwidth(cover), 0.04) + 0.5);
-Mask = sharp * inside * fade * (Solid > 0.999 ? 1.0 : (n0 < Solid ? 1.0 : 0.0));
+Mask = sharp * fade * (Solid > 0.999 ? 1.0 : (n0 < Solid ? 1.0 : 0.0));
 return base;"""
     body = head + SWAY_HLSL + mid + DRESS_HLSL + tail
     inputs = {"A": (carried[0], ""), "B": (carried[1], ""), "Fig": (fig, ""), "Cls": (cls, ""), "UV": (uv, ""), "T": (t, ""), "Drop": (drop, ""), "Frame": (frame, ""),
               "Tn": (g.expr(unreal.MaterialExpressionTextureObject, -900, 700, texture=tn, sampler_type=linear), ""),
               "Tc": (g.expr(unreal.MaterialExpressionTextureObject, -900, 780, texture=tc, sampler_type=colour), ""),
               "Tm": (g.expr(unreal.MaterialExpressionTextureObject, -900, 860, texture=tm, sampler_type=linear), ""),
-              "Solid": (g.scalar("Solid", 1.0, -900, 940), "")}
+              "Trn": (g.expr(unreal.MaterialExpressionTextureObject, -700, 700, texture=trn, sampler_type=linear), ""),
+              "Trc": (g.expr(unreal.MaterialExpressionTextureObject, -700, 780, texture=trc, sampler_type=colour), ""),
+              "Solid": (g.scalar("Solid", 1.0, -900, 940), ""),
+              "W": (carried[2], "")}
     main = custom(g, body, F3, inputs, -500, 300, more=(("Normal", F3), ("Mask", F1)))
     g.out(main, unreal.MaterialProperty.MP_BASE_COLOR)
     g.out(main, unreal.MaterialProperty.MP_NORMAL, "Normal")
@@ -407,28 +502,31 @@ def near_material(colour_default):
     g = ml.Graph(mat)
     rnd, cls, weight, size, yaw, drop = [g.expr(unreal.MaterialExpressionPerInstanceCustomData, -1600, 100 * i, data_index=i, const_default_value=d)
                                          for i, d in enumerate((0.0, 0.0, 1.0, 1.0, 0.0, 0.0))]
-    # the crowd's clock (the film's when it renders); the frame before for the motion vectors, as the engine's Time gives them
-    t = g.expr(unreal.MaterialExpressionPreviousFrameSwitch, -1600, 620)
-    g.connect(g.scalar("CrowdTime", 0.0, -1850, 600), "", t, "CurrentFrame")
-    g.connect(g.scalar("CrowdTimeWas", 0.0, -1850, 660), "", t, "PreviousFrame")
+    # the crowd's clock (the film's when it renders). Not through a PreviousFrameSwitch for the motion vectors: with
+    # one anywhere in the offset, UE 5.9 compiles the material as having none, and the figures stood still (sway,
+    # rise and the legs drawn out to the step all lost, 2026-12-18)
+    t = g.scalar("CrowdTime", 0.0, -1600, 620)
     state = g.scalar("State", 0.0, -1600, 700)
-    uvs = [g.expr(unreal.MaterialExpressionTextureCoordinate, -1600, 780 + 70 * i, coordinate_index=i) for i in range(4)]
+    uvs = [g.expr(unreal.MaterialExpressionTextureCoordinate, -1600, 780 + 40 * i, coordinate_index=i) for i in range(8)]
     piv = g.expr(unreal.MaterialExpressionObjectPositionWS, -1600, 1100)
     to_cam = g.op(unreal.MaterialExpressionSubtract, g.expr(unreal.MaterialExpressionCameraPositionWS, -1600, 1180), piv, -1350, 1140)
     rel = g.op(unreal.MaterialExpressionSubtract, g.expr(unreal.MaterialExpressionWorldPosition, -1600, 1260), piv, -1350, 1260)
-    # the two offsets (metres, the figure's frame with y to its left) from UV sets 1-3, swung in the seat's own time;
-    # a standing figure early in its rise is lower (it grows from a crouch, feet on the step below the seat); the
-    # seat's step lies Drop lower than the figures' 0.44 m: seated, the legs are drawn out to it, standing, the
-    # figure stands that much lower
-    wpo = custom(g, "float Stands = State;" + SWAY_HLSL + MIRROR_HLSL + """
-float3 o = float3(A.x, A.y, B.x) * w1 + float3(B.y, C.x, C.y) * w2;
+    # the two offsets (metres, the figure's frame with y to its left) from UV sets 1-3, swung in the seat's own time,
+    # and the rise from UV sets 4-6 (RISE_HLSL); the seat's step lies Drop lower than the figures' 0.44 m: seated,
+    # the legs are drawn out to it, standing, the figure stands that much lower, and on the way between the two
+    wpo = custom(g, "float Stands = State;" + SWAY_HLSL + MIRROR_HLSL + RISE_HLSL + """
+float3 dq = float3(E.x, E.y, F.x), dm = float3(F.y, G.x, G.y);
+float3 r = S * (4.0 * dq - dm) + S * S * (2.0 * dm - 4.0 * dq);
+float calm = 1.0 - S * S * (3.0 - 2.0 * S);
+float3 o = (float3(A.x, A.y, B.x) * w1 + float3(B.y, C.x, C.y) * w2) * calm + r;
 o = float3(o.x, -o.y * mir, o.z) * 100.0 * Size;
 float cy = cos(Yaw), sy = sin(Yaw);
 float roof = Cls > 5.5 ? 1.0 : 0.0;
-float grow = (State > 0.5 && roof < 0.5) ? GROW : 1.0;
-float dz = roof > 0.5 ? 0.0 : (State > 0.5 ? -Drop * 100.0 * Size : min(P.z, 0.0) * Drop / 0.44);
-return float3(o.x * cy - o.y * sy, o.x * sy + o.y * cy, o.z + (P.z + 45.0 * Size) * (grow - 1.0) + dz);""".replace("GROW", GROW_HLSL % "Wt"), F3,
-                 {"A": (uvs[1], ""), "B": (uvs[2], ""), "C": (uvs[3], ""), "Rnd": (rnd, ""), "T": (t, ""), "State": (state, ""), "Size": (size, ""),
+float z = P.z + o.z;
+float dz = roof > 0.5 ? 0.0 : lerp(min(z, 0.0) * Drop / 0.44, -Drop * 100.0 * Size, Rp);
+return float3(o.x * cy - o.y * sy, o.x * sy + o.y * cy, o.z + dz);""", F3,
+                 {"A": (uvs[1], ""), "B": (uvs[2], ""), "C": (uvs[3], ""), "E": (uvs[4], ""), "F": (uvs[5], ""), "G": (uvs[6], ""),
+                  "Rnd": (rnd, ""), "T": (t, ""), "State": (state, ""), "Size": (size, ""),
                   "Yaw": (yaw, ""), "Cls": (cls, ""), "Wt": (weight, ""), "P": (rel, ""), "Drop": (drop, "")}, -1000, 760)
     g.out(wpo, unreal.MaterialProperty.MP_WORLD_POSITION_OFFSET)
     tc = g.expr(unreal.MaterialExpressionTextureSampleParameter2D, -1350, 0, parameter_name="Colour", texture=colour_default,
@@ -449,19 +547,28 @@ return Col * tint * (%f + %f * Ao);""" % (0.42, 0.58), F3,
     g.out(base, unreal.MaterialProperty.MP_BASE_COLOR)
     g.out(base, unreal.MaterialProperty.MP_ROUGHNESS, "Rough")
     g.out(base, unreal.MaterialProperty.MP_SPECULAR, "Spec")
-    # the mesh's own normal, turned and mirrored as the instance is, worked out at the corners
+    # the mesh's own normal, on the way to its normal half way up as the mesh rises (UV 7, octahedral, Blender's y),
+    # turned and mirrored as the instance is, worked out at the corners
     nlocal = g.expr(unreal.MaterialExpressionPreSkinnedNormal, -1600, 420)
-    nturn = custom(g, MIRROR_HLSL + "float3 n = N; n.y *= mir; float cy = cos(Yaw), sy = sin(Yaw);"
-                      "return normalize(float3(n.x * cy - n.y * sy, n.x * sy + n.y * cy, n.z));", F3,
-                   {"N": (nlocal, ""), "Yaw": (yaw, ""), "Cls": (cls, ""), "Rnd": (rnd, "")}, -1200, 420)
+    nturn = custom(g, MIRROR_HLSL + RISE_HLSL + """
+float3 m = float3(H.x, H.y, 1.0 - abs(H.x) - abs(H.y));
+float f = saturate(-m.z);
+m.x += m.x >= 0.0 ? -f : f;
+m.y += m.y >= 0.0 ? -f : f;
+m = normalize(m);
+float3 n = normalize(lerp(N, float3(m.x, -m.y, m.z), S));
+n.y *= mir;
+float cy = cos(Yaw), sy = sin(Yaw);
+return normalize(float3(n.x * cy - n.y * sy, n.x * sy + n.y * cy, n.z));""", F3,
+                   {"N": (nlocal, ""), "H": (uvs[7], ""), "Yaw": (yaw, ""), "Cls": (cls, ""), "Rnd": (rnd, ""), "State": (state, ""), "Wt": (weight, "")}, -1200, 420)
     ni = g.expr(unreal.MaterialExpressionVertexInterpolator, -900, 420)
     g.connect(nturn, "", ni, "VS")
     normal = custom(g, "return normalize(N + float3(0.0, 0.0, 1e-5));", F3, {"N": (ni, "")}, -700, 420)
     g.out(normal, unreal.MaterialProperty.MP_NORMAL)
     # The cover: the hair cards' from the texture; the figure takes over from its card at once, at the seat's own
-    # distance in the hand-over's band (the card makes the same test); early in a rise the mesh at rest gives way
-    # to the standing one (SWAP_HLSL, as the card; the weight is how far the seat has risen, or for the mesh at rest
-    # how far it has not). Solid can thin the whole figure, FeetLow its feet.
+    # distance in the hand-over's band (the card makes the same test); half way through a rise the mesh at rest gives
+    # way to the standing one (SWAP_HLSL, as the card; the weight is how far the seat has risen, or for the mesh at
+    # rest how far it has not). Solid can thin the whole figure, FeetLow its feet.
     mask = custom(g, """
 float fr = Frame;
 float n0 = InterleavedGradientNoise(Parameters.SvPosition.xy, fr);
@@ -522,6 +629,10 @@ def build(root, import_files):
     tn = texture(import_files, os.path.join(full, "atlas_n.png"), False)
     tc = texture(import_files, os.path.join(full, "atlas_c.png"), True)
     tm = texture(import_files, os.path.join(full, "atlas_m.png"), False)
+    if "rise" not in lay:
+        raise RuntimeError("the atlas has no in-between poses: tools/polychromy_venv/bin/python tools/crowd_atlas_mh.py --rise")
+    trn = texture(import_files, os.path.join(full, "atlas_r_n.png"), False)
+    trc = texture(import_files, os.path.join(full, "atlas_r_c.png"), True)
     card = import_files([os.path.join(root, "assets", "crowd", "CrowdCard.fbx")], "/Game/Runtime")["CrowdCard"]
     ns = card.get_editor_property("nanite_settings")
     ns.set_editor_property("enabled", False)
@@ -529,7 +640,7 @@ def build(root, import_files):
     ext = unreal.Vector(220, 220, 120)     # the card stands up to 1.25 m before its seat, turned any way
     card.set_editor_property("positive_bounds_extension", ext)
     card.set_editor_property("negative_bounds_extension", ext)
-    card.set_material(0, card_material(lay, tn, tc, tm))
+    card.set_material(0, card_material(lay, tn, tc, tm, trn, trc))
     assets.save_loaded_asset(card)
     files = sorted(glob.glob(os.path.join(full, "near", "Fig*.fbx")))
     # one texture a figure, for both its states (blender/crowd_mh.py)

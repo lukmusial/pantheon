@@ -1,4 +1,7 @@
-"""The clouds over the shared level (build_scene.shared_map): a Volumetric Cloud actor, as the Pantheon's sky
+"""The clouds over the shared level (build_scene.shared_map). Since 2026-12-19 the default sky is the photographed one,
+"b" in clouds_options.py; what this module describes below is built with CLOUDS=current.
+
+A Volumetric Cloud actor, as the Pantheon's sky
 (ue/scripts/add_clouds.py there), with a material of our own for a fair summer morning over Rome: scattered
 fair-weather cumulus with flat bases, and a thin, streaky higher layer above them, drifting on a light wind.
 
@@ -149,7 +152,14 @@ def material(params, advanced, sun_dir):
 
 
 def add(actors, sun):
-    """Spawn the clouds into the open (shared) map; sun: its DirectionalLightComponent."""
+    """Spawn the sky's clouds into the open (shared) map; sun: its DirectionalLightComponent.
+    The default (CLOUDS unset or "b") is the photographed sky of clouds_options.py, chosen 2026-12-19 (PLAN.md
+    "Photo sky B as default"). CLOUDS=current builds these volumetric clouds instead (film 7); "a" and "stock" are the
+    other skies kept from the comparison (renders/clouds2)."""
+    style = os.environ.get("CLOUDS", "b") or "b"
+    if style != "current":
+        import clouds_options
+        return clouds_options.add(style, actors, sun, _log)
     params, layer, advanced = _tuned()
     a = actors.spawn_actor_from_class(unreal.VolumetricCloud, unreal.Vector(0, 0, 0))
     a.set_actor_label("Clouds")
