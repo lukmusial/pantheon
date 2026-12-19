@@ -137,5 +137,5 @@ out = {"note": "built by blender/surroundings.py and landmarks.py; numbers from 
                (-150, -30), (-150, 60), (-60, 130), (60, 140), (150, 90), (260, 30), (260, -70), (100, -120), (-60, -125), (-140, -90))]}],
            "ruin": [{"name": "Piazza del Colosseo and the way to the arch", "material": "Cobbles", "outline": [p(*q) for q in (
                (-160, -75), (-170, 10), (-120, 60), (-60, 110), (60, 115), (130, 60), (140, -30), (100, -95), (-60, -115))]}]}}
-json.dump(out, open("/Users/lukasz/dev/colosseum/reference/surroundings.json", "w"), indent=1)
+json.dump(out, open(__import__("os").path.join(__import__("os").path.dirname(__import__("os").path.abspath(__file__)), "..", "reference", "surroundings.json"), "w"), indent=1)
 print("ok")

@@ -32,7 +32,7 @@ Conventions follow ../scripts/bl_kit.py (the murmillo and thraex kit):
   no leaf bones). Unlike bl_kit.py, faces are smooth with hard edges split by angle, so the normals survive any
   importer.
 
-Shapes and sizes: /Users/lukasz/dev/colosseum/reference/fighting.md and the sources in README.md.
+Shapes and sizes: colosseum/reference/fighting.md and the sources in README.md.
 Helpers tube(), ellipsoid(), blade(), conform(), around_bone(), bands() are copied from bl_kit.py (which must not be
 imported: it runs on import)."""
 import bpy, bmesh, math, json, os, sys
