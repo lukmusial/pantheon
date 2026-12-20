@@ -30,6 +30,7 @@ import glob
 import json
 import math
 import os
+import re
 import shutil
 
 import unreal
@@ -48,8 +49,18 @@ def log(m):
     unreal.log_warning("[colosseum] " + m)
 
 
+FLOAT_LITERAL = re.compile(r"(?<![\w.])(\d+\.\d*(?:[eE][-+]?\d+)?|\d+[eE][-+]?\d+)(?![\w.])")
+
+
 def custom(g, code, kind, inputs, x, y, more=()):
-    """A custom node; more: further outputs as (name, type)."""
+    """A custom node; more: further outputs as (name, type).
+
+    Every decimal literal gets an f: the compiler takes an unsuffixed literal as a 64-bit "literal float", and a
+    chain of ternaries of literals only (colsP, topP: c ? 91.0 : (d ? 68.0 : 60.0)) stays in doubles at run time.
+    The Mac's ray tracing hit shaders cannot hold doubles (MetalShaderConverter: "Unhandled FP64 usage"), so the
+    cook dropped M_Crowd for the default material and the packaged app drew the cards as grey panes (2026-12-20).
+    The editor showed nothing wrong."""
+    code = FLOAT_LITERAL.sub(r"\1f", code)
     e = g.expr(unreal.MaterialExpressionCustom, x, y, code=code, output_type=kind)
     pins = []
     for n in inputs:
