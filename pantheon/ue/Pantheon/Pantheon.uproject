@@ -43,6 +43,10 @@
 		{
 			"Name": "NNERuntimeORT",
 			"Enabled": false
+		},
+		{
+			"Name": "Monuments",
+			"Enabled": true
 		}
 	],
 	"TargetPlatforms": [
@@ -54,5 +58,8 @@
 			"Type": "Runtime",
 			"LoadingPhase": "Default"
 		}
+	],
+	"AdditionalPluginDirectories": [
+		"../../../shared/ue/Plugins"
 	]
 }

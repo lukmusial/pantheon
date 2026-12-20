@@ -4,7 +4,9 @@
 //     {"slot": "<save slot>", "mesh_path": "/Game/Invaders/", "radius": 5.0,
 //      "invaders": [{"name": "...", "design": "...", "state": "past", "position": [x, y, z], "normal": [x, y, z],
 //                    "up": [x, y, z], "from": [x, y, z], "hint": "..."}, ...]}
-// Places in Blender metres. position is the middle of the mosaic on the surface, normal points out of it, up is the
+// or, from code, Place(list). An entry may give its own "radius" (metres), and a "level_mesh" (an asset path):
+// then the mosaic is already in the level, as a static mesh of that name, and is only counted, not placed.
+// Places in the file are in Blender metres. position is the middle of the mosaic on the surface, normal points out of it, up is the
 // mosaic's up (default: world up, or towards +X on a floor or ceiling), from is a floor point where a visitor can
 // stand to find it (the tests go there); "fly": true marks one that is found flying (From is then where the capsule
 // hovers). The mesh is <mesh_path>SM_Invader_<design>, built lying in the Y-Z
@@ -43,6 +45,8 @@ struct FMonumentsInvader
 	FVector Up = FVector::ZAxisVector;
 	FVector From = FVector::ZeroVector;       // cm, feet
 	bool bFly = false;                        // to be found flying (no floor at From)
+	float Radius = 0.0f;                      // cm within which it counts as found; 0: AMonumentsInvaders::FindRadius
+	FString LevelMesh;                        // already in the level as this static mesh (not placed); empty: placed
 	bool bFound = false;
 	UStaticMeshComponent* Mesh = nullptr;   // held by AMonumentsInvaders::Meshes
 };
@@ -59,6 +63,9 @@ public:
 
 	/** Reads the list and places the mosaics. False if the file cannot be read. */
 	bool Load(const FString& JsonFile);
+	/** Places the mosaics of a list made in code (positions in cm, as FMonumentsInvader), and reads the saved finds.
+	 * Mosaics with a LevelMesh are looked for in the level; those not found there are left out. */
+	void Place(const TArray<FMonumentsInvader>& List);
 	/** Shows only the mosaics of this state (and those of every state). */
 	void SetWorldState(FName State);
 
@@ -84,6 +91,7 @@ public:
 	float FacingMin = 0.15f;       // cosine between the mosaic's normal and the way to the eye
 	float ScreenMargin = 0.04f;    // share of the screen at each edge where a mosaic does not count yet
 	FString SlotName = TEXT("MonumentsInvaders");
+	FString MeshPath = TEXT("/Game/Invaders/");   // where SM_Invader_<design> are
 
 	// read by the HUD
 	FString LastFound;

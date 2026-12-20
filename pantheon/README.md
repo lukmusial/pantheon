@@ -66,7 +66,7 @@ forecourt, looking in through the doors.
 | Architecture: drum, recesses, aediculae, attic, coffered dome, portico, forecourt, city | Blender, Python | `blender/build_pantheon.py` (`--export assets/architecture/fbx`; `--only Name1,Name2` for single objects) |
 | Statues: museum scans, cleaned, painted | Blender | `blender/process_statues.py`, `../shared/blender/paint_statues.py`; sources in `../shared/assets/statues/manifest.md` |
 | Materials, import, collision, the level | Unreal Engine 5.9, Python | `ue/scripts/build_scene.py` (`PANTHEON_STEPS=textures,materials,import,collision,level`), `../shared/ue/scripts/material_lib.py` (shared with the Colosseum) |
-| The walk-through, ghosts, films from the game | C++ | `ue/Pantheon/Source/Pantheon` |
+| The walk-through, ghosts, films from the game | C++ | `ue/Pantheon/Source/Pantheon`, on the walk-through plugin shared with the Colosseum (`../shared/ue/Plugins/Monuments`) |
 | Films with Movie Render Queue | Sequencer, Python | `ue/scripts/sequence.py`, `ue/render.sh`, `ue/encode.sh` |
 | The pediment's eagle | Depth Anything V2 (local), TRELLIS.2 | `tools/eagle_relief.py`, `tools/eagle_trellis.py` |
 
@@ -74,7 +74,7 @@ Large and downloaded files (scans, textures, FBX exports, the Unreal content, re
 repository: the scripts and manifests rebuild or fetch them. The project was made on an Apple M5 Pro
 with Unreal Engine 5.9.0, Blender 5.3 and Xcode 27.2.
 
-Packaging the app: `tools/package_mac.sh [version]` makes a Shipping build, strips its symbols, adds the
+Packaging the app: `tools/package_mac.sh [version]` (the steps are in `../shared/tools/package_mac.sh`, shared with the Colosseum) makes a Shipping build, strips its symbols, adds the
 credits, signs it ad hoc and writes `dist/Pantheon.app` (about 1.0 GB) and `dist/Pantheon-<version>-mac.dmg`
 (about 0.8 GB). For the app, world textures are capped at 2048 px (`ue/Pantheon/Config/DefaultDeviceProfiles.ini`);
 the editor and the films keep them whole. The app is not notarised, so on first launch macOS asks for

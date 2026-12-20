@@ -6,6 +6,7 @@
 #include "Dom/JsonObject.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "UObject/UObjectIterator.h"
 #include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/FileHelper.h"
@@ -44,7 +45,6 @@ bool AMonumentsInvaders::Load(const FString& JsonFile)
 		UE_LOG(LogMonuments, Error, TEXT("invaders: cannot read %s"), *JsonFile);
 		return false;
 	}
-	FString MeshPath = TEXT("/Game/Invaders/");
 	Root->TryGetStringField(TEXT("mesh_path"), MeshPath);
 	Root->TryGetStringField(TEXT("slot"), SlotName);
 	double Radius = FindRadius / 100.0;
@@ -58,6 +58,7 @@ bool AMonumentsInvaders::Load(const FString& JsonFile)
 		UE_LOG(LogMonuments, Error, TEXT("invaders: %s has no list"), *JsonFile);
 		return false;
 	}
+	TArray<FMonumentsInvader> Read;
 	for (const TSharedPtr<FJsonValue>& V : *List)
 	{
 		const TSharedPtr<FJsonObject> O = V->AsObject();
@@ -69,7 +70,13 @@ bool AMonumentsInvaders::Load(const FString& JsonFile)
 		O->TryGetStringField(TEXT("name"), I.Name);
 		O->TryGetStringField(TEXT("design"), I.Design);
 		O->TryGetStringField(TEXT("hint"), I.Hint);
+		O->TryGetStringField(TEXT("level_mesh"), I.LevelMesh);
 		O->TryGetBoolField(TEXT("fly"), I.bFly);
+		double OwnRadius = 0.0;
+		if (O->TryGetNumberField(TEXT("radius"), OwnRadius))
+		{
+			I.Radius = OwnRadius * 100.0;
+		}
 		FString State;
 		O->TryGetStringField(TEXT("state"), State);
 		I.State = State.IsEmpty() ? NAME_None : FName(*State);
@@ -80,11 +87,40 @@ bool AMonumentsInvaders::Load(const FString& JsonFile)
 		const FVector U = ReadVector(O, TEXT("up"), FVector(DefaultUp.X, -DefaultUp.Y, DefaultUp.Z));
 		I.Up = FVector(U.X, -U.Y, U.Z).GetSafeNormal();
 		I.From = Monuments::FromBlender(ReadVector(O, TEXT("from"), Monuments::ToBlender(I.Position + I.Normal * 200.0)));
+		Read.Add(I);
+	}
+	Place(Read);
+	UE_LOG(LogMonuments, Display, TEXT("invaders: read from %s"), *JsonFile);
+	return true;
+}
+
+void AMonumentsInvaders::Place(const TArray<FMonumentsInvader>& List)
+{
+	for (FMonumentsInvader I : List)
+	{
 		if (I.Name.IsEmpty())
 		{
 			I.Name = I.Design;
 		}
-
+		if (!I.LevelMesh.IsEmpty())
+		{
+			// already in the level: found by its mesh, shown and hidden with the state like a placed one
+			for (TObjectIterator<UStaticMeshComponent> It; It; ++It)
+			{
+				if (It->GetWorld() == GetWorld() && It->GetStaticMesh() && It->GetStaticMesh()->GetPackage()->GetName() == I.LevelMesh)
+				{
+					I.Mesh = *It;
+					break;
+				}
+			}
+			if (!I.Mesh)
+			{
+				UE_LOG(LogMonuments, Warning, TEXT("invaders: %s is not in this level (%s), left out"), *I.Name, *I.LevelMesh);
+				continue;
+			}
+			Invaders.Add(I);
+			continue;
+		}
 		UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, *(MeshPath + TEXT("SM_Invader_") + I.Design));
 		UStaticMeshComponent* C = NewObject<UStaticMeshComponent>(this);
 		C->SetupAttachment(RootComponent);
@@ -112,8 +148,7 @@ bool AMonumentsInvaders::Load(const FString& JsonFile)
 		}
 	}
 	SetWorldState(WorldState);
-	UE_LOG(LogMonuments, Display, TEXT("invaders: %d placed from %s, %d found before"), Invaders.Num(), *JsonFile, NumFound());
-	return true;
+	UE_LOG(LogMonuments, Display, TEXT("invaders: %d placed, %d found before"), Invaders.Num(), NumFound());
 }
 
 void AMonumentsInvaders::SetWorldState(FName State)
@@ -217,7 +252,7 @@ void AMonumentsInvaders::Tick(float DeltaSeconds)
 	for (int32 i = 0; i < Invaders.Num(); ++i)
 	{
 		const FMonumentsInvader& I = Invaders[i];
-		if (!I.bFound && FVector::DistSquared(Eye, I.Position) < FMath::Square(FindRadius) && CanSee(i, Eye, true))
+		if (!I.bFound && FVector::DistSquared(Eye, I.Position) < FMath::Square(I.Radius > 0.0f ? I.Radius : FindRadius) && CanSee(i, Eye, true))
 		{
 			MarkFound(i);
 		}

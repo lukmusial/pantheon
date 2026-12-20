@@ -104,7 +104,8 @@ public:
 	float GetExposureOffset() const { return ExposureOffset; }
 	const FString& GetViewpointName() const { return ViewpointName; }
 	int32 GetQualityLevel() const { return QualityLevel; }
-	bool IsTesting() const { return bTour || Shots.Num() > 0 || bInvaderTour; }
+	/** A test mode runs (or, in a game that records films from the visitor, a film): no help, no status, no Tab. */
+	virtual bool IsTesting() const { return bTour || Shots.Num() > 0 || bInvaderTour; }
 	AMonumentsInvaders* GetInvaders() const;
 	bool bShowHelp = true;
 

@@ -651,8 +651,8 @@ void AMonumentsVisitor::TickTour(float DeltaSeconds)
 	{
 		bTourShot = true;
 		const FVector P = ToBlender(GetActorLocation());
-		const FString Line = FString::Printf(TEXT("%d %s %s at (%.2f, %.2f, %.2f) m, %s, %.1f fps (mean over %d frames)"),
-			TourStep, *WorldState.ToString(), *ViewpointName, P.X, P.Y, P.Z, IsFlying() ? TEXT("flying") : TEXT("walking"),
+		const FString Line = FString::Printf(TEXT("%d %s%s at (%.2f, %.2f, %.2f) m, %s, %.1f fps (mean over %d frames)"),
+			TourStep, WorldState.IsNone() ? TEXT("") : *(WorldState.ToString() + TEXT(" ")), *ViewpointName, P.X, P.Y, P.Z, IsFlying() ? TEXT("flying") : TEXT("walking"),
 			TourFrames / FMath::Max(TourFrameTime, 1e-4f), TourFrames);
 		UE_LOG(LogMonuments, Display, TEXT("tour: %s"), *Line);
 		Monuments::AppendLine(FPaths::ProjectSavedDir() / TEXT("Tour/tour.txt"), Line);
@@ -846,7 +846,7 @@ void AMonumentsVisitor::TickInvaderTour(float DeltaSeconds)
 			const bool bPass = InvaderFoundAt >= 0.0f && bStanding && FMath::Abs(Sink) < 0.3f;
 			InvaderPassed += bPass ? 1 : 0;
 			const FString Line = FString::Printf(TEXT("%s %02d %-14s %-5s found %s, %s, feet %+.2f m from the spot, eye %.2f m from the mosaic%s"),
-				bPass ? TEXT("PASS") : TEXT("FAIL"), Index, *I.Name, *I.State.ToString(),
+				bPass ? TEXT("PASS") : TEXT("FAIL"), Index, *I.Name, I.State.IsNone() ? TEXT("") : *I.State.ToString(),
 				InvaderFoundAt >= 0.0f ? *FString::Printf(TEXT("after %.1f s"), InvaderFoundAt) : TEXT("NO"),
 				I.bFly ? (bStanding ? TEXT("flying") : TEXT("NOT FLYING")) : bStanding ? TEXT("standing") : TEXT("NOT STANDING"), Sink, FVector::Dist(Eye, I.Position) / 100.0,
 				bSee ? TEXT("") : *FString::Printf(TEXT(" (not seen now: %s)"), *Why));
@@ -891,7 +891,7 @@ void AMonumentsVisitor::TickInvaderTour(float DeltaSeconds)
 				Names += TEXT(" ") + Inv->GetInvaders()[i].Name;
 			}
 			const FString Line = FString::Printf(TEXT("%s from the start (%s, eye %s m): %d in sight%s"), Seen.Num() ? TEXT("FAIL") : TEXT("PASS"),
-				*States[Audit].ToString(), *ToBlender(Eye).ToString(), Seen.Num(), *Names);
+				States[Audit].IsNone() ? TEXT("the one state") : *States[Audit].ToString(), *ToBlender(Eye).ToString(), Seen.Num(), *Names);
 			UE_LOG(LogMonuments, Display, TEXT("invader tour: %s"), *Line);
 			Monuments::AppendLine(Report, Line);
 			InvaderPassed += Seen.Num() == 0 ? 1 : 0;

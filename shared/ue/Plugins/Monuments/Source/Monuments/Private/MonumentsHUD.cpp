@@ -58,7 +58,7 @@ void AMonumentsHUD::DrawHUD()
 		return;
 	}
 	const FString Extra = StatusExtra ? StatusExtra() : FString();
-	const FString Status = FString::Printf(TEXT("%s%s   |   %s   |   zoom %.1fx%s   |   H help"),
+	const FString Status = StatusLine ? StatusLine() : FString::Printf(TEXT("%s%s   |   %s   |   zoom %.1fx%s   |   H help"),
 		Extra.IsEmpty() ? TEXT("") : *(Extra + TEXT("   |   ")), *Visitor->GetViewpointName(), Visitor->IsFlying() ? TEXT("flying") : TEXT("walking"),
 		Visitor->GetZoom(), Visitor->GetExposureOffset() != 0.0f ? *FString::Printf(TEXT("   |   brightness %+.1f"), Visitor->GetExposureOffset()) : TEXT(""));
 	DrawText(Status, FLinearColor(0.95f, 0.9f, 0.8f, 0.8f), X, Canvas->ClipY - 50.0f * Scale, Font, Scale);

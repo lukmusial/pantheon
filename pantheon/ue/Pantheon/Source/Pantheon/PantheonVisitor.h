@@ -1,35 +1,21 @@
-// Free walk-through of the Pantheon (follow-up F2): a visitor who walks with collision or flies, and
-// zooms the lens. Input is built in code (Enhanced Input objects created at start), so the project
-// needs no input assets.
+// The visitor of the walk-through (follow-up F2), on the shared AMonumentsVisitor (shared/ue/Plugins/Monuments):
+// walking with collision, flying, zoom, viewpoints, help, quality and the test modes come from there. Here are
+// the Pantheon's own: its viewpoints and help text, the film exposure by place, its quality settings (volumetric
+// fog, Lumen, the fires' shadows), the ghosts (G), the leak test's seeds, and the films recorded from the game.
+//
+//   -PantheonTour, -PantheonShots=<file>, -PantheonInvaderTour=<folder>, -PantheonQuality=1|2|3   (the plugin's)
+//   -PantheonLeakTest=<file>   look for holes in the walls with the visitor's capsule, write them out, quit
+//   -PantheonGhosts            start with the ghosts on
+//   -PantheonFilm=<file>       fly a scripted camera path and save every frame (see LoadFilm)
 
 #pragma once
 
 #include "CoreMinimal.h"
-#include "GameFramework/Character.h"
-#include "InputActionValue.h"
+#include "MonumentsVisitor.h"
 #include "PantheonVisitor.generated.h"
 
-class UCameraComponent;
 class UInputAction;
 class UInputMappingContext;
-
-/** A place to jump to with Tab: position and look-at point, in metres in Blender axes (as the scripts). */
-struct FPantheonViewpoint
-{
-	FString Name;
-	FVector Position;
-	FVector LookAt;
-};
-
-/** A camera set-up for -PantheonShots: position, look-at point (metres, Blender axes) and field of view. */
-struct FPantheonShot
-{
-	FString Name;
-	FVector Position;
-	FVector LookAt;
-	float Fov = 90.0f;
-	float Wait = -1.0f;   // seconds before the screenshot; below 0: -PantheonShotWait
-};
 
 /** A camera key for -PantheonFilm: when, where, what it looks at, field of view and exposure (EV). */
 struct FPantheonFilmKey
@@ -42,7 +28,7 @@ struct FPantheonFilmKey
 };
 
 UCLASS()
-class PANTHEON_API APantheonVisitor : public ACharacter
+class PANTHEON_API APantheonVisitor : public AMonumentsVisitor
 {
 	GENERATED_BODY()
 
@@ -60,106 +46,26 @@ public:
 	/** Spawn transform for the first viewpoint (the forecourt, facing the portico). */
 	static FTransform StartTransform();
 
-	// read by the HUD
-	bool IsFlying() const;
-	float GetZoom() const { return 90.0f / CurrentFov; }
-	float GetExposure() const { return CurrentExposure; }
 	bool IsFilming() const { return Film.Num() > 0; }
-	float GetExposureOffset() const { return ExposureOffset; }
-	const FString& GetViewpointName() const { return ViewpointName; }
-	int32 GetQualityLevel() const { return QualityLevel; }
-	bool bShowHelp = true;
+	/** Nothing over the picture while a film is recorded either. */
+	virtual bool IsTesting() const override { return Super::IsTesting() || IsFilming(); }
 
 protected:
 	virtual void BeginPlay() override;
+	virtual float TargetExposure() const override;
+	virtual void ApplyQuality(int32 Level) override;
 
 private:
-	UPROPERTY(VisibleAnywhere)
-	TObjectPtr<UCameraComponent> Camera;
-
+	// G: the ghosts, on a mapping context of its own beside the plugin's
 	UPROPERTY()
-	TObjectPtr<UInputMappingContext> Mapping;
-
-	UPROPERTY()
-	TObjectPtr<UInputAction> MoveAction;
-	UPROPERTY()
-	TObjectPtr<UInputAction> LookAction;
-	UPROPERTY()
-	TObjectPtr<UInputAction> UpDownAction;
-	UPROPERTY()
-	TObjectPtr<UInputAction> JumpAction;
-	UPROPERTY()
-	TObjectPtr<UInputAction> SprintAction;
-	UPROPERTY()
-	TObjectPtr<UInputAction> FlyAction;
-	UPROPERTY()
-	TObjectPtr<UInputAction> ZoomAction;
-	UPROPERTY()
-	TObjectPtr<UInputAction> ZoomHoldAction;
-	UPROPERTY()
-	TObjectPtr<UInputAction> ResetAction;
-	UPROPERTY()
-	TObjectPtr<UInputAction> ExposureAction;
-	UPROPERTY()
-	TObjectPtr<UInputAction> ViewpointAction;
-	UPROPERTY()
-	TObjectPtr<UInputAction> HelpAction;
+	TObjectPtr<UInputMappingContext> PantheonMapping;
 	UPROPERTY()
 	TObjectPtr<UInputAction> GhostAction;
-	UPROPERTY()
-	TObjectPtr<UInputAction> QualityAction;
-	UPROPERTY()
-	TObjectPtr<UInputAction> QuitAction;
-
-	void BuildInput();
-
-	void Move(const FInputActionValue& Value);
-	void Look(const FInputActionValue& Value);
-	void UpDown(const FInputActionValue& Value);
-	void SprintOn(const FInputActionValue& Value);
-	void SprintOff(const FInputActionValue& Value);
-	void ToggleFly(const FInputActionValue& Value);
-	void Zoom(const FInputActionValue& Value);
-	void ZoomHoldOn(const FInputActionValue& Value);
-	void ZoomHoldOff(const FInputActionValue& Value);
-	void ResetView(const FInputActionValue& Value);
-	void NudgeExposure(const FInputActionValue& Value);
-	void NextViewpoint(const FInputActionValue& Value);
-	void ToggleHelp(const FInputActionValue& Value);
+	void BuildPantheonInput();
 	void ToggleGhosts(const FInputActionValue& Value);
-	void SetQuality(const FInputActionValue& Value);
-	void Quit(const FInputActionValue& Value);
 
-	void ApplySpeeds();
 	void SetGhosts(bool bOn, float PrerollSeconds = 0.0f, float PriestPrerollSeconds = 0.0f);
 	TWeakObjectPtr<AActor> Ghosts;   // the F3 ghost driver while ghosts are on
-	void ApplyQuality(int32 Level);
-	void GoTo(int32 Index);
-	float TargetExposure() const;
-
-	TArray<FPantheonViewpoint> Viewpoints;
-	int32 ViewpointIndex = 0;
-	FString ViewpointName;
-
-	// -PantheonTour on the command line: visit every viewpoint, walk a little, log and screenshot, quit
-	void TickTour(float DeltaSeconds);
-	bool bTour = false;
-	float TourTime = 0.0f;
-	int32 TourStep = -1;
-	bool bTourShot = false;
-	int32 TourFrames = 0;
-	float TourFrameTime = 0.0f;
-
-	// -PantheonShots=<file> [-PantheonShotWait=<s>]: screenshots from listed camera set-ups, then quit
-	void LoadShots(const FString& File);
-	void TickShots(float DeltaSeconds);
-	TArray<FPantheonShot> Shots;
-	int32 ShotIndex = -1;
-	float ShotTime = 0.0f;
-	float ShotWait = 4.0f;
-	float ShotStart = 0.0f;
-	float ShotNext = 0.0f;
-	bool bShotTaken = false;
 
 	// -PantheonFilm=<file>: fly a scripted camera path and save every frame (see LoadFilm)
 	void LoadFilm(const FString& File);
@@ -185,16 +91,4 @@ private:
 	int32 FilmStep = 1;
 	int32 FilmWarmFrames = 0;
 	int32 FilmTick = -1;
-
-	bool bStartViewSet = false;
-	static constexpr float LookSettleSeconds = 1.0f;
-
-	bool bHelpTimedOut = false;
-	bool bSprint = false;
-	bool bZoomHold = false;
-	float TargetFov = 90.0f;     // set by the wheel
-	float CurrentFov = 90.0f;
-	float CurrentExposure = 1.5f;
-	float ExposureOffset = 0.0f;
-	int32 QualityLevel = 1;   // smooth
 };
