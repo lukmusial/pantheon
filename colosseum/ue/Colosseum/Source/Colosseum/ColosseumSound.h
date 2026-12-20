@@ -59,6 +59,17 @@ public:
 	static constexpr float FilmAnnouncerAt = 20.0f;
 	static constexpr float FilmSaluteAt = 38.0f;
 
+	/** The walk-through's arrival (AColosseumArrival) gives these cues itself while the games are held: the herald
+	 * (true if he speaks), the eight's salute, and a roar from the wedges of seats nearest Towards (world cm). */
+	bool Announce();
+	void Salute();
+	void Roar(const FVector& Towards);
+	float GetHeraldSeconds() const;
+	bool IsHeraldSpeaking() const;
+	/** The crowd bed as last set: its level (0-1, before the gain) and the share of cheering in it (0 murmur, 1 cheer). */
+	float GetCrowdLevel() const { return LastBed; }
+	float GetCheerShare() const { return LastMix; }
+
 protected:
 	virtual void BeginPlay() override;
 
@@ -93,8 +104,6 @@ private:
 	bool Heard(EGroup Group) const;
 	void Cut(EGroup Group, float FadeSeconds);
 	void Clash(int32 Bout, bool bHit);
-	void Announce();
-	void Salute();
 	FVector SeatToward(const FVector& Where, float Jitter);
 	void UpdateRoom();
 	void Log(const FString& What) const;
@@ -181,6 +190,8 @@ private:
 
 	float Level[3] = {0.0f, 0.0f, 0.0f};   // eased loudness of each group
 	float Excite = 0.1f;
+	float LastBed = 0.0f;
+	float LastMix = 0.0f;
 	TArray<int32> LastClashes, LastHits;
 	bool bWasSwitching = false;
 	bool bCutPeople = false;     // a switch to the ruin is under way: the people are gone
@@ -200,5 +211,6 @@ private:
 	bool bStems = false;
 	bool bFilm = false;
 	int32 ClashCount = 0;
+	int32 RoarCount = 0;
 	FRandomStream Rand;
 };

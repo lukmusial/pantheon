@@ -424,20 +424,7 @@ void AColosseumSound::Clash(int32 Bout, bool bHit)
 	Log(FString::Printf(TEXT("%s, bout %d at %s"), bHit ? TEXT("hit") : TEXT("clash"), Bout, *C.ToString()));
 	if (bHit)
 	{
-		// the crowd roars: from the three lower wedges facing the fight round the cavea and three upper ones between
-		if (!Roars.IsEmpty() && CrowdPos.Num() == 24)
-		{
-			int32 Near = 0;
-			for (int32 i = 1; i < 12; ++i)
-			{
-				Near = FVector::DistSquared(CrowdPos[i], C) < FVector::DistSquared(CrowdPos[Near], C) ? i : Near;
-			}
-			for (int32 j = 0; j < 6; ++j)
-			{
-				const int32 Emitter = j % 2 == 0 ? (Near + 2 * j) % 12 : 12 + (Near + 2 * j) % 12;
-				Schedule(0.15f + 0.04f * j, Roars[(Count + j) % Roars.Num()], CrowdPos[Emitter], RoarVol, CrowdAtt, EGroup::People);
-			}
-		}
+		Roar(C);
 		if (!Calls.IsEmpty())
 		{
 			Schedule(0.7f, Calls[0], SeatToward(C, 0.3f), ShoutVol, ShoutAtt, EGroup::People);     // "Habet, hoc habet!"
@@ -449,16 +436,47 @@ void AColosseumSound::Clash(int32 Bout, bool bHit)
 	}
 }
 
-void AColosseumSound::Announce()
+void AColosseumSound::Roar(const FVector& Towards)
+{
+	// the crowd roars: from the three lower wedges facing Towards round the cavea and three upper ones between
+	if (Roars.IsEmpty() || CrowdPos.Num() != 24 || !Heard(EGroup::People))
+	{
+		return;
+	}
+	const int32 Count = ++RoarCount;
+	int32 Near = 0;
+	for (int32 i = 1; i < 12; ++i)
+	{
+		Near = FVector::DistSquared(CrowdPos[i], Towards) < FVector::DistSquared(CrowdPos[Near], Towards) ? i : Near;
+	}
+	for (int32 j = 0; j < 6; ++j)
+	{
+		const int32 Emitter = j % 2 == 0 ? (Near + 2 * j) % 12 : 12 + (Near + 2 * j) % 12;
+		Schedule(0.15f + 0.04f * j, Roars[(Count + j) % Roars.Num()], CrowdPos[Emitter], RoarVol, CrowdAtt, EGroup::People);
+	}
+}
+
+bool AColosseumSound::Announce()
 {
 	if (!Herald || !Heard(EGroup::People))
 	{
-		return;
+		return false;
 	}
 	Herald->SetVolumeMultiplier(HeraldVol * Gain);
 	Herald->Play(0.0f);
 	HeraldEnds = GetWorld()->GetTimeSeconds() + Announcer->GetDuration();
 	Log(TEXT("the herald"));
+	return true;
+}
+
+float AColosseumSound::GetHeraldSeconds() const
+{
+	return Announcer ? Announcer->GetDuration() : 0.0f;
+}
+
+bool AColosseumSound::IsHeraldSpeaking() const
+{
+	return Herald && Herald->IsPlaying() && GetWorld()->GetTimeSeconds() < HeraldEnds;
 }
 
 void AColosseumSound::Salute()
@@ -592,6 +610,8 @@ void AColosseumSound::Tick(float DeltaSeconds)
 	Excite += (E - Excite) * (1.0f - FMath::Exp(-DeltaSeconds / 0.6f));
 	const float Mix = FMath::Clamp((Excite - 0.15f) / 0.7f, 0.0f, 1.0f);
 	const float Bed = (0.45f + 0.55f * FMath::Clamp(Excite / 0.8f, 0.0f, 1.0f)) * Level[0] * Gain;
+	LastBed = Bed / FMath::Max(Gain, 1e-3f);
+	LastMix = Mix;
 	const float WaveStrength = Arena ? Arena->GetWaveStrength() : 0.0f;
 	const float WaveAngle = Arena ? Arena->GetWaveAngle() : 0.0f;
 	for (int32 i = 0; i < CrowdPos.Num(); ++i)
@@ -684,12 +704,13 @@ void AColosseumSound::Tick(float DeltaSeconds)
 			// the games' programme (the walk-through): the herald as the eight go back to the line (not on the
 			// first cycle, which starts in it), the salute when the weapons go up, after the herald if he is
 			// nearly done, else over him
-			const bool bSaluting = Arena->IsSaluting(), bRaised = Arena->IsSaluteRaised();
-			if (!bFirstTick && bSaluting && !bWasSaluting)
+			// (held, the arrival gives the cues: AColosseumArrival)
+			const bool bSaluting = Arena->IsSaluting(), bRaised = Arena->IsSaluteRaised(), bCues = !Arena->IsProgrammeHeld();
+			if (bCues && !bFirstTick && bSaluting && !bWasSaluting)
 			{
 				Announce();
 			}
-			if (!bFirstTick && bRaised && !bWasRaised)
+			if (bCues && !bFirstTick && bRaised && !bWasRaised)
 			{
 				const double Left = HeraldEnds - Now;
 				if (Herald && Herald->IsPlaying() && Left > 4.5)

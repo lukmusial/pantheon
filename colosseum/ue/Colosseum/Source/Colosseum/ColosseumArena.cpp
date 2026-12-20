@@ -1896,15 +1896,36 @@ void AColosseumArena::HoldSalute(bool bInstant)
 	}
 }
 
-void AColosseumArena::StartProgramme()
+void AColosseumArena::StartProgramme(bool bHeld)
 {
 	float Minutes = FightLength / 60.0f;
 	FParse::Value(FCommandLine::Get(), TEXT("ColosseumFightMinutes="), Minutes);
 	FightLength = FMath::Max(0.5f, Minutes) * 60.0f;
 	// they begin in the line (BeginPlay puts them there), at attention
 	HoldSalute(true);
-	Programme = EProgramme::ToLine;
+	Programme = bHeld ? EProgramme::Off : EProgramme::ToLine;
+	bHoldProgramme = bHeld;
 	ProgrammeTime = 0.0f;
+}
+
+void AColosseumArena::HoldProgramme()
+{
+	bHoldProgramme = true;
+}
+
+void AColosseumArena::ResumeProgramme(bool bGreeting)
+{
+	bHoldProgramme = false;
+	if (Programme == EProgramme::Off && !Bouts.IsEmpty())
+	{
+		if (!bGreeting)
+		{
+			StartBout();
+		}
+		Programme = bGreeting ? EProgramme::ToLine : EProgramme::Fights;
+		ProgrammeTime = 0.0f;
+		UE_LOG(LogTemp, Display, TEXT("Colosseum: games at %.1f s: %s"), Clock, bGreeting ? TEXT("to the line") : TEXT("fights"));
+	}
 }
 
 void AColosseumArena::TickProgramme(float Dt)
@@ -1916,7 +1937,7 @@ void AColosseumArena::TickProgramme(float Dt)
 	ProgrammeTime += Dt;
 	const auto Next = [this](EProgramme P)
 	{
-		static const TCHAR* Names[] = {TEXT("off"), TEXT("to the line"), TEXT("greeting"), TEXT("salute"), TEXT("fights"), TEXT("end of the fights")};
+		static const TCHAR* Names[] = {TEXT("held"), TEXT("to the line"), TEXT("greeting"), TEXT("salute"), TEXT("fights"), TEXT("end of the fights")};
 		UE_LOG(LogTemp, Display, TEXT("Colosseum: games at %.1f s: %s"), Clock, Names[uint8(P)]);
 		Programme = P;
 		ProgrammeTime = 0.0f;
@@ -1938,7 +1959,11 @@ void AColosseumArena::TickProgramme(float Dt)
 				bAll &= bOldFeet || (!F.bStride && F.Quiet > 0.5f && FMath::Abs(FMath::FindDeltaAngleDegrees(F.Yaw, YawTo(F.Pos, ImperialBox))) < 15.0f);
 			}
 		}
-		if (bAll || ProgrammeTime > 60.0f)
+		if (bHoldProgramme)
+		{
+			Next(EProgramme::Off);   // they walk on to the line and wait there
+		}
+		else if (bAll || ProgrammeTime > 60.0f)
 		{
 			Next(EProgramme::Greeting);
 		}
@@ -1946,7 +1971,12 @@ void AColosseumArena::TickProgramme(float Dt)
 	}
 	case EProgramme::Greeting:
 		// a moment facing the box, then the weapons go up and the emperor raises his hand
-		if (ProgrammeTime > 3.0f)
+		if (bHoldProgramme)
+		{
+			HoldSalute(false);
+			Next(EProgramme::Off);
+		}
+		else if (ProgrammeTime > 3.0f)
 		{
 			SetSaluteRaised(true);
 			AColosseumFigure::SaluteAll(GetWorld());
@@ -1954,14 +1984,19 @@ void AColosseumArena::TickProgramme(float Dt)
 		}
 		break;
 	case EProgramme::Saluted:
-		if (ProgrammeTime > 5.0f)
+		if (bHoldProgramme)
+		{
+			HoldSalute(false);
+			Next(EProgramme::Off);
+		}
+		else if (ProgrammeTime > 5.0f)
 		{
 			StartBout();
 			Next(EProgramme::Fights);
 		}
 		break;
 	case EProgramme::Fights:
-		if (ProgrammeTime > FightLength)
+		if (bHoldProgramme || ProgrammeTime > FightLength)
 		{
 			Next(EProgramme::Ending);
 		}
@@ -1977,7 +2012,7 @@ void AColosseumArena::TickProgramme(float Dt)
 		if (bUp || ProgrammeTime > 20.0f)
 		{
 			HoldSalute(false);
-			Next(EProgramme::ToLine);
+			Next(bHoldProgramme ? EProgramme::Off : EProgramme::ToLine);
 		}
 		break;
 	}

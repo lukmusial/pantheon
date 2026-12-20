@@ -67,7 +67,14 @@ public:
 	/** For the walk-through: the games run on their own, in a loop. The eight walk to the line before the box and
 	 * salute the emperor, who answers; then the pairs fight for some minutes (-ColosseumFightMinutes=, 4 by
 	 * default), and once nobody is on the ground they walk back to the line for the next greeting. */
-	void StartProgramme();
+	void StartProgramme(bool bHeld = false);
+	/** The walk-through's start (AColosseumArrival): held, the eight wait on the line before the box and nothing
+	 * goes on until ResumeProgramme starts the fights. HoldProgramme ends a running cycle first (the fights, then
+	 * the walk back to the line); the excitement is set from outside while the visitor walks in. */
+	void HoldProgramme();
+	void ResumeProgramme(bool bGreeting = false);   // the fights now, or (bGreeting) the walk to the line and the greeting first
+	bool IsProgrammeHeld() const { return Programme == EProgramme::Off; }
+	void SetExcitement(float E) { Excitement = FMath::Clamp(E, 0.1f, 1.0f); }
 	/** The next exchange of a bout (-1: the lead) starts now, and its first blow lands. */
 	void ForceHit(int32 Bout = -1);
 	/** What the sound needs: the crowd's mood, and how many blows have been caught on a shield or have landed. */
@@ -547,6 +554,7 @@ private:
 	EProgramme Programme = EProgramme::Off;
 	float ProgrammeTime = 0.0f;
 	float FightLength = 240.0f;
+	bool bHoldProgramme = false;
 	void TickProgramme(float Dt);
 	bool bSaluteRaised = false;
 	float Clock = 0.0f;

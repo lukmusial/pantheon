@@ -1,6 +1,7 @@
 #include "ColosseumGameMode.h"
 
 #include "ColosseumArena.h"
+#include "ColosseumArrival.h"
 #include "ColosseumCrowd.h"
 #include "ColosseumFigure.h"
 #include "ColosseumSound.h"
@@ -64,7 +65,8 @@ void AColosseumGameMode::RestartPlayer(AController* NewPlayer)
 {
 	if (bWalk)
 	{
-		RestartPlayerAtTransform(NewPlayer, AColosseumVisitor::StartTransform());
+		// in the west gate passage (AColosseumArrival), or for the fixtures on the sand as before
+		RestartPlayerAtTransform(NewPlayer, AColosseumArrival::Wanted() ? AColosseumArrival::StartTransform() : AColosseumVisitor::StartTransform());
 		return;
 	}
 	const FVector Eye = ToUnreal(FVector(-20.0, -4.0, 1.7));
@@ -113,6 +115,12 @@ void AColosseumGameMode::StartWalk()
 			TWeakObjectPtr<AColosseumTime> WeakTime(Time);
 			Hud->StatusExtra = [WeakTime]() { return WeakTime.IsValid() && !WeakTime->IsPast() ? FString(TEXT("today")) : FString(TEXT("c. 130 AD")); };
 		}
+	}
+	if (AColosseumArrival::Wanted())
+	{
+		AColosseumArrival* Arrival = GetWorld()->SpawnActor<AColosseumArrival>();
+		Arrival->Time = Time;
+		Arrival->Sound = Sound;
 	}
 	FString TestDir;
 	if (FParse::Value(FCommandLine::Get(), TEXT("ColosseumWalkTest="), TestDir))
@@ -176,10 +184,11 @@ void AColosseumGameMode::BeginPlay()
 	{
 		Time->SetPast(true);
 		Time->SetGhosts(true);
-		// the walk-through: the games run on their own, a greeting before the emperor, then the fights, in a loop
+		// the walk-through: the games run on their own, a greeting before the emperor, then the fights, in a loop;
+		// from the gate passage they wait for the visitor to come onto the sand (AColosseumArrival)
 		if (AColosseumArena* Arena = Time->GetArena())
 		{
-			Arena->StartProgramme();
+			Arena->StartProgramme(bWalk && AColosseumArrival::Wanted());
 		}
 		if (bWalk)
 		{
