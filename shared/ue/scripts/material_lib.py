@@ -188,7 +188,263 @@ return float3(max(lu, lv) * Mix, lerp(0.5, rnd.x, saturate(0.7 * H / fv - 0.4) *
     return base
 
 
-def build_stone_master(path, ashlar=False):
+# --------------------------------------------------------------------------
+# The upgraded stone surface (build_stone_master(fx=...), build_statue_master(maps=...)): Megascans-style
+# texture sets (B colour, N normal, ORM occlusion/roughness/metal, H height) sampled by one Custom node.
+# --------------------------------------------------------------------------
+# What it does, each part switched by its parameters (0 turns it off):
+# - Projection 0 world-aligned (triplanar; projections under 2 % weight are skipped), 1 the mesh's UVs in metres
+#   (blender/kit.py writes them for parts with joints; parts without fall back to 0), 2 one projection along
+#   each face (flat-faced buildings and roofs: the tiles run down the slope whatever the building's yaw).
+# - BlockRotate / BlockFlip / BlockShift: with Projection 1 every ashlar block (the joints' running bond) gets
+#   its own piece of the texture, turned by up to BlockRotate degrees, half of them by 180, so the repeat breaks.
+# - MacroAmount / MacroHue at MacroScale cm: brightness and warmth drifting with a separate noise.
+# - AOAmount: occlusion from the ORM map (to the AO output; CavityShade of it darkens the colour too; the
+#   joints' occlusion goes to the AO output and, by JointShade alone, to the colour: not twice).
+# - JointDepth (m) and JointBevel (m): the ashlar joints cut in, with chamfers that bend the normal and an
+#   occlusion (JointAO) inside; they fade when a chamfer is smaller than a pixel.
+# - Roughness from ORM green, or an ambientCG roughness map (RoughnessMapOn; the defaults give the old
+#   0.6..1.4 x Roughness), scaled so RoughMean reads as Roughness, varied by noise (RoughVar), raised in
+#   the cavities (CavityRough) and by the slab's vertex colour (SlabRough).
+# - EdgeWear: where the vertex normal leans off the face (the bevels kit.py cuts on steps, cornices, seat
+#   fronts), lighter and smoother stone, broken up by noise.
+# - InstanceVar, CornerDark, EaveDark: per-building colour and texture offset (instanced houses), dirt down the
+#   vertical corners and under the eaves, from the mesh's local bounds.
+# - Desktop only (feature level SM5 and up; the browser's mobile renderer skips them): ParallaxDepth (cm) of
+#   parallax occlusion from the H map within ParallaxFade cm, and a fine detail normal (the set's own normal
+#   map at DetailTile cm) that fades in under DetailFade cm.
+# - ColourSaturation / ColourContrast: the set's colour pushed from its own grey (saturation, brightness kept)
+#   and its brightness from the set's mean (contrast); 1 and 1 leave it as scanned. The brick set's red bricks and
+#   grey mortar are nearly equally bright, so its courses only read with more saturation; the marble's swirls
+#   read as sand ripples unless their contrast is lowered.
+STONE_FX = r"""
+float3 Pw = P;
+float3 n0 = normalize(VN);
+float3 vv = CAM - Pw; float dist = length(vv); float3 V = vv / max(dist, 1e-3);
+float3 dp1 = ddx(Pw), dp2 = ddy(Pw);
+float3 fn = cross(dp1, dp2); fn = dot(fn, fn) > 1e-12 ? normalize(fn) : n0; if (dot(fn, n0) < 0.0) fn = -fn;
+float S = max(Tile, 1.0);
+float rnd = PIR;
+float3 Po = Pw + InstanceVar * float3(rnd * 5113.0, frac(rnd * 7.31) * 4271.0, 0.0);
+bool hasUV = UV.x > -500.0;
+float row = floor(UV.y / AH);
+float ub = UV.x + AW * (frac(row * 0.5) + 0.22 * frac(sin(row * 12.9898) * 43758.5453));
+float colb = floor(ub / AW);
+float4 br = frac(sin(dot(float2(row, colb), float2(127.1, 311.7)) + float4(0.0, 1.7, 3.1, 5.9)) * 43758.5453);
+float2 du1 = ddx(UV), du2 = ddy(UV);
+float3 c2 = cross(dp2, fn), c1 = cross(fn, dp1);
+float3 Tu = c2 * du1.x + c1 * du2.x, Bu = c2 * du1.y + c1 * du2.y;
+Tu = dot(Tu, Tu) > 1e-20 ? normalize(Tu) : float3(1.0, 0.0, 0.0);
+Bu = dot(Bu, Bu) > 1e-20 ? normalize(Bu) : float3(0.0, 0.0, 1.0);
+
+float2 uvs[3]; float3 Ts[3]; float3 Bs[3]; float ws[3];
+float3 aw = pow(abs(n0), TriSharp); aw /= (aw.x + aw.y + aw.z);
+uvs[0] = float2(Po.y, -Po.z) / S; Ts[0] = float3(0.0, 1.0, 0.0); Bs[0] = float3(0.0, 0.0, -1.0); ws[0] = aw.x;
+uvs[1] = float2(Po.x, -Po.z) / S; Ts[1] = float3(1.0, 0.0, 0.0); Bs[1] = float3(0.0, 0.0, -1.0); ws[1] = aw.y;
+uvs[2] = float2(Po.x, Po.y) / S;  Ts[2] = float3(1.0, 0.0, 0.0); Bs[2] = float3(0.0, 1.0, 0.0);  ws[2] = aw.z;
+if (Projection > 0.5 && Projection < 1.5 && hasUV)
+{
+    float a = (br.x - 0.5) * 2.0 * BlockRotate * 0.0174533 + (br.y < 0.5 ? 0.0 : 3.14159265 * BlockFlip);
+    float ca = cos(a), sa = sin(a);
+    float2 q = float2(UV.x, -UV.y) * 100.0 / S;
+    uvs[0] = float2(ca * q.x - sa * q.y, sa * q.x + ca * q.y) + br.zw * 13.0 * BlockShift + rnd * 7.0;
+    Ts[0] = ca * Tu + sa * Bu; Bs[0] = sa * Tu - ca * Bu;
+    ws[0] = 1.0; ws[1] = 0.0; ws[2] = 0.0;
+}
+else if (Projection > 1.5)
+{
+    float3 T2 = abs(n0.z) > 0.97 ? float3(1.0, 0.0, 0.0) : normalize(float3(-n0.y, n0.x, 0.0));
+    float3 B2 = abs(n0.z) > 0.97 ? float3(0.0, 1.0, 0.0) : -cross(n0, T2);
+    uvs[0] = float2(dot(Po, T2), dot(Po, B2)) / S; Ts[0] = T2; Bs[0] = B2;
+    ws[0] = 1.0; ws[1] = 0.0; ws[2] = 0.0;
+}
+int dom = ws[0] >= ws[1] ? (ws[0] >= ws[2] ? 0 : 2) : (ws[1] >= ws[2] ? 1 : 2);
+[unroll] for (int a_ = 0; a_ < 3; a_++) uvs[a_].y *= TexAspect;      // sets twice as wide as high: 2
+
+float pomD = 0.0, dfade = 0.0;
+#if FEATURE_LEVEL >= FEATURE_LEVEL_SM5
+pomD = ParallaxDepth * saturate((ParallaxFade - dist) / (0.3 * ParallaxFade));
+dfade = DetailStrength * saturate((DetailFade - dist) / 150.0);
+#endif
+float3 col = 0.0, orm = 0.0, nsum = 0.0; float wsum = 0.0;
+float hk = 1.0 / max(HHi - HLo, 0.01);     // the set's height range stretched to 0..1 (HeightLo..HeightHi)
+float2 uvdom = uvs[dom]; float3 Tdom = Ts[dom], Bdom = Bs[dom];
+[unroll] for (int i = 0; i < 3; i++)
+{
+    float2 uv = uvs[i]; float2 g1 = ddx(uv), g2 = ddy(uv);
+    if (ws[i] > 0.02)
+    {
+        if (pomD > 0.0 && i == dom)
+        {
+            float3 vt = float3(dot(V, Ts[i]), dot(V, Bs[i]), max(dot(V, n0), 0.2));
+            float2 st = -vt.xy / vt.z * (pomD / S);
+            st.y *= TexAspect;
+            float nst = lerp(14.0, 6.0, vt.z);
+            float d = 0.0, dprev = 0.0;
+            float hcur = saturate((TexH.SampleGrad(TexHSampler, uv, g1, g2).r - HLo) * hk), hprev = hcur;
+            [loop] for (int s = 0; s < 14; s++)
+            {
+                if (s >= nst || d >= 1.0 - hcur) break;
+                dprev = d; hprev = hcur; d += 1.0 / nst;
+                hcur = saturate((TexH.SampleGrad(TexHSampler, uv + st * d, g1, g2).r - HLo) * hk);
+            }
+            float a1 = (1.0 - hcur) - d, a0 = (1.0 - hprev) - dprev;
+            uv += st * lerp(dprev, d, saturate(a0 / max(a0 - a1, 1e-4)));
+            uvdom = uv;
+        }
+        float3 cb = TexB.SampleGrad(TexBSampler, uv, g1, g2).rgb;
+        float2 tn = TexN.SampleGrad(TexNSampler, uv, g1, g2).xy * 2.0 - 1.0;
+        float3 o = TexO.SampleGrad(TexOSampler, uv, g1, g2).rgb;
+        if (RMapOn > 0.5) o.g *= TexR.SampleGrad(TexRSampler, uv, g1, g2).r;      // an ambientCG set's roughness map
+        col += ws[i] * cb; orm += ws[i] * o; nsum += ws[i] * (tn.x * Ts[i] + tn.y * Bs[i]); wsum += ws[i];
+    }
+}
+col /= max(wsum, 1e-3); orm /= max(wsum, 1e-3); nsum /= max(wsum, 1e-3);
+float2 duv = uvdom * (S / max(DetailTile, 1.0)) + 0.37; float2 dg1 = ddx(duv), dg2 = ddy(duv);
+if (dfade > 0.001)
+{
+    float2 dn = TexN.SampleGrad(TexNSampler, duv, dg1, dg2).xy * 2.0 - 1.0;
+    nsum += dfade * (dn.x * Tdom + dn.y * Bdom);
+    // the colour's own grain at the detail scale, as a brightness ratio to the set's mean (its last mip)
+    float3 dc = TexB.SampleGrad(TexBSampler, duv, dg1, dg2).rgb, mc = TexB.SampleLevel(TexBSampler, duv, 12.0).rgb;
+    col *= lerp(1.0, clamp(dot(dc, 0.333) / max(dot(mc, 0.333), 1e-3), 0.4, 1.6), DetailColour * dfade / max(DetailStrength, 1e-3));
+}
+if (abs(ColSat - 1.0) + abs(ColCon - 1.0) > 0.001)
+{
+    float lm = max(dot(TexB.SampleLevel(TexBSampler, uvdom, 12.0).rgb, 0.333), 1e-3);     // the set's mean (its last mip)
+    float lc = max(dot(col, 0.333), 1e-4);
+    col = max(lc + (col - lc) * ColSat, 0.0) * (max(lm + (lc - lm) * ColCon, 0.0) / lc);
+}
+// height at the (parallax-shifted) dominant projection: pores, and dirt in the low parts
+float hfin = saturate((TexH.SampleGrad(TexHSampler, uvdom, ddx(uvs[dom]), ddy(uvs[dom])).r - HLo) * hk);
+
+float2 mp = Pw.xy + Pw.zz * float2(0.61, -0.47);
+// explicit gradients: ray tracing hit shaders have no implicit ones
+float2 mg1 = ddx(mp), mg2 = ddy(mp); float ms1 = 1.0 / max(MacroScale, 1.0), ms2 = 1.0 / max(MacroScale * 0.23, 1.0);
+float m1 = TexNoise.SampleGrad(TexNoiseSampler, mp * ms1, mg1 * ms1, mg2 * ms1).r;
+float m2 = TexNoise.SampleGrad(TexNoiseSampler, mp * ms2 + 0.41, mg1 * ms2, mg2 * ms2).r;
+float n3 = TexNoise.SampleGrad(TexNoiseSampler, mp / 23.0 + 0.77, mg1 / 23.0, mg2 / 23.0).r;
+float macro = 1.0 + MacroAmount * ((m1 - 0.5) * 1.6 + (m2 - 0.5) * 0.8);
+float3 hue = 1.0 + MacroHue * (m1 - 0.5) * float3(1.0, 0.2, -1.0);
+
+float3 njoint = 0.0; float jao = 1.0;
+if (hasUV && JointDepth > 0.0 && AMix > 0.0)
+{
+    float fu = frac(ub / AW), fv = frac(UV.y / AH);
+    float du = (0.5 - abs(fu - 0.5)) * AW, dv = (0.5 - abs(fv - 0.5)) * AH;
+    float dd = min(du, dv);
+    float t = saturate((dd - 0.5 * AL) / max(JointBevel, 1e-4));
+    float sm = t * t * (3.0 - 2.0 * t);
+    float slope = JointDepth * 6.0 * t * (1.0 - t) / max(JointBevel, 1e-4);
+    float px = max(max(fwidth(UV.x), fwidth(UV.y)), 1e-5);
+    float vis = saturate(JointBevel / px - 0.5) * AMix;
+    float3 dir = du < dv ? -sign(fu - 0.5) * Tu : -sign(fv - 0.5) * Bu;
+    njoint = -slope * vis * dir;
+    // occlusion in the joint and the inner half of the chamfer only: a fine dark line, not a band
+    float jt = saturate((dd - 0.5 * AL) / max(0.5 * JointBevel, 1e-4));
+    jao = lerp(1.0, 1.0 - JointAO, (1.0 - jt * jt * (3.0 - 2.0 * jt)) * saturate(AL / px) * AMix);
+}
+float3 side = nsum * NS + njoint;
+side -= dot(side, n0) * n0;
+FxNormal = normalize(n0 + side);
+
+float wear = saturate((1.0 - saturate(dot(n0, fn)) - 0.02) * 12.0) * EdgeWear * smoothstep(0.35, 0.6, n3 + (dot(col, 0.33) - 0.4));
+float3 iv = 1.0;
+if (InstanceVar > 0.0)
+{
+    float r2 = frac(rnd * 13.71);
+    iv = (1.0 + InstanceVar * (rnd - 0.5) * 1.2) * (1.0 + InstanceVar * 0.6 * (r2 - 0.5) * float3(1.0, 0.1, -1.0));
+}
+float occ = 1.0;
+if (CornerDark + EaveDark > 0.0 && abs(n0.z) < 0.6)
+{
+    // distances clamped at 0: a position outside the bounds (e.g. bounds not in the instance's space) must not
+    // blow the exponentials up (that turned the city's houses black)
+    float dx = max(min(LP.x - BMin.x, BMax.x - LP.x), 0.0), dy = max(min(LP.y - BMin.y, BMax.y - LP.y), 0.0);
+    occ = (1.0 - CornerDark * exp(-max(dx, dy) / 70.0)) * (1.0 - EaveDark * exp(-max(BMax.z - LP.z, 0.0) / 110.0));
+    occ = clamp(occ, 0.3, 1.0);
+}
+float aomap = lerp(1.0, orm.r, AOAmount);
+float ao = aomap * jao;
+float pore = saturate((PoreLevel - hfin) / 0.08) * PoreShade;
+// grime (the ruin): settles in the low parts of the height map and the occluded ones, in patches, more on the
+// faces that look up and near the ground of each storey (the joints' rows)
+float gpatch = smoothstep(0.35, 0.75, m1 * 0.55 + n3 * 0.45 + 0.15 * (m2 - 0.5));
+float gcav = saturate((1.0 - hfin) * 1.4 + (1.0 - ao) * 1.5);
+float grime = Grime * saturate(gpatch * (0.45 + 0.55 * gcav) + 0.35 * saturate(n0.z) * gpatch);
+FxAO = ao;
+float rough = Roughness * lerp(1.0, orm.g / max(RoughMean, 0.05), RoughTex);
+rough *= 1.0 + RoughVar * ((m2 - 0.5) * 1.5 + (n3 - 0.5));
+rough += CavityRough * (1.0 - ao);
+rough *= lerp(1.0 - SlabRough, 1.0 + SlabRough, VC.g);
+rough = lerp(rough, rough * 0.72, wear);
+rough += 0.25 * grime + 0.2 * pore;
+FxRough = clamp(rough, 0.04, 1.0);
+float3 c = col * macro * hue * iv * occ * lerp(1.0, aomap, CavityShade) * lerp(1.0, jao, JointShade) * (1.0 - pore) * (1.0 + 0.22 * wear);
+c = lerp(c, c * float3(0.50, 0.46, 0.38), grime);
+return max(c, 0.0);
+"""
+
+# name in the HLSL -> (parameter, default); the ashlar's names are shared with _ashlar
+STONE_FX_SCALARS = (("Projection", "Projection", 0.0), ("TriSharp", "TriplanarSharpness", 4.0), ("AW", "AshlarWidth", 1.7),
+                    ("AH", "AshlarHeight", 0.6), ("AL", "AshlarLine", 0.010), ("AMix", "AshlarMix", 0.0),
+                    ("BlockRotate", "BlockRotate", 0.0), ("BlockFlip", "BlockFlip", 0.0), ("BlockShift", "BlockShift", 0.0),
+                    ("MacroAmount", "MacroAmount", 0.12), ("MacroScale", "MacroScale", 900.0), ("MacroHue", "MacroHue", 0.05),
+                    ("DetailTile", "DetailTile", 45.0), ("DetailStrength", "DetailStrength", 0.5), ("DetailFade", "DetailFade", 400.0),
+                    ("ParallaxDepth", "ParallaxDepth", 0.0), ("ParallaxFade", "ParallaxFade", 1500.0),
+                    ("JointDepth", "JointDepth", 0.0), ("JointBevel", "JointBevel", 0.02), ("JointAO", "JointAO", 0.5),
+                    ("NS", "NormalStrength", 1.0), ("Roughness", "Roughness", 0.8), ("RoughMean", "RoughMean", 0.5),
+                    ("RoughTex", "RoughTexture", 0.4), ("RoughVar", "RoughVar", 0.15), ("CavityRough", "CavityRough", 0.15),
+                    ("SlabRough", "SlabRough", 0.12), ("AOAmount", "AOAmount", 1.0), ("CavityShade", "CavityShade", 0.35),
+                    ("EdgeWear", "EdgeWear", 0.0), ("InstanceVar", "InstanceVar", 0.0), ("CornerDark", "CornerDark", 0.0),
+                    ("EaveDark", "EaveDark", 0.0), ("TexAspect", "TexAspect", 1.0), ("RMapOn", "RoughnessMapOn", 1.0),
+                    ("HLo", "HeightLo", 0.0), ("HHi", "HeightHi", 1.0), ("PoreShade", "PoreShade", 0.0), ("PoreLevel", "PoreLevel", 0.15),
+                    ("JointShade", "JointShade", 0.0), ("DetailColour", "DetailColour", 0.0), ("Grime", "GrimeCavity", 0.0),
+                    ("ColSat", "ColourSaturation", 1.0), ("ColCon", "ColourContrast", 1.0))
+
+
+def _custom_outputs(e, outs):
+    """Extra outputs of a Custom node (name, type): the code assigns them by name."""
+    pins = []
+    for n, kind in outs:
+        o = unreal.CustomOutput()
+        o.set_editor_property("output_name", n)
+        o.set_editor_property("output_type", kind)
+        pins.append(o)
+    e.set_editor_property("additional_outputs", pins)
+
+
+def _stone_fx(g, tile, white, flat):
+    """The STONE_FX node (see above): main output the colour before tint, outputs FxNormal, FxRough, FxAO."""
+    x = -2600
+    ins = {"P": (g.expr(unreal.MaterialExpressionWorldPosition, x, -900), ""),
+           "VN": (g.expr(unreal.MaterialExpressionVertexNormalWS, x, -800), ""),
+           "CAM": (g.expr(unreal.MaterialExpressionCameraPositionWS, x, -700), ""),
+           "UV": (g.expr(unreal.MaterialExpressionTextureCoordinate, x, -600), ""),
+           "VC": (g.expr(unreal.MaterialExpressionVertexColor, x, -500), ""),
+           "PIR": (g.expr(unreal.MaterialExpressionPerInstanceRandom, x, -400), ""),
+           "LP": (g.expr(unreal.MaterialExpressionLocalPosition, x, -300), ""),
+           "Tile": (tile, "")}
+    # the mesh's own bounds, in the space LocalPosition uses for each instance (ObjectLocalBounds is the whole
+    # instanced component's)
+    bounds = g.expr(unreal.MaterialExpressionPreSkinnedLocalBounds, x, -200)
+    ins["BMin"], ins["BMax"] = (bounds, "Min"), (bounds, "Max")
+    for i, (n, param, default) in enumerate((("TexB", "Albedo", white), ("TexN", "NormalMap", flat), ("TexO", "ORMMap", white),
+                                             ("TexH", "HeightMap", white), ("TexR", "RoughnessMap", white))):
+        ins[n] = (tex_param(g, param, default, None, x, -100 + 100 * i), "")
+    ins["TexNoise"] = (g.expr(unreal.MaterialExpressionTextureObject, x, 300, texture=unreal.load_asset(NOISE_TEX)), "")
+    for i, (n, param, v) in enumerate(STONE_FX_SCALARS):
+        ins[n] = (g.scalar(param, v, x - 300, -900 + 60 * i), "")
+    e = custom_node(g, STONE_FX, unreal.CustomMaterialOutputType.CMOT_FLOAT3, ins, -2000, -400, "StoneSurface")
+    _custom_outputs(e, (("FxNormal", unreal.CustomMaterialOutputType.CMOT_FLOAT3), ("FxRough", unreal.CustomMaterialOutputType.CMOT_FLOAT1),
+                        ("FxAO", unreal.CustomMaterialOutputType.CMOT_FLOAT1)))
+    return e
+
+
+def build_stone_master(path, ashlar=False, fx=False):
+    """fx=True: the STONE_FX surface (texture sets with ORM and height, see above) in place of the three
+    world-aligned maps; the colouring, slab variation, joints and weathering below stay. False (the default,
+    the Pantheon's): the graph is exactly the one it was before fx existed."""
     mat = fresh_material(path)
     g = Graph(mat)
     white = unreal.load_asset("/Engine/EngineResources/WhiteSquareTexture")
@@ -196,15 +452,19 @@ def build_stone_master(path, ashlar=False):
     wat_fn, wan_fn = unreal.load_asset(WAT), unreal.load_asset(WAN)
     tile = g.scalar("TileSize", 200.0, -1700, 0)
 
-    albedo = world_tex(g, "Albedo", white, wat_fn, -1600, -400, tile)
-    # large-scale variation: the same texture at 7x the tile size, as a brightness modulation
-    big = g.mul(tile, g.const(7.0, -1700, -200), -1600, -200)
-    macro = world_tex(g, "Albedo", white, wat_fn, -1600, -150, big)
-    macro_l = g.mask(macro, -1000, -150, a_out="XYZ Texture")
-    macro_m = g.lerp(g.const(0.86, -900, -220), g.const(1.12, -900, -190), macro_l, -800, -170)
+    if fx:
+        albedo, a_out = _stone_fx(g, tile, white, flat), ""
+        macro_m = g.const(1.0, -800, -170)          # the surface node varies the colour itself
+    else:
+        albedo, a_out = world_tex(g, "Albedo", white, wat_fn, -1600, -400, tile), "XYZ Texture"
+        # large-scale variation: the same texture at 7x the tile size, as a brightness modulation
+        big = g.mul(tile, g.const(7.0, -1700, -200), -1600, -200)
+        macro = world_tex(g, "Albedo", white, wat_fn, -1600, -150, big)
+        macro_l = g.mask(macro, -1000, -150, a_out="XYZ Texture")
+        macro_m = g.lerp(g.const(0.86, -900, -220), g.const(1.12, -900, -190), macro_l, -800, -170)
     tint = g.vector("BaseColor", (1.0, 1.0, 1.0), -1000, -550)
     bright = g.scalar("Brightness", 1.0, -1000, -470)
-    c1 = g.mul(albedo, tint, -800, -450, a_out="XYZ Texture")
+    c1 = g.mul(albedo, tint, -800, -450, a_out=a_out)
     c2 = g.mul(c1, bright, -650, -430)
     c3 = g.mul(c2, macro_m, -520, -400)
     tinted = g.unary(unreal.MaterialExpressionSaturate, c3, -380, -400)
@@ -212,7 +472,7 @@ def build_stone_master(path, ashlar=False):
     # Stone recolouring: the texture's own light/dark pattern drives a ground colour and a vein (or
     # speck) colour, so each stone gets its real colours (e.g. pavonazzetto: white with violet veins)
     lum = g.expr(unreal.MaterialExpressionDotProduct, -760, -760)
-    g.connect(albedo, "XYZ Texture", lum, "A")
+    g.connect(albedo, a_out, lum, "A")
     g.connect(g.expr(unreal.MaterialExpressionConstant3Vector, -900, -700,
                      constant=unreal.LinearColor(0.299, 0.587, 0.114, 1.0)), "", lum, "B")
     # texture samples arrive linear; the thresholds were measured on the sRGB files, so compare in sRGB
@@ -316,19 +576,25 @@ def build_stone_master(path, ashlar=False):
     base = g.mul(base, dirt, 5150, 300)
     g.out(base, unreal.MaterialProperty.MP_BASE_COLOR)
 
-    rough_tex = world_tex(g, "RoughnessMap", white, wat_fn, -1600, 250, tile)
-    rmask = g.mask(rough_tex, -1000, 250, a_out="XYZ Texture")
-    rl = g.lerp(g.const(0.6, -900, 330), g.const(1.4, -900, 360), rmask, -760, 300)
-    rough = g.mul(rl, g.scalar("Roughness", 0.3, -900, 420), -600, 320)
-    rvar = g.lerp(g.const(0.88, -600, 420), g.const(1.12, -600, 460),
-                  vc_g, -450, 440)
-    rough = g.mul(rough, rvar, -300, 360)
-    g.out(rough, unreal.MaterialProperty.MP_ROUGHNESS)
+    if fx:
+        g.out(albedo, unreal.MaterialProperty.MP_ROUGHNESS, "FxRough")
+        g.out(albedo, unreal.MaterialProperty.MP_NORMAL, "FxNormal")
+        g.out(albedo, unreal.MaterialProperty.MP_AMBIENT_OCCLUSION, "FxAO")
+        mat.set_editor_property("tangent_space_normal", False)
+    else:
+        rough_tex = world_tex(g, "RoughnessMap", white, wat_fn, -1600, 250, tile)
+        rmask = g.mask(rough_tex, -1000, 250, a_out="XYZ Texture")
+        rl = g.lerp(g.const(0.6, -900, 330), g.const(1.4, -900, 360), rmask, -760, 300)
+        rough = g.mul(rl, g.scalar("Roughness", 0.3, -900, 420), -600, 320)
+        rvar = g.lerp(g.const(0.88, -600, 420), g.const(1.12, -600, 460),
+                      vc_g, -450, 440)
+        rough = g.mul(rough, rvar, -300, 360)
+        g.out(rough, unreal.MaterialProperty.MP_ROUGHNESS)
 
-    ncall = world_tex(g, "NormalMap", flat, wan_fn, -1600, 600, tile)
-    nrm = relief_normal(g, ncall, g.scalar("NormalStrength", 0.5, -1100, 780), -1100, 650)
-    g.out(nrm, unreal.MaterialProperty.MP_NORMAL)
-    mat.set_editor_property("tangent_space_normal", False)
+        ncall = world_tex(g, "NormalMap", flat, wan_fn, -1600, 600, tile)
+        nrm = relief_normal(g, ncall, g.scalar("NormalStrength", 0.5, -1100, 780), -1100, 650)
+        g.out(nrm, unreal.MaterialProperty.MP_NORMAL)
+        mat.set_editor_property("tangent_space_normal", False)
 
     g.out(g.scalar("Metallic", 0.0, -600, 880), unreal.MaterialProperty.MP_METALLIC)
     mat.set_editor_property("used_with_nanite", True)
@@ -1161,10 +1427,28 @@ STATUE_LOOKS = {
                  "eyes": True, "full_cover": False},
     "colosseum": {"tint": (0.74, 0.70, 0.63), "roughness": 0.45, "subsurface": (0.45, 0.37, 0.28), "opacity": 0.7,
                   "eyes": False, "full_cover": True},
+    # the Colosseum on the Ziarat White Marble set (build_statue_master(maps=...)): that set is darker than Marble021
+    "colosseum_fx": {"tint": (1.50, 1.42, 1.28), "roughness": 0.45, "subsurface": (0.45, 0.37, 0.28), "opacity": 0.7,
+                     "eyes": False, "full_cover": True},
 }
 
 
-def build_statue_master(path, marble_tex, look="pantheon"):
+STATUE_FX = r"""
+float3 n = normalize(VN);
+float3 px = ddx(P), py = ddy(P);
+float k = dot(ddx(n), px) / max(dot(px, px), 1e-6) + dot(ddy(n), py) / max(dot(py, py), 1e-6);
+float cav = saturate(-k * CavityScale - 0.05);
+float2 sp = (P.xy + P.zz * float2(0.53, -0.61)) / 37.0;
+float nz = TexNoise.SampleGrad(TexNoiseSampler, sp, ddx(sp), ddy(sp)).r;
+float r = lerp(RoughLo, RoughHi, saturate((ORM.g - 0.35) * 1.6 + (nz - 0.5) * RoughNoise + cav * 0.5));
+float ao = lerp(1.0, ORM.r, AOAmount) * (1.0 - 0.6 * cav);
+return float3(lerp(1.0, ORM.r, 0.5 * AOAmount) * (1.0 - CavityDark * cav), r, ao);"""
+
+
+def build_statue_master(path, marble_tex, look="pantheon", maps=None):
+    """maps: None (the default, the graph as before) or {"normal": texture, "orm": texture, "ao": 0..1}: the marble set's
+    normal and roughness maps, roughness RoughLo..RoughHi from the ORM map and noise, and the folds darkened and
+    occluded by the mesh's own curvature (the cavities, from screen-space derivatives of the normal)."""
     lk = STATUE_LOOKS[look]
     mat = fresh_material(path)
     mat.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_SUBSURFACE)
@@ -1193,8 +1477,26 @@ def build_statue_master(path, marble_tex, look="pantheon"):
         cov = g.mul(vc, g.scalar("PaintStrength", 1.0, -900, 250), -750, 200, a_out="A")
     if lk["eyes"]:
         paint_rgb, cov = statue_eyes(g, paint_rgb, cov)
+    marble_rough = None
+    if maps:
+        flat = unreal.load_asset("/Engine/EngineMaterials/DefaultNormal")
+        orm = world_tex(g, "ORMMap", maps["orm"], wat_fn, -1500, 900, tile)
+        ins = {"P": (g.expr(unreal.MaterialExpressionWorldPosition, -1500, 1200), ""),
+               "VN": (g.expr(unreal.MaterialExpressionVertexNormalWS, -1500, 1300), ""),
+               "ORM": (orm, "XYZ Texture"),
+               "TexNoise": (g.expr(unreal.MaterialExpressionTextureObject, -1500, 1400, texture=unreal.load_asset(NOISE_TEX)), "")}
+        for i, (n, v) in enumerate((("CavityScale", 6.0), ("CavityDark", 0.35), ("RoughLo", 0.35), ("RoughHi", 0.55), ("RoughNoise", 0.6),
+                                    ("AOAmount", maps.get("ao", 1.0)))):
+            ins[n] = (g.scalar(n, v, -1800, 1200 + 60 * i), "")
+        sfx = custom_node(g, STATUE_FX, unreal.CustomMaterialOutputType.CMOT_FLOAT3, ins, -1100, 1100, "StatueSurface")
+        marble = g.mul(marble, g.mask(sfx, -900, 1000), -700, -250)
+        marble_rough = g.mask(sfx, -900, 1100, r=False, g=True)
+        g.out(g.mask(sfx, -900, 1200, r=False, b=True), unreal.MaterialProperty.MP_AMBIENT_OCCLUSION)
+        ncall = world_tex(g, "NormalMap", maps["normal"] or flat, unreal.load_asset(WAN), -1500, 1600, tile)
+        g.out(relief_normal(g, ncall, g.scalar("NormalStrength", 0.8, -1100, 1700), -1100, 1600), unreal.MaterialProperty.MP_NORMAL)
+        mat.set_editor_property("tangent_space_normal", False)
     g.out(g.lerp(marble, paint_rgb, cov, -550, -50), unreal.MaterialProperty.MP_BASE_COLOR)
-    rough = g.lerp(g.scalar("MarbleRoughness", lk["roughness"], -750, 350), g.scalar("PaintRoughness", 0.6, -750, 420), cov, -550, 380)
+    rough = g.lerp(marble_rough or g.scalar("MarbleRoughness", lk["roughness"], -750, 350), g.scalar("PaintRoughness", 0.6, -750, 420), cov, -550, 380)
     g.out(rough, unreal.MaterialProperty.MP_ROUGHNESS)
     sss = g.mul(g.vector("SubsurfaceColor", lk["subsurface"], -750, 550),
                 g.unary(unreal.MaterialExpressionOneMinus, cov, -750, 650), -550, 600)
@@ -1369,7 +1671,7 @@ else if (an.x > an.y) { tuv = P.yz / 100.0; ax = float3(0, 1, 0); ay = float3(0,
 else { tuv = P.xz / 100.0; ax = float3(1, 0, 0); ay = float3(0, 0, 1); }
 tuv /= Tile;
 float3 a = Texture2DSample(A, ASampler, tuv).rgb * Tint;
-float r = Texture2DSample(AR, ARSampler, tuv).r * Rough;
+float4 rq = Texture2DSample(AR, ARSampler, tuv); float r = lerp(rq.r, rq.g, RoughG) * Rough;     // RoughG 1: an ORM map
 float2 tn = (Texture2DSample(AN, ANSampler, tuv).xy * 2.0 - 1.0) * NS;
 float3 tilt = ax * tn.x + ay * tn.y;
 float t = UV0.x, s = UV0.y, x = abs(t);
@@ -1481,7 +1783,7 @@ ROAD_NORMAL = ROAD_COMMON + "return normalize(nv + tilt - dot(tilt, nv) * nv);"
 ROAD_SCALARS = (("Mode", 0.0), ("Tile", 3.0), ("Bright", 1.0), ("Rough", 1.0), ("NS", 0.5), ("LaneDark", 0.8), ("Marking", 0.0), ("Cracks", 0.0),
                 ("Patches", 0.0), ("JointGrass", 0.0), ("GrassEdge", 1.0), ("Ruts", 0.0), ("Dish", 0.0), ("Cell", 0.8), ("Missing", 0.0),
                 ("Polish", 0.8), ("EdgeUV1", 0.0), ("Grime", 0.3), ("BlockLen", 1.0), ("SlabW", 100.0), ("Uneven", 0.0), ("Junction", 0.0),
-                ("Tile2", 3.0), ("Rough2", 0.5))
+                ("Tile2", 3.0), ("Rough2", 0.5), ("RoughG", 0.0))
 ROAD_NAMES = {"Bright": "Brightness", "Rough": "Roughness", "NS": "NormalStrength", "Cell": "CellSize", "EdgeUV1": "EdgeFromUV1",
               "BlockLen": "BlockLength", "SlabW": "SlabWidth", "Tile": "TileSize", "Tile2": "SecondTile", "Rough2": "SecondRoughness"}
 
@@ -1508,6 +1810,67 @@ def build_road_master(path, white, flat):
     g.out(custom_node(g, ROAD_NORMAL, F3, ins, -800, 400, "RoadNormal"), unreal.MaterialProperty.MP_NORMAL)
     mat.set_editor_property("tangent_space_normal", False)
     mat.set_editor_property("two_sided", True)
+    return finish(mat)
+
+
+# Flat paving from one scanned texture set (B colour, N normal, ORM occlusion/roughness/metal, H height), for ground
+# without UVs: laid by world position from above (the faces are level; P.xy). Against the repeat, a second copy of the
+# set turned by Rotate2 degrees and scaled by Scale2 takes over in patches of noise BlendScale metres across; where
+# the two meet, the taller of the two heights wins within BlendDepth, so whole stones change over rather than ghosting
+# into each other. MacroAmount / MacroHue at MacroScale metres: brightness and warmth drifting with a separate noise.
+# CavityShade: the ORM occlusion multiplied into the colour as well (it also goes to the AO output, by AOAmount).
+PAVING = """
+float2 xy = P.xy / 100.0;
+float2 uv1 = xy / (Tile / 100.0);
+float ca = cos(Rot2 * 0.0174533), sa = sin(Rot2 * 0.0174533);
+float2 uv2 = float2(ca * uv1.x - sa * uv1.y, sa * uv1.x + ca * uv1.y) * Scale2 + float2(0.37, 0.71);
+""" + hlsl_noise("nb", "xy / BlendScale + 4.1") + hlsl_noise("nb2", "xy / (0.37 * BlendScale) + 9.7") + \
+    hlsl_noise("nm1", "xy / MacroScale + 1.3") + hlsl_noise("nm2", "xy / (0.27 * MacroScale) + 6.2") + \
+    hlsl_noise("nm3", "xy / (0.61 * MacroScale) + 3.9") + """
+float w = AntiTile * smoothstep(0.3, 0.7, 0.75 * nb + 0.25 * nb2);
+float h1 = Texture2DSample(TexH, TexHSampler, uv1).r, h2 = Texture2DSample(TexH, TexHSampler, uv2).r;
+float a1 = h1 + 1.0 - w, a2 = h2 + w, ma = max(a1, a2) - max(BlendDepth, 0.01);
+float b1 = max(a1 - ma, 0.0), b2 = max(a2 - ma, 0.0), k = b2 / max(b1 + b2, 1e-4);
+float3 c1 = Texture2DSample(TexB, TexBSampler, uv1).rgb, c2 = Texture2DSample(TexB, TexBSampler, uv2).rgb;
+float3 o1 = Texture2DSample(TexO, TexOSampler, uv1).rgb, o2 = Texture2DSample(TexO, TexOSampler, uv2).rgb;
+float2 t1 = Texture2DSample(TexN, TexNSampler, uv1).xy * 2.0 - 1.0, t2 = Texture2DSample(TexN, TexNSampler, uv2).xy * 2.0 - 1.0;
+float3 tilt1 = float3(t1.x, t1.y, 0.0);
+float3 tilt2 = float3(t2.x * ca + t2.y * sa, -t2.x * sa + t2.y * ca, 0.0);     // the turned copy's U and V in the world
+float3 col = lerp(c1, c2, k), orm = lerp(o1, o2, k), tilt = lerp(tilt1, tilt2, k) * NS;
+float macro = 1.0 + MacroAmount * ((nm1 - 0.5) * 1.6 + (nm2 - 0.5) * 0.8);
+float3 hue = lerp(float3(0.96, 1.0, 1.05), float3(1.04, 1.0, 0.95), nm3);
+col = col * Tint * Bright * macro * lerp(float3(1.0, 1.0, 1.0), hue, MacroHue) * lerp(1.0, orm.r, CavityShade);
+float3 nv = normalize(VN);
+PavNormal = normalize(nv + tilt - dot(tilt, nv) * nv);
+PavAO = lerp(1.0, orm.r, AOAmount);
+return float4(saturate(col), saturate(orm.g * Rough));
+"""
+PAVING_SCALARS = (("Tile", "TileSize", 300.0), ("Rot2", "Rotate2", 37.0), ("Scale2", "Scale2", 1.13),
+                  ("AntiTile", "AntiTile", 1.0), ("BlendScale", "BlendScale", 9.0), ("BlendDepth", "BlendDepth", 0.15),
+                  ("MacroAmount", "MacroAmount", 0.12), ("MacroScale", "MacroScale", 17.0), ("MacroHue", "MacroHue", 0.5),
+                  ("Bright", "Brightness", 1.0), ("Rough", "Roughness", 1.0), ("NS", "NormalStrength", 1.0),
+                  ("CavityShade", "CavityShade", 0.5), ("AOAmount", "AOAmount", 1.0))
+
+
+def build_paving_master(path, white, flat):
+    """Level paving from a scanned texture set without UVs, the repeat broken up: see PAVING. World-space normal."""
+    mat = fresh_material(path)
+    g = Graph(mat)
+    ins = {"P": (g.expr(unreal.MaterialExpressionWorldPosition, -1400, 0), ""),
+           "VN": (g.expr(unreal.MaterialExpressionVertexNormalWS, -1400, 100), "")}
+    for i, (n, d, s) in enumerate((("TexB", "Albedo", ST.SAMPLERTYPE_COLOR), ("TexN", "NormalMap", ST.SAMPLERTYPE_NORMAL),
+                                   ("TexO", "ORMMap", ST.SAMPLERTYPE_LINEAR_COLOR), ("TexH", "HeightMap", ST.SAMPLERTYPE_LINEAR_GRAYSCALE))):
+        ins[n] = (tex_param(g, d, flat if s == ST.SAMPLERTYPE_NORMAL else white, s, -1400, 200 + 100 * i), "")
+    for i, (n, param, v) in enumerate(PAVING_SCALARS):
+        ins[n] = (g.scalar(param, v, -1700, 100 * i), "")
+    ins["Tint"] = (g.vector("BaseColor", (1.0, 1.0, 1.0), -1700, 100 * len(PAVING_SCALARS)), "")
+    e = custom_node(g, PAVING, F4, ins, -800, 0, "Paving")
+    _custom_outputs(e, (("PavNormal", F3), ("PavAO", F1)))
+    g.out(g.mask(e, -500, 0, r=True, g=True, b=True), unreal.MaterialProperty.MP_BASE_COLOR)
+    g.out(_alpha(g, e, -500, 120), unreal.MaterialProperty.MP_ROUGHNESS)
+    g.out(e, unreal.MaterialProperty.MP_NORMAL, "PavNormal")
+    g.out(e, unreal.MaterialProperty.MP_AMBIENT_OCCLUSION, "PavAO")
+    mat.set_editor_property("tangent_space_normal", False)
     return finish(mat)
 
 
