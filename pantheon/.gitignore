@@ -48,3 +48,5 @@ assets/eagle/trellis/
 # working plan and change log: kept locally, not published
 PLAN.md
 HANDOVER.md
+ue/Pantheon/Build/Wasm/FileOpenOrder/
+ue/Pantheon/Build/Wasm/ChunkLayerInfo/

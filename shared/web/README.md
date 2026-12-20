@@ -1,0 +1,129 @@
+# Browser versions (Unreal 5.9 Wasm: WebAssembly and WebGPU)
+
+The scripts in this folder package an Unreal project of this repository for the web, run it in Chrome with the
+engine's browser harness, take screenshots from a list of viewpoints and put them side by side with the Mac app's.
+Both projects use them; nothing here is specific to one of them except the defaults named below. The engine's own
+documentation is in `/Users/Shared/Epic Games/UE_5.9/Engine/Platforms/Wasm/Docs/` (README.md first).
+
+The web runs Unreal's mobile renderer (the mobile deferred tier on desktop GPUs, the forward tier on phones). It
+has no Nanite, Lumen, ray tracing, virtual shadow maps or volumetric fog, so a level lit by Lumen needs its own
+lighting for the web. The Pantheon's web level is a copy of the Mac level with baked light (see "The Pantheon"
+below); the Mac app and its level are not changed by any of this.
+
+## What has to be installed
+
+- emscripten 6.0.10 in `~/dev/emsdk` (`emsdk install 6.0.10`, `emsdk activate 6.0.10`). `env.sh` sets
+  `WASM_EMSDK_ROOT` to it. Check with
+  `"/Users/Shared/Epic Games/UE_5.9/Engine/Build/BatchFiles/RunUBT.sh" -Mode=ValidatePlatforms -Platforms=Wasm`,
+  which prints `Wasm VALID`.
+- A Python environment with Playwright and Brotli for the browser harness in `~/dev/ue-web-venv`
+  (`python3 -m venv ~/dev/ue-web-venv`, then `~/dev/ue-web-venv/bin/pip install playwright brotli`). It drives the
+  installed Google Chrome.
+- Pillow for the comparison sheets: `colosseum/tools/polychromy_venv/bin/python` has it.
+
+Run the commands from the repository root. `env.sh` is sourced by every script; source it yourself
+(`. shared/web/env.sh`) to get `$UAT`, `$UE_PY`, `$WASM_TOOLS` and `$WEB_VENV_PY` in your shell.
+
+## The scripts
+
+| Script | What it does |
+|---|---|
+| `env.sh` | Paths of the engine, emscripten and the harness's Python |
+| `package.sh` | Builds, cooks, stages and packages a project for the web, then runs the engine's stage check |
+| `run.sh` | Loads a stage in Chrome with the engine's harness (`webrun.py`) and writes `result.json`, the console log and screenshots |
+| `webshots.py` | Screenshots from a views file, through the project's shots mode (Development stages only) |
+| `compare_sheet.py` | A sheet with one row per viewpoint and one column per source (Mac app, web, ...) |
+| `serve.sh` | Serves a stage locally with the headers a web build needs, to open it in a browser by hand |
+| `with_lock.sh` | Runs a command while holding a mkdir lock (the GPU lock for browser runs, a project's content lock for cooks) |
+
+### Package
+
+    WEB_LOCK=<content lock folder> shared/web/package.sh <project.uproject> <output folder> [Development|Shipping] [BuildCookRun arguments]
+
+The site ends up in `<output folder>/Wasm`; files that must never be published (symbols, UAT manifests) in
+`<output folder>/Wasm-Debug`. `WEB_LOCK` names the project's content lock, taken while cooking. `WEB_COOKER_ARGS`
+passes more arguments to the cooker; a level with baked light needs
+`WEB_COOKER_ARGS="-ini:Engine:[/Script/Engine.RendererSettings]:r.AllowStaticLighting=True"` when the project keeps
+static lighting off for the Mac. Useful BuildCookRun arguments: `-map=/Game/Maps/X` (cook only that map),
+`-nocompileeditor` (the editor is built and the C++ unchanged), `-skipcook` (only config or code changed).
+
+A Development stage accepts engine arguments from the page's link (`index.html?args=...`) and is for testing only.
+A Shipping stage drops them, writes no log, and is the one to publish.
+
+### Run, measure, screenshot
+
+    shared/web/with_lock.sh <GPU lock> shared/web/run.sh <stage>/Wasm <out> boot --headless
+
+`boot` loads the page to `UE_RUN READY` and stays ten seconds. In `<out>/<load>/result.json`, `markers_s.ready`
+is the time to READY in seconds from navigation, `bytes.before_ready` the bytes downloaded before it, `tier.ran`
+the renderer tier and `counters.webgpu_errors` the WebGPU errors. Other fixtures: `idle` (a minute of frame
+times), `perf`, `look`. Pass `--args "<engine arguments>"` for a Development stage. Headless Chrome runs
+requestAnimationFrame at about 15 Hz, so frame rates need headed Chrome (`run.sh` without `--headless` opens an
+off-screen window).
+
+    shared/web/with_lock.sh <GPU lock> $WEB_VENV_PY shared/web/webshots.py --stage <stage>/Wasm --out <out> \
+        --views <views file> --wait 5 --headless
+
+The views file is the project's shots list. The harness writes it into the page's origin private file system
+(OPFS), where the engine's `Saved` folder lives, starts the engine with `-PantheonShots=<file>` (`--switch` for
+another project), and copies the engine's screenshots to `<out>/shots/`.
+
+    colosseum/tools/polychromy_venv/bin/python shared/web/compare_sheet.py --out sheet.jpg \
+        --col "Mac app=<folder>" --col "Web=<out>/shots" --title "..."
+
+### Serve by hand
+
+    shared/web/serve.sh <stage>/Wasm 8900
+
+then open `http://127.0.0.1:8900/index.html` in Chrome. The server sends the cross-origin isolation headers and
+the Brotli files, as a real host must.
+
+### Plan a deploy (never uploads)
+
+    $UE_PY -I "$WASM_TOOLS/deploy/deploy.py" --stage <Shipping stage>/Wasm --host static --prefix <id> --out <plan folder>
+
+writes `deploy-plan.txt`, `deploy-plan.json` and the host's configuration snippet (nginx, Apache) to the plan
+folder. It checks the stage, lists every file with its content type and cache rule, and gives the switch,
+rollback and cleanup steps. A person publishes it with their own credentials after reading the plan.
+
+## The Pantheon
+
+The Pantheon's browser version runs its own level, `/Game/Web/PantheonWeb`, a copy of the Mac level
+`/Game/Maps/Pantheon` with baked light. The Mac app, its level and its project settings are not changed; the
+web-only settings are in `pantheon/ue/Pantheon/Platforms/Wasm/Config/` (the web level as the default map, static
+lighting allowed, world textures capped at 1024 pixels in `WasmDeviceProfiles.ini`).
+
+Make the web level and bake its light (takes the Pantheon content lock; logs in `pantheon/dist/web/logs/`):
+
+    pantheon/tools/web_build.sh Preview
+
+`ue/scripts/web_level.py` does the level: it copies the Mac level, gives the architecture copies of its meshes
+with lightmap UVs (`/Game/Web/Meshes`), makes the sun and the sky light static, keeps the oculus spot light and
+the fires movable, adds reflection captures, a Lightmass importance volume and a soft shaft under the oculus
+(`/Game/Web/M_WebShaft`), and marks the materials of the baked meshes for static lighting. Then Lightmass bakes
+it. The quality argument is Lightmass's (`Preview`, `Medium`, `High`, `Production`); `none` skips the bake, and
+a second argument picks steps, for example
+
+    PANTHEON_WEB_SHAFT=0.012 pantheon/tools/web_build.sh none usage,shaft,save
+
+re-makes the shaft and re-marks the materials on the baked level without a new bake. Run
+`pantheon/tools/web_build.sh none usage,save` after anything rebuilds the project's master materials: a material
+without the static lighting usage is drawn with the engine's default material in the cooked game.
+
+Two things make Lightmass work on this Mac, and `web_build.sh` does both: the editor commandlet needs
+`-messaging` (without it Lightmass never hears from the editor and the bake hangs), and `UnrealLightmass`, an
+x86_64 program that runs under Rosetta, needs `ROSETTA_ADVERTISE_AVX=1` in its environment (its Embree library
+requires AVX2, which Rosetta reports only with that variable; without it Lightmass stops on a failed check).
+
+Package, take the comparison shots and make a sheet:
+
+    pantheon/tools/web_package.sh pantheon/dist/web/dev Development
+    pantheon/tools/web_package.sh pantheon/dist/web/ship Shipping -nodebuginfo
+    shared/web/with_lock.sh <GPU lock> $WEB_VENV_PY shared/web/webshots.py --stage pantheon/dist/web/dev/Wasm \
+        --out <out> --views pantheon/ue/shots/web_compare.txt --wait 5 --headless
+    colosseum/tools/polychromy_venv/bin/python shared/web/compare_sheet.py --out pantheon/renders/web/sheet.jpg \
+        --col "Mac app=pantheon/renders/web/mac" --col "Web=<out>/shots"
+
+`web_package.sh` gives the cooker static lighting and the web level as its default and startup map, so that
+only the web level is cooked: the cooker reads the project's own map settings, not the Wasm platform's, and
+would otherwise cook the Mac level and its meshes as well (about 95 MB more).

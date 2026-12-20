@@ -98,6 +98,10 @@ private:
 	/** Neither film nor bench: the walk-through with the visitor. */
 	bool bWalk = true;
 	void StartWalk();
+	/** -ColosseumTrace: once a second a "UE_RUN VISITOR" line with the visitor's place and movement (the web tests). */
+	bool bTrace = false;
+	float TraceTime = 0.0f;
+	void TickTrace(float DeltaSeconds);
 
 	FString BenchDir;
 	TArray<FStep> Steps;

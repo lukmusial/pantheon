@@ -50,7 +50,8 @@
 		}
 	],
 	"TargetPlatforms": [
-		"Mac"
+		"Mac",
+		"Wasm"
 	],
 	"Modules": [
 		{

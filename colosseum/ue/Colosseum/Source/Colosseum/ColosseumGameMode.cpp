@@ -9,8 +9,10 @@
 #include "ColosseumWalkTests.h"
 #include "MonumentsHUD.h"
 #include "MonumentsInvaders.h"
+#include "Components/CapsuleComponent.h"
 #include "Components/InputComponent.h"
 #include "EngineUtils.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/DefaultPawn.h"
 #include "GameFramework/GameUserSettings.h"
 #include "Camera/PlayerCameraManager.h"
@@ -136,6 +138,12 @@ void AColosseumGameMode::BeginPlay()
 	}
 	SetCVar(TEXT("r.ScreenPercentage"), 50.0f);
 	SetCVar(TEXT("r.Lumen.ScreenProbeGather.DownsampleFactor"), 12.0f);
+	// -ColosseumPercent=<n>: another internal resolution (the browser version's tests)
+	float StartPercent = 0.0f;
+	if (FParse::Value(FCommandLine::Get(), TEXT("ColosseumPercent="), StartPercent) && StartPercent > 0.0f)
+	{
+		SetCVar(TEXT("r.ScreenPercentage"), StartPercent);
+	}
 
 	if (APlayerController* PC = GetWorld()->GetFirstPlayerController())
 	{
@@ -176,6 +184,7 @@ void AColosseumGameMode::BeginPlay()
 		if (bWalk)
 		{
 			StartWalk();
+			bTrace = FParse::Param(FCommandLine::Get(), TEXT("ColosseumTrace"));
 		}
 		return;
 	}
@@ -257,12 +266,21 @@ void AColosseumGameMode::Place(const FStep& Step) const
 
 void AColosseumGameMode::Shoot(const FString& Name) const
 {
+#if PLATFORM_WASM
+	// the browser version: the web harness (run_page.py) takes the page's picture when it reads this line
+	UE_LOG(LogTemp, Display, TEXT("HARNESS SHOT %s"), *Name);
+#else
 	FScreenshotRequest::RequestScreenshot(BenchDir / Name + TEXT(".png"), false, false);
+#endif
 }
 
 void AColosseumGameMode::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	if (bTrace)
+	{
+		TickTrace(DeltaSeconds);
+	}
 	if (!BenchDir.IsEmpty())
 	{
 		TickBench(DeltaSeconds);
@@ -271,6 +289,28 @@ void AColosseumGameMode::Tick(float DeltaSeconds)
 	{
 		TickFilm();
 	}
+}
+
+void AColosseumGameMode::TickTrace(float DeltaSeconds)
+{
+	TraceTime += DeltaSeconds;
+	if (TraceTime < 1.0f)
+	{
+		return;
+	}
+	TraceTime = 0.0f;
+	const APlayerController* PC = GetWorld()->GetFirstPlayerController();
+	const AColosseumVisitor* Visitor = PC ? Cast<AColosseumVisitor>(PC->GetPawn()) : nullptr;
+	if (!Visitor)
+	{
+		return;
+	}
+	// feet in Blender metres (the capsule's bottom), the movement mode, the state and the invaders found
+	const FVector Feet = Visitor->GetActorLocation() - FVector(0.0, 0.0, Visitor->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
+	const UCharacterMovementComponent* Move = Visitor->GetCharacterMovement();
+	const TCHAR* Mode = Visitor->IsFlying() ? TEXT("flying") : Move->IsMovingOnGround() ? TEXT("walking") : Move->IsFalling() ? TEXT("falling") : TEXT("other");
+	UE_LOG(LogTemp, Display, TEXT("UE_RUN VISITOR x=%.2f y=%.2f z=%.2f mode=%s speed=%.2f state=%s found=%d"), Feet.X / 100.0, -Feet.Y / 100.0, Feet.Z / 100.0,
+		Mode, Visitor->GetVelocity().Size() / 100.0, Time && Time->IsPast() ? TEXT("past") : TEXT("ruin"), Invaders ? Invaders->NumFound() : -1);
 }
 
 bool AColosseumGameMode::LoadFilm(const FString& File)
@@ -579,10 +619,11 @@ void AColosseumGameMode::TickBench(float DeltaSeconds)
 			bShot = true;
 			Report += FString::Printf(TEXT("%s,%s,%d,%d,%.1f,%.2f,%.2f\n"), *S.Name, S.bPast ? TEXT("past") : TEXT("ruin"), S.bGhosts, S.Quality, Frames / FrameSum,
 				1000.0 * FrameSum / Frames, GpuSum / Frames);
+			UE_LOG(LogTemp, Display, TEXT("UE_RUN VIEW %s fps=%.1f frame_ms=%.2f gpu_ms=%.2f"), *Tag, Frames / FrameSum, 1000.0 * FrameSum / Frames, GpuSum / Frames);
 			Shoot(Tag);
 			return;
 		}
-		else if (StepTime < WarmSeconds + MeasureSeconds + 0.5f)
+		else if (StepTime < WarmSeconds + MeasureSeconds + (PLATFORM_WASM ? 2.0f : 0.5f))
 		{
 			return;
 		}
@@ -592,7 +633,9 @@ void AColosseumGameMode::TickBench(float DeltaSeconds)
 		FFileHelper::SaveStringToFile(Report, *(BenchDir / TEXT("bench.csv")));
 		UE_LOG(LogTemp, Display, TEXT("Colosseum bench:\n%s"), *Report);
 		BenchDir.Empty();
-		FPlatformMisc::RequestExit(false);
+#if !PLATFORM_WASM
+		FPlatformMisc::RequestExit(false);   // the browser version stays on its last view: the web harness ends the run
+#endif
 		return;
 	}
 	StepTime = 0.0f;

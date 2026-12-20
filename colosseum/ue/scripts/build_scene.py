@@ -20,6 +20,9 @@ import unreal
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
 sys.path.insert(0, HERE)
+# shared with the Pantheon: the material library, the statues, the ambientCG textures, the fire flipbooks
+SHARED = os.path.abspath(os.path.join(ROOT, "..", "shared"))
+sys.path.insert(0, os.path.join(SHARED, "ue", "scripts"))
 import material_lib as ml  # noqa: E402
 import emperor  # noqa: E402
 import gladiator_look  # noqa: E402
@@ -122,6 +125,8 @@ def srgb(h):
 
 def stone_materials():
     ids = sorted({v[0] for v in STONES.values()})
+    # the sets both projects use are links into shared/assets/textures (Asphalt031, Ground054 and the others are the
+    # Colosseum's own), so this reads them through assets/textures
     files = [os.path.join(ROOT, "assets", "textures", "%s_4K" % t, "%s_4K-JPG_%s.jpg" % (t, k)) for t in ids for k in ("Color", "Roughness", "NormalDX")]
     files = [f for f in files if not assets.does_asset_exist("/Game/Textures/" + os.path.basename(f)[:-4])]
     if files:
@@ -131,7 +136,7 @@ def stone_materials():
                 tex.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_NORMALMAP if "Normal" in f
                                         else unreal.TextureCompressionSettings.TC_GRAYSCALE)
                 assets.save_loaded_asset(tex)
-    master = ml.build_stone_master("/Game/Materials/M_Stone")
+    master = ml.build_stone_master("/Game/Materials/M_Stone", ashlar=True)
     master.set_editor_property("used_with_instanced_static_meshes", True)
     mel.recompile_material(master)
     assets.save_loaded_asset(master)
@@ -361,6 +366,10 @@ def linen_material(name="Linen"):
     g.out(col, unreal.MaterialProperty.MP_BASE_COLOR)
     g.out(g.mul(col, g.const(.55, -500, 220), -250, 160), unreal.MaterialProperty.MP_SUBSURFACE_COLOR)
     g.out(g.const(.95, -250, 300), unreal.MaterialProperty.MP_ROUGHNESS)
+    # instanced meshes use the linen too: a cooked game has only the usages saved with the material (the editor adds a
+    # missing one as it draws, a cook does not), and draws the default material without this one
+    # (web cook: "M_Linen missing usage flag InstancedStaticMeshes! Default Material will be used in game")
+    unreal.MaterialEditingLibrary.set_material_usage(mat, unreal.MaterialUsage.MATUSAGE_INSTANCED_STATIC_MESHES)
     return ml.finish(mat)
 
 
@@ -540,7 +549,7 @@ def wave_material():
 
 
 def statue_material():
-    return ml.build_statue_master("/Game/Materials/M_Statue", unreal.load_asset("/Game/Textures/Marble021_4K-JPG_Color"))
+    return ml.build_statue_master("/Game/Materials/M_Statue", unreal.load_asset("/Game/Textures/Marble021_4K-JPG_Color"), look="colosseum")
 
 
 def statue_meshes():
@@ -606,7 +615,7 @@ def place_landmarks(actors, rows):
 # The torches (blender/torches.py SLOTS): the Pantheon's fire flipbook (assets/fire/flipbooks, CC0 JangaFX EmberGen
 # simulation rendered by blender/render_fire_flipbook.py, sheet by tools/assemble_flipbook.py) on a camera-facing
 # card, and a warm point light with a flicker light function. Flame size in cm; light in candelas, radius in cm.
-TORCH_SHEET = os.path.join(ROOT, "assets", "fire", "flipbooks", "campfire_2x128_16x16.png")
+TORCH_SHEET = os.path.join(SHARED, "assets", "fire", "flipbooks", "campfire_2x128_16x16.png")
 TORCH_FLAME = dict(Width=24.0, Height=40.0, USpan=0.62, EmissiveStrength=8.0, FramesPerSecond=30.0)
 # candela, radius (cm), shadows. Daylight is 4 lux here and the passages are dark, so the auto exposure opens
 # up on them: a torch is a small fraction of a candela, or the walls go orange. No shadows: ray-traced ones cost
@@ -853,6 +862,12 @@ def main():
         shared_map(actors)
     if "invaders" in WHAT:
         invaders.invader_assets()
+    # the browser version's per-platform settings (web_prep.py): only the Wasm cook reads them. "web" alone sets them on
+    # the content as it is; COLOSSEUM_WEB=1 sets them again after any other target (a rebuilt statue or near spectator
+    # starts with a minimum LOD of 0 on every platform)
+    if "web" in WHAT or os.environ.get("COLOSSEUM_WEB") == "1":
+        import web_prep
+        web_prep.build()
     log("done: " + " ".join(WHAT))
 
 

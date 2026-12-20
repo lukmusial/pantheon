@@ -18,7 +18,10 @@ import os
 
 import unreal
 
-import material_lib as ml
+import sys
+# the material library is shared with the Pantheon (shared/ue/scripts/material_lib.py)
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "shared", "ue", "scripts"))
+import material_lib as ml  # noqa: E402
 
 assets, mel, tools = ml.assets, ml.mel, ml.tools
 MP = unreal.MaterialProperty
@@ -278,7 +281,7 @@ def _outputs(node, outputs):
 def build_stone(path, flow):
     """The stone master's own graph (so the fountain's marble is the marble of the arches, joints, veins and
     weather), and between it and the outputs the water's layer."""
-    mat = ml.build_stone_master(path)
+    mat = ml.build_stone_master(path, ashlar=True)
     g = ml.Graph(mat)
     was = {p: (mel.get_material_property_input_node(mat, p), mel.get_material_property_input_node_output_name(mat, p))
            for p in (MP.MP_BASE_COLOR, MP.MP_ROUGHNESS, MP.MP_NORMAL)}

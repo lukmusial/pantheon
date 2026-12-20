@@ -34,7 +34,10 @@ import shutil
 
 import unreal
 
-import material_lib as ml
+import sys
+# the material library is shared with the Pantheon (shared/ue/scripts/material_lib.py)
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "shared", "ue", "scripts"))
+import material_lib as ml  # noqa: E402
 
 assets = ml.assets
 F1, F2, F3, F4 = (getattr(unreal.CustomMaterialOutputType, "CMOT_FLOAT%d" % i) for i in (1, 2, 3, 4))

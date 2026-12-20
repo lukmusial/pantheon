@@ -1,0 +1,7 @@
+# The browser version's comparison views (2026-12-19): -ColosseumShots= format, name x y z lx ly lz fov wait state=
+arena_past -20 -4 1.48 30 12 14 90 4 state=past
+seats_past -14 -44.5 15.78 6 20 8 90 4 state=past
+corridor_past 10 72.3 1.48 -12 72 3 90 4 state=past
+arena_ruin 26 4 1.54 -30 0 9 90 4 state=ruin
+terrace_ruin -12 -47.5 13.23 10 20 8 90 4 state=ruin
+piazza_ruin 35 104 1.0 0 60 20 90 4 state=ruin

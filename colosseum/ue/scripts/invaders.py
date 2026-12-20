@@ -14,10 +14,13 @@ import glob
 import json
 import os
 import shutil
+import sys
 
 import unreal
 
-import material_lib as ml
+# the material library is shared with the Pantheon (shared/ue/scripts/material_lib.py)
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "shared", "ue", "scripts"))
+import material_lib as ml  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))

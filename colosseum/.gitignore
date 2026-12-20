@@ -67,3 +67,5 @@ assets/crowd/mh/cast/
 # links into shared/assets (shared/README.md): the ambientCG sets both projects use, the campfire flipbook;
 # assets/textures/* also covers the links, which a pattern ending in / does not
 assets/textures/*
+ue/Colosseum/Build/Wasm/FileOpenOrder/
+ue/Colosseum/Build/Wasm/ChunkLayerInfo/
