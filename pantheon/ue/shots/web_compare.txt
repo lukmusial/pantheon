@@ -1,0 +1,11 @@
+# Viewpoints for comparing the browser version with the Mac app (2026-12-19): the same set-ups in both,
+# shot with -PantheonShots. name, eye, look-at (Blender metres), field of view, seconds to settle
+w01_forecourt     0 125 0.2       0 30 22       70 10
+w02_portico       -6 40 1.6       -7.5 44 3     45 10
+w03_rotunda       0 18 1.7        0 -22 12      85 10
+w04_shaft         -14 8 0.8       0 -16 14      70 10
+w05_jupiter       0 -6 1.6        0 -25 5.0     62 10
+w06_exedra        -8 0 1.6        -24 0 1.5     60 10
+w07_paintings     7.0 11.5 2.6    11.2 18.6 5.0 34 10
+w08_coffers       0 4 1.6         9 -14 27      35 10
+w09_doors         0 3 1.6         0 26 6        50 10
