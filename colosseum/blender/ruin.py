@@ -15,6 +15,7 @@ from mathutils import noise
 import grid as G
 import kit as K
 from kit import TAU, mesh, place
+import access as A  # noqa: E402
 from parts import (AXIAL, Pier, across, band, facing, flights, inner, outer, out_yaw, part, ring, under, wall)
 
 MAP = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "reference", "ruin_map.json")))
@@ -325,9 +326,17 @@ class Straight:
         return self.mid + u, self.y + v, z
 
 
-def cellars():
-    m = [mesh("Cellar_%d" % i, "BrickOld", joints="box", rough=.10, grain=.55) for i in range(8)]
-    crust = [mesh("CellarCrust_%d" % i, "Concrete", joints=False, rough=.14, grain=.4) for i in range(8)]
+def cellars(past=False):
+    """past: the same walls whole, up to the underside of the arena's floor (-0.45), with no crust."""
+    if past:
+        m = [mesh("Hypogeum_%d" % i, "Brick", joints="box", rough=.04, grain=.8) for i in range(8)]
+        crust = [None] * 8
+        ragged = lambda *a, **k: None          # noqa: E731
+    else:
+        m = [mesh("Cellar_%d" % i, "BrickOld", joints="box", rough=.10, grain=.55) for i in range(8)]
+        crust = [mesh("CellarCrust_%d" % i, "Concrete", joints=False, rough=.14, grain=.4) for i in range(8)]
+        ragged = globals()["ragged"]
+    ceiling = -.46
 
     def pick(x, y):
         return (0 if x < -14 else 1 if x < 0 else 2 if x < 14 else 3) + (4 if y > 0 else 0)
@@ -344,12 +353,13 @@ def cellars():
             for i in range(n):
                 x0, x1 = -half + 2 * half * i / n, -half + 2 * half * (i + 1) / n
                 f = Straight(x0, x1, side * y0 if side > 0 else -y1)
-                top = -1.1 + .75 * wobble(i * .8 + y0 * 3, side)
+                top = ceiling if past else -1.1 + .75 * wobble(i * .8 + y0 * 3, side)
                 door = 1.5 if (i + int(y0)) % 3 == 1 else 0.0
                 wall(m[pick(f.mid, side)], f, 0.0, y1 - y0, CELLAR - .3, top, door, CELLAR - .3, -3.1)
-                m[pick(f.mid, side)].box(K.local, x0 - .2, x0 + .2, side * (y0 + y1) / 2 - (y1 - y0) / 2 - .09, side * (y0 + y1) / 2 + (y1 - y0) / 2 + .09, CELLAR - .3, top - .5)   # pilaster over the joint
+                m[pick(f.mid, side)].box(K.local, x0 - .2, x0 + .2, side * (y0 + y1) / 2 - (y1 - y0) / 2 - .09, side * (y0 + y1) / 2 + (y1 - y0) / 2 + .09, CELLAR - .3, top - (0 if past else .5))   # pilaster over the joint
                 ragged(m[pick(f.mid, side)], f, .05, y1 - y0 - .05, top, .7, 4, i * 5 + y0 * 9 + side)
-                crust[pick(f.mid, side)].box(f, -f.w / 2, f.w / 2, -.05, y1 - y0 + .05, top - .05, top + .18)
+                if not past:
+                    crust[pick(f.mid, side)].box(f, -f.w / 2, f.w / 2, -.05, y1 - y0 + .05, top - .05, top + .18)
                 if pair:
                     for k in range(1 + i % 2):   # low cross walls, some with the pale stone blocks that held the lifts
                         x = x0 + (x1 - x0) * (k + .3) / 2
@@ -363,7 +373,7 @@ def cellars():
         f = inner(bay)
         x, y = f(0, -5, 0)[:2]
         k = pick(x, y)
-        wall(m[k], f, -.15, .75, CELLAR - .3, -.55, 2.0 if bay % 2 else 0.0, CELLAR - .3, -2.4)
+        wall(m[k], f, -.15, .75, CELLAR - .3, ceiling if past else -.55, 2.0 if bay % 2 else 0.0, CELLAR - .3, -2.4)
         p = Pier(G.cavea, bay)
         m[k].box(p, -.22, .22, -.3, .6, CELLAR - .3, -.7)
         if bay % 2:
@@ -372,13 +382,14 @@ def cellars():
         for d, gap, side_only in ((-2.9, 5, False), (-5.6, 4, True), (-8.2, 7, True)):
             if bay % 20 in (19, 0, 1) and bay % 40 in (39, 0, 1) or side_only and abs(y) < 11.3:
                 continue                         # open at the ends, where the long corridors leave
-            top = -.9 + .8 * wobble(bay * .55, d)
+            top = ceiling if past else -.9 + .8 * wobble(bay * .55, d)
             wall(m[k], f, d - .45, d + .35, CELLAR - .3, top, 1.4 if bay % gap == 2 else 0.0, CELLAR - .3, -3.2)
-            m[k].box(p, -.2, .2, d - .55, d + .45, CELLAR - .3, top - .5)
+            m[k].box(p, -.2, .2, d - .55, d + .45, CELLAR - .3, top - (0 if past else .5))
             ragged(m[k], f, d - .4, d + .3, top, .55, 3, bay * 2 + d)
-            across(crust[k], f, [(d - .5, top - .05), (d + .4, top - .05), (d + .4, top + .16), (d - .5, top + .16)])
+            if not past:
+                across(crust[k], f, [(d - .5, top - .05), (d + .4, top - .05), (d + .4, top + .16), (d - .5, top + .16)])
     pts = [G.ellipse(G.ARENA[0] + 1.6, G.ARENA[1] + 1.6, TAU * i / 120) for i in range(120)]
-    mesh("CellarFloor", "Ground", joints=False).prism([(x, y, CELLAR - .5) for x, y in pts], [(x, y, CELLAR) for x, y in pts])
+    mesh("HypogeumFloor" if past else "CellarFloor", "Ground", joints=False).prism([(x, y, CELLAR - .5) for x, y in pts], [(x, y, CELLAR) for x, y in pts])
 
 
 def deck():
@@ -415,7 +426,9 @@ def railings():
     for bay in range(G.BAYS):
         s = part("Rails", bay, "Steel", joints=False)
         f = inner(bay)
-        if f(0, .3, 0)[0] < DECK_X - 1 and bay != 40:
+        ends = [f(u, .45, .12) for u in (-f.w / 2, f.w / 2)]
+        onto_stair = all(y > 0 for _, y, _ in ends) and min(x for x, _, _ in ends) < A.HYPO_X[1] + 2.4 and max(x for x, _, _ in ends) > A.HYPO_X[1]
+        if f(0, .3, 0)[0] < DECK_X - 1 and bay != 40 and not onto_stair:       # open where the hypogeum stair lands
             rail(s, [f(-f.w / 2 + f.w * i / 2, .45, .12) for i in range(3)])
         if bay in OPEN_STAIRS:                   # round the open stair on the terrace
             e = f.w / 2 - .6
@@ -454,3 +467,9 @@ def build():
     cellars()
     deck()
     railings()
+    A.hypogeum_stair(False)
+    b = A.UPPER_STAIR_BAY
+    A.upper_stair(25.0 + .4 * wobble(b, 1))     # the doorway's sill in third_wall
+    seats = [b for b in NEW_SEATS if not (b in AXIAL or wobble(b * 1.9, 21) < -.55)]
+    if seats:                                   # onto the podium beside the rebuilt seats
+        A.podium_stair(seats[0], 2.5 + .7 * wobble(seats[0] * .8, 5) + .45)

@@ -31,6 +31,7 @@ import crowd_look  # noqa: E402
 import sound  # noqa: E402
 import fountain  # noqa: E402
 import clouds  # noqa: E402
+import fab_surfaces  # noqa: E402
 
 assets, tools, mel = ml.assets, ml.tools, ml.mel
 WHAT = os.environ.get("COLOSSEUM_BUILD", "").split() or ["runtime", "statues", "emperor", "sound", "past", "ruin", "shared", "invaders"]
@@ -136,7 +137,7 @@ def stone_materials():
                 tex.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_NORMALMAP if "Normal" in f
                                         else unreal.TextureCompressionSettings.TC_GRAYSCALE)
                 assets.save_loaded_asset(tex)
-    master = ml.build_stone_master("/Game/Materials/M_Stone", ashlar=True)
+    master = ml.build_stone_master("/Game/Materials/M_Stone", ashlar=True, fx=True)
     master.set_editor_property("used_with_instanced_static_meshes", True)
     mel.recompile_material(master)
     assets.save_loaded_asset(master)
@@ -156,6 +157,7 @@ def stone_materials():
             mel.set_material_instance_vector_parameter_value(mi, "GroundColor", srgb(g))
             mel.set_material_instance_vector_parameter_value(mi, "VeinColor", srgb(v))
             values.update(VeinLevel=level, VeinContrast=contrast, VeinInvert=inv, TexMedian=median, DetailAmount=.5, VeinMix=1.0)
+        values = fab_surfaces.apply(mi, name, tex, tint, values) or values       # the Megascans sets (fab_surfaces.py)
         for k, v in values.items():
             mel.set_material_instance_scalar_parameter_value(mi, k, float(v))
         assets.save_loaded_asset(mi)
@@ -333,9 +335,9 @@ def surround_materials():
                                                             Gravel=tex("Gravel040", "Color"), GravelNormal=tex("Gravel040", "NormalDX"), **more))
     road = ml.build_road_master("/Game/Materials/M_Road", white, flat)
     for name, (t, tile, tint, second, more) in ROADS.items():
-        out[name] = set_params(instance(name, road), dict(Albedo=tex(t, "Color"), NormalMap=tex(t, "NormalDX"), RoughnessMap=tex(t, "Roughness"),
+        out[name] = set_params(instance(name, road), fab_surfaces.road(name, dict(Albedo=tex(t, "Color"), NormalMap=tex(t, "NormalDX"), RoughnessMap=tex(t, "Roughness"),
                                                           Second=tex(second or t, "Color"), Grass=tex("Grass004", "Color"), TileSize=tile,
-                                                          BaseColor=tint, **more))
+                                                          BaseColor=tint, **more)))
     leaves = ml.build_foliage_master("/Game/Materials/M_Foliage", made["FoliageAtlas"])
     for name, more in LEAVES.items():
         out[name] = set_params(instance(name, leaves), dict(Atlas=made["FoliageAtlas"], **more))
@@ -549,7 +551,8 @@ def wave_material():
 
 
 def statue_material():
-    return ml.build_statue_master("/Game/Materials/M_Statue", unreal.load_asset("/Game/Textures/Marble021_4K-JPG_Color"), look="colosseum")
+    maps, colour = fab_surfaces.statue_maps()
+    return ml.build_statue_master("/Game/Materials/M_Statue", colour, look="colosseum_fx", maps=maps)
 
 
 def statue_meshes():
@@ -596,7 +599,18 @@ def place_landmarks(actors, rows):
     data = {d["name"]: d for d in json.load(open(os.path.join(ROOT, "reference", "surroundings.json")))["landmarks"]}
     for name, x, y, z, yaw in rows:
         d = data[name]
-        mesh = unreal.load_asset("/Game/Statues/" + d["statue"])
+        # its own copy of the arch figure with LOD 0 only: the packaged app traced its shadows against a coarser LOD
+        # than the one drawn (only the coarsest ray tracing LOD stays resident; ray tracing ignores the forced LOD),
+        # which left dark islands on the bronze. Costs the web about 150,000 triangles (scratchpad size100.md).
+        src, path = "/Game/Statues/" + d["statue"], "/Game/Statues/%s_%s" % (d["statue"], name.lower())
+        if not assets.does_asset_exist(path):
+            assets.duplicate_asset(src, path)
+        mesh = unreal.load_asset(path)
+        if mesh.get_num_lods() > 1:
+            # the commandlet has no editor subsystems registered: a plain instance does the same work
+            (unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem) or unreal.StaticMeshEditorSubsystem()).remove_lods(mesh)
+            assets.save_loaded_asset(mesh, False)
+        log("%s: %d LOD, %d triangles" % (path, mesh.get_num_lods(), mesh.get_num_triangles(0)))
         size = mesh.get_bounding_box()
         # the arch figure's own pedestal (statue_pedestal metres) is sunk into the landmark's base: the figure and
         # its round plinth make up statue_height, standing on the base's top
@@ -607,6 +621,8 @@ def place_landmarks(actors, rows):
         c = a.get_component_by_class(unreal.StaticMeshComponent)
         c.set_editor_property("mobility", unreal.ComponentMobility.STATIC)
         c.set_static_mesh(mesh)
+        # LOD 0 always: ray-traced shadows traced against another LOD than the one drawn left dark islands on the bronze
+        c.set_editor_property("forced_lod_model", 1)
         for i in range(c.get_num_materials()):
             c.set_material(i, unreal.load_asset("/Game/Materials/MI_Bronze"))
         log("%s: %s, %.1f m, scale %.1f" % (name, d["statue"], d["statue_height"], scale))
@@ -620,7 +636,8 @@ TORCH_FLAME = dict(Width=24.0, Height=40.0, USpan=0.62, EmissiveStrength=8.0, Fr
 # candela, radius (cm), shadows. Daylight is 4 lux here and the passages are dark, so the auto exposure opens
 # up on them: a torch is a small fraction of a candela, or the walls go orange. No shadows: ray-traced ones cost
 # 4-5 ms in the gate passage (bench gate_a, 2026-12); the radius keeps the light within a bay or two.
-TORCH_LIGHT = {"passage": (0.025, 300.0, False), "corridor": (0.025, 300.0, False), "gate": (0.025, 260.0, False)}
+TORCH_LIGHT = {"passage": (0.025, 300.0, False), "corridor": (0.025, 300.0, False), "gate": (0.025, 260.0, False),
+               "stair": (0.07, 650.0, False)}      # blender/access.lamps: stairwells, their doorways, the hypogeum
 TORCH_TILT = (45.0, 45.0, 0.0)      # the card's bounds as a box, not a slab (the Pantheon's CARD_TILT): roll, pitch, yaw
 
 
@@ -669,6 +686,9 @@ def place_torches(actors, slots):
                      ("soft_source_radius", 12.0), ("cast_shadows", shadows), ("volumetric_scattering_intensity", 0.0),
                      ("light_function_material", flicker), ("max_draw_distance", 4500.0), ("max_distance_fade_range", 1500.0)):
             lc.set_editor_property(p, v)
+        if s["kind"] == "stair":                # many and close together: no light function (a pass of its own per light), nearer cut-off
+            for p, v in (("light_function_material", None), ("max_draw_distance", 2500.0), ("max_distance_fade_range", 800.0)):
+                lc.set_editor_property(p, v)
     log("torches: %d flames and lights" % len(slots))
 
 
@@ -852,6 +872,7 @@ def main():
         sound.sound_assets()
     if "past" in WHAT or "ruin" in WHAT:
         mats = stone_materials()
+        statue_material()
         for state in ("past", "ruin"):
             if state in WHAT:
                 state_map(actors, state, mats)

@@ -26,6 +26,7 @@ import kit as K  # noqa: E402
 import ruin as R  # noqa: E402
 import surroundings as S  # noqa: E402
 import landmarks as L  # noqa: E402
+import access as A  # noqa: E402
 from kit import TAU, mesh, place  # noqa: E402
 from parts import (ARCHIVOLT, AXIAL, ENT_H, SECTORS, STAIRS, Pier, across, archivolt, band, facing, flights, inner, out_yaw,  # noqa: E402
                    outer, part, ring, under, vault, wall)
@@ -165,7 +166,12 @@ def corridors(bay, past, first=3, second=3):
             across(fl, f, [(v0, tops[s]), (s2 + .05, tops[s]), (s2 + .05, tops[s] + .15), (v0, tops[s] + .15)])
         elif past:                               # plastered ceilings under the timber gallery
             across(v, f, [(G.PIER_D, 31.0), (s1, 30.2), (s1, 30.4), (G.PIER_D, 31.2)])
-            across(v, f, [(t1, 28.95), (s2, 28.75), (s2, 28.9), (t1, 29.1)])
+            if bay in A.GALLERY_STAIRS:          # open over the stair's upper part (access.gallery_stair)
+                c, zc = 12.3, 28.95 - .2 * (12.3 - t1) / (s2 - t1)
+                across(v, f, [(t1, 28.95), (c, zc), (c, zc + .15), (t1, 29.1)])
+                across(v, f, [(c, zc), (s2, 28.75), (s2, 28.9), (c, zc + .15)], None, f.true(A.GALLERY_CUT, 13.1))
+            else:
+                across(v, f, [(t1, 28.95), (s2, 28.75), (s2, 28.9), (t1, 29.1)])
 
 
 def third_wall(bay):
@@ -345,10 +351,19 @@ def podium(bay):
         s.lathe([(0, 0), (.13, 0), (.10, 4.6), (0, 4.6)], 10)
         g = mesh("NetPole_Tip", "Gilded", joints=False, shared=True)
         g.lathe([(0, 4.6), (.15, 4.6), (.17, 4.75), (.10, 4.9), (.12, 5.0), (.06, 5.15), (0, 5.2)], 12)
-    if bay % 2 and not gate:
+    if bay % 2 and not gate and not A.over_hatch(*p(0, -1.6, 0)[:2]):     # none over the hypogeum stair's hatch
         q = p(0, -1.6, 0)
+        if bay in NET_POLE_SHIFT:                # off the west gate's axis, so the way out onto the sand is clear
+            t = G.PIERS[bay] + NET_POLE_SHIFT[bay] * (G.PIERS[bay] - G.PIERS[bay - 1])
+            q = (*G.cavea(t, -1.6)[:2], 0.0)
         place("NetPole", q)
         place("NetPole_Tip", q)
+
+
+# Net poles moved along the net line, in bays (negative: towards the lower pier numbers). The pole of bay 39 stood
+# 1 m off the west gate's axis, in the view of anyone coming out; it now stands on pier 38, matching pier 41's pole
+# on the gate's other side, and the pole of bay 37 moves half a bay to even out the spacing towards pier 35.
+NET_POLE_SHIFT = {39: -1.0, 37: -0.5}
 
 
 # the south box, where the emperor sits in the past view
@@ -435,7 +450,13 @@ def gallery(bay):
     col = front + .75
     w = part("GalleryWood", bay, "Wood", bevel=0.0, joints=False)
     m = part("GalleryStone", bay, "Marble", bevel=0.012, joints=False)
-    across(m, f, [(front, z - .5), (G.GALLERY_D, z - .5), (G.GALLERY_D, z), (front, z)])
+    if bay in A.GALLERY_STAIRS:                  # the stair from the third storey comes up behind the colonnade
+        c = G.CAVEA_D - .05
+        across(m, f, [(front, z - .5), (c, z - .5), (c, z), (front, z)])
+        across(m, f, [(c, z - .5), (G.GALLERY_D, z - .5), (G.GALLERY_D, z), (c, z)], None, f.true(A.GALLERY_CUT, 39.3))
+        A.gallery_stair(bay)
+    else:
+        across(m, f, [(front, z - .5), (G.GALLERY_D, z - .5), (G.GALLERY_D, z), (front, z)])
     for i in range(G.GALLERY_ROWS):
         d, top = G.GALLERY_D + i * G.ROW_D, z + (i + 1) * G.GALLERY_H
         w.prism([f(-f.w / 2, v, h) for v, h in ((d, top - .5), (d + G.ROW_D, top - .5), (d + G.ROW_D, top), (d, top))],
@@ -542,7 +563,8 @@ def arena_past():
     faces = [(0, 1 + j, 1 + (j + 1) % seg) for j in range(seg)]
     for i in range(rings - 1):
         p, q = 1 + i * seg, 1 + (i + 1) * seg
-        faces += [(p + j, q + j, q + (j + 1) % seg, p + (j + 1) % seg) for j in range(seg)]
+        faces += [(p + j, q + j, q + (j + 1) % seg, p + (j + 1) % seg) for j in range(seg)
+                  if not (i + 1 >= A.HATCH_RING and j in A.HATCH_SEG)]       # the hatch over the hypogeum stair
     m.solid(verts, faces)
     w = mesh("ArenaBoards", "Wood", bevel=0.0, joints=False)
     for u, v in TRAPS:
@@ -550,8 +572,27 @@ def arena_past():
             w.box(K.local, u - 1.0 + .25 * i + .006, u - .75 + .25 * i - .006, v - 1.0, v + 1.0, -.1, .055)
         for x0, x1, y0, y1 in ((-1.12, 1.12, -1.12, -1.01), (-1.12, 1.12, 1.01, 1.12), (-1.12, -1.01, -1.01, 1.01), (1.01, 1.12, -1.01, 1.01)):
             w.box(K.local, u + x0, u + x1, v + y0, v + y1, -.1, .07)
-    outline = [G.ellipse(a + .05, b + .05, TAU * j / 160) for j in range(160)]
-    w.prism([(x, y, -.45) for x, y in outline], [(x, y, -.12) for x, y in outline])
+    k = A.HATCH_RING / rings                     # the floor under the sand, open over the hypogeum stair
+    inside = [G.ellipse(a * k, b * k, TAU * j / seg) for j in range(seg)]
+    w.prism([(x, y, -.45) for x, y in inside], [(x, y, -.12) for x, y in inside])
+    edge = [G.ellipse(a + .05, b + .05, TAU * j / seg) for j in range(seg)]
+    for j in range(seg):
+        if j not in A.HATCH_SEG:
+            q = [inside[j], inside[(j + 1) % seg], edge[(j + 1) % seg], edge[j]]
+            w.prism([(x, y, -.45) for x, y in q], [(x, y, -.12) for x, y in q])
+    for i in range(len(A.HATCH_SEG) + 1):        # timber kerb round the opening
+        j = A.HATCH_SEG[0] + i
+        x, y = inside[j % seg]
+        w.box(K.local, x - .08, x + .08, y - .08, y + .08, -.45, .10)
+    # a timber sill over the opening's east edge, where the visitor steps from the stair's landing onto the sand: the sand's
+    # bare edge (3-5 cm above the landing) caught the walk
+    (x0, y0), (x1, y1) = inside[A.HATCH_SEG[0]], edge[A.HATCH_SEG[0]]
+    k = math.hypot(x1 - x0, y1 - y0)
+    nx, ny = -(y1 - y0) / k * .25, (x1 - x0) / k * .25
+    q = [(x0 - nx, y0 - ny), (x1 - nx, y1 - ny), (x1 + nx, y1 + ny), (x0 + nx, y0 + ny)]      # anticlockwise
+    # its top a gentle ramp (6 degrees), flush with the landing on the west (+n) side and with the sand on the east: a flat
+    # 7 cm top left 3-7 cm lips that the walk probe's floor sweep started inside (walks at y 20.5 and 20.8 stopped there)
+    w.prism([(x, y, -.12) for x, y in q], [(x, y, z) for (x, y), z in zip(q, (.05, .05, .005, .005))])
 
 
 def ground(bay):
@@ -588,10 +629,13 @@ def build_past():
         boundary_stones(bay)
     awning()
     arena_past()
+    R.cellars(past=True)             # the hypogeum under the floor, and the stair down to it
+    A.hypogeum_stair(True)
     import festive                   # a day of games: festoons, hangings, banners (reference/festive.md)
     festive.build()
     import torches                   # iron cressets in the gate passages and corridors (flames and lights in Unreal)
     torches.build()
+    A.lamps()                        # the stairwells, their doorways and the hypogeum
     S.build("past")
 
 

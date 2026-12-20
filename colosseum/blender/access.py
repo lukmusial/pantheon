@@ -1,0 +1,178 @@
+"""Ways up and down for the visitor on foot (reference/dimensions.md, "Stairs").
+
+Both states: a stair into the hypogeum along the arena's north edge, in the ring corridor behind the outer cellar
+wall. In 130 AD it comes up through a railed hatch in the arena floor at the edge (blender/build_colosseum.arena_past
+leaves the opening); in the ruin its top landing reaches over the broken cellar wall to the passage behind the
+podium. 130 AD only: stairs from the third-storey inner corridor up to the timber gallery (summum maenianum in
+ligneis), through an opening in its floor. Ruin only, modern steel stairs as visitors use today: from the
+second-storey terrace to the third storey of the standing north side, and from the deck onto the podium's rebuilt
+marble seats. Risers 0.18-0.23 m (the visitor steps up 0.45 m); treads 0.27-0.33 m.
+"""
+
+import math
+
+import grid as G
+import kit as K
+from kit import mesh
+from parts import inner, outer, part
+
+TAU = 2 * math.pi
+CELLAR = -6.2
+# the hypogeum stair: x of its foot and its top, and its tread across the ring corridor (d from the arena's edge)
+HYPO_X = (7.05, 16.5)
+HYPO_D = (-2.35, -0.40)
+HYPO_STEPS = 35
+# the arena floor's opening over it (130 AD): sand rings 41-46 of 46, segments 39-48 of 220 (arena_past)
+HATCH_RING, HATCH_SEG = 41, range(39, 49)
+GALLERY_STAIRS = (9, 29, 49, 69)          # 130 AD: odd bays, between the doorways of their even neighbours (choice)
+GALLERY_CUT = -1.50                       # true metres from the bay's middle: the ceiling and the gallery floor open beyond it
+GALLERY_V = (12.40, 13.80)                # the flight's strip in the inner corridor, outer frame
+UPPER_STAIR_BAY = 10                      # ruin: standing, uncovered, even (a doorway in the third storey)
+
+
+def edge_y(x, d):
+    """y > 0 of the arena's edge pushed out by d (the ellipse family of grid.cavea, close enough at the arena)."""
+    a, b = G.ARENA[0] + d, G.ARENA[1] + d
+    return b * math.sqrt(max(0.0, 1 - (x / a) ** 2))
+
+
+def over_hatch(x, y):
+    """True where a point inside the arena's edge lies over the 130 AD hatch's segments (the net poles there stand on air)."""
+    j = math.atan2(y / G.ARENA[1], x / G.ARENA[0]) % TAU * 220 / TAU
+    return y > 0 and HATCH_SEG[0] <= j < HATCH_SEG[-1] + 1
+
+
+def flight(m, f, along, a0, a1, w0, w1, z0, z1, n, thick=.32):
+    """n steps from z0 (the floor at a0) up to z1 (the last tread, ending at a1); along "u" or "v"; w0-w1 across."""
+    for i in range(n):
+        z = z0 + (z1 - z0) * (i + 1) / n
+        lo, hi = sorted((a0 + (a1 - a0) * i / n, a0 + (a1 - a0) * (i + 1) / n))
+        if along == "u":
+            m.box(f, lo, hi, w0, w1, max(z0 - .05, z - thick), z)
+        else:
+            m.box(f, w0, w1, lo, hi, max(z0 - .05, z - thick), z)
+
+
+def rail(m, pts, posts=True):
+    """Posts and two bars along a polyline of (x, y, z) floor points."""
+    if posts:
+        for x, y, z in pts:
+            m.box(K.local, x - .04, x + .04, y - .04, y + .04, z, z + 1.05)
+    for h in (.55, 1.0):
+        m.tube([(x, y, z + h) for x, y, z in pts], .03, 6)
+
+
+def hypogeum_stair(past):
+    """From the cellar floor up to the arena's level, rising eastwards along the north edge."""
+    m = mesh("AccessHypogeum", "Wood" if past else "DeckBoards", joints=False)
+    (x0, x1), (d0, d1), n = HYPO_X, HYPO_D, HYPO_STEPS
+    for i in range(n):
+        z = CELLAR + -CELLAR * (i + 1) / n
+        a, b = x0 + (x1 - x0) * i / n, x0 + (x1 - x0) * (i + 1) / n
+        ya, yb = edge_y((a + b) / 2, d0), edge_y((a + b) / 2, d1)
+        m.box(K.local, a, b, ya, yb, max(CELLAR, z - .32), z)
+    # the top landing; in the ruin it reaches over the broken cellar wall to the kerb of the passage
+    outer_d = d1 if past else -.05
+    for a, b in ((x1, x1 + .8), (x1 + .8, x1 + 1.6), (x1 + 1.6, x1 + 2.2)):
+        m.box(K.local, a, b, edge_y((a + b) / 2, d0), edge_y((a + b) / 2, outer_d), -.30, 0.0)
+    r = mesh("AccessHypogeumRail", "Wood" if past else "Steel", joints=False)
+    if past:                                   # round the hatch: along its inner side and across its deep end
+        s = [HATCH_SEG[0] + k for k in range(len(HATCH_SEG) + 1)]
+        k = HATCH_RING / 46
+        pts = [(*G.ellipse(G.ARENA[0] * k, G.ARENA[1] * k, TAU * j / 220), .03) for j in s]
+        x, y = G.ellipse(*G.ARENA, TAU * s[-1] / 220)
+        rail(r, pts + [(x, y - .25, .03)])
+    else:                                      # a handrail on the open side, following the flight
+        xs = [x0 + (x1 - x0) * i / 7 for i in range(8)]
+        rail(r, [(x, edge_y(x, d0 + .08), CELLAR + -CELLAR * (x - x0) / (x1 - x0)) for x in xs])
+
+
+def gallery_stair(bay):
+    """130 AD: from the third-storey inner corridor (23.20) up to the gallery's floor (29.40) in the next bay."""
+    f = outer(bay)
+    v = sum(GALLERY_V) / 2
+    m = part("Floors", bay, "Floor", joints=1.0)
+    flight(m, f, "u", f.true(-4.5, v), f.true(2.86, v), *GALLERY_V, G.FLOORS[2], G.GALLERY_Z, 27)
+
+
+def upper_stair(sill):
+    """Ruin: three steel flights in the open terrace bay up to the third-storey doorway, then steps down inside."""
+    bay, f = UPPER_STAIR_BAY, inner(UPPER_STAIR_BAY)
+    m = part("AccessSteps", bay, "DeckBoards", joints=False)
+    s = part("AccessSteel", bay, "Steel", joints=False)
+    t = lambda u: f.true(u, 30.0)               # noqa: E731
+    z0, rise = G.FLOORS[1], (sill - G.FLOORS[1]) / 3
+    za, zb = z0 + rise, z0 + 2 * rise
+    flight(m, f, "v", 27.0, 33.2, t(.85), t(1.85), z0, za, 22)          # out
+    flight(m, f, "v", 33.2, 27.0, t(-1.85), t(-.85), za, zb, 22)        # back in
+    flight(m, f, "v", 27.0, 33.2, t(-.5), t(.5), zb, sill, 22)          # out again, on the middle line
+    for u0, u1, d0, d1, z in ((-1.85, 1.85, 33.2, 34.4, za), (-1.85, .5, 25.8, 27.0, zb), (-.6, .6, 33.2, 36.75, sill)):
+        m.box(f, t(u0), t(u1), d0, d1, z - .25, z)
+        for u in (u0 + .1, u1 - .1):            # posts down to the terrace
+            for d in (d0 + .1, d1 - .1):
+                s.box(f, t(u) - .05, t(u) + .05, d - .05, d + .05, z0, z - .25)
+    rail(s, [f(t(.6), d, sill) for d in (33.2, 35.0, 36.7)])
+    rail(s, [f(t(-.6), d, sill) for d in (33.2, 35.0, 36.7)])
+    o = outer(bay)                              # inside the doorway: down to the corridor floor
+    v0 = G.THIRD + .05
+    n = max(2, round((sill - G.FLOORS[2]) / .2))
+    for k in range(n - 1):
+        z = sill - (sill - G.FLOORS[2]) * (k + 1) / n
+        m.box(o, o.true(-.7, v0), o.true(.7, v0), v0 - .3 * (k + 2), v0 - .3 * (k + 1), G.FLOORS[2], z)
+    m.box(o, o.true(-.7, v0), o.true(.7, v0), v0 - .3, v0 + .02, G.FLOORS[2], sill)
+
+
+def podium_stair(bay, top):
+    """Ruin: from the deck up over the passage onto the podium's crust, beside the rebuilt seats."""
+    f = inner(bay)
+    m = part("AccessSteps", bay, "DeckBoards", joints=False)
+    s = part("AccessSteel", bay, "Steel", joints=False)
+    e = f.true(.65, 0.0)
+    n = max(3, round((top - .06) / .19))
+    flight(m, f, "v", -3.0, 2.65, -e, e, .06, top, n)
+    zs = [.06 + (top - .06) * (d + 3.0) / 5.65 for d in (-3.0, -.8, 1.4, 2.65)]
+    for side in (-1, 1):
+        rail(s, [f(side * f.true(.7, d), d, z) for d, z in zip((-3.0, -.8, 1.4, 2.65), zs)])
+    # a deck over the ragged crust (not walkable on its own) to the first row of the rebuilt seats
+    h, w = top + .08, f.true(1.2, 4.0)
+    m.box(f, -w, w, 2.65, 5.6, h - .2, h)
+    for side in (-1, 1):
+        rail(s, [f(side * w, d, h) for d in (2.65, 4.1, 5.6)])
+
+
+def lamps():
+    """130 AD: cressets (torches.add) that light the double flights, mark their doorways in the ground-floor corridor,
+    and light the foot of the gallery stairs and the hypogeum. Like the gate passages' torches, our assumption for a day
+    of games: the stairwells under the cavea had little daylight and visitors could not find them (play test)."""
+    import torches as T
+    from parts import STAIRS, Pier
+    rise, n, d0, d1 = G.FLOORS[1] / 2, 29, 25.2, G.CAVEA_D - G.THIRD_T - .2
+    run = (d1 - d0) / n
+
+    def on(name, f, u, v, z, du):
+        a, b = f(u, v, z), f(u + du, v, z)
+        T.add(name, "stair", a, b[0] - a[0], b[1] - a[1])
+
+    for bay in STAIRS:
+        f = inner(bay)
+        e = f.true(f.width(30.0) / 2 - .45, 30.0)
+        d = 34.6                                 # the up flight towards the arena, a few steps above its foot
+        on("Stair_%d_Foot" % bay, f, -e, d, rise * (int((d1 - d) / run) + 1) / n, 1.0)
+        on("Stair_%d_Landing" % bay, f, -e, 23.6, rise, 1.0)
+        d = 28.6                                 # the flight back out to the second floor, low and near its top
+        on("Stair_%d_Mid" % bay, f, e, d, rise + rise * (int((d - d0) / run) + 1) / n, -1.0)
+        d = 32.4
+        on("Stair_%d_Top" % bay, f, e, d, rise + rise * (int((d - d0) / run) + 1) / n, -1.0)
+        p = Pier(G.at, bay)                      # the corridor beside the flights' doorway
+        x, y, _ = p(0.0, G.THIRD, 0.0)
+        T.add("Stair_%d_Door" % bay, "stair", (x, y, 0.0), -p.dx, -p.dy)
+    for bay in GALLERY_STAIRS:                   # on the second wall's pier across the corridor from the flight's foot
+        p = Pier(G.at, bay - 1)
+        x, y, _ = p(0.0, G.SECOND + G.SECOND_T, 0.0)
+        T.add("Gallery_%d_Foot" % bay, "stair", (x, y, G.FLOORS[2]), p.dx, p.dy)
+    # the hypogeum: beside the stair on the outer wall of the ring corridor, and along the middle corridor
+    for name, x, z in (("HypoStairFoot", 6.2, CELLAR), ("HypoStairMid", 11.0, CELLAR * (1 - (11.0 - HYPO_X[0]) / (HYPO_X[1] - HYPO_X[0])))):
+        T.add(name, "stair", (x, edge_y(x, HYPO_D[1] + .25), z), 0.0, -1.0)
+    for i, x in enumerate((-27.0, -21.0, -14.0, -7.0, 0.0, 7.0, 14.0, 21.0, 27.0)):
+        side = 1 if i % 2 else -1                # about every 7 m, on alternate sides of the middle corridor
+        T.add("Hypo_%d_%s" % (i, "N" if side > 0 else "S"), "stair", (x, side * 2.0, CELLAR), 0.0, -side)
