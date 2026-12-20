@@ -5,7 +5,7 @@
 #
 # "none" skips the bake, e.g. pantheon/tools/web_build.sh none usage,shaft,save re-tunes the baked level.
 # 1. web_level.py copies /Game/Maps/Pantheon to /Game/Web/PantheonWeb and sets it up for baked light
-#    (steps: PANTHEON_WEB_STEPS, default copy,meshes,lights,usage,save; "bake" alone skips this step).
+#    (steps: PANTHEON_WEB_STEPS, default copy,meshes,paintings,slim,lights,fog,usage,save; "bake" alone skips this step).
 # 2. ResavePackages -buildlighting -buildreflectioncaptures bakes it with Lightmass, captures the reflection
 #    captures and saves the map and its built data.
 # Both editor runs allow static lighting for that run only (the Mac project keeps it off). -messaging is
@@ -18,7 +18,7 @@ ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 UE="${UE_ROOT:-/Users/Shared/Epic Games/UE_5.9}/Engine/Binaries/Mac/UnrealEditor-Cmd"
 PROJECT="$ROOT/pantheon/ue/Pantheon/Pantheon.uproject"
 QUALITY=${1:-Production}
-STEPS=${2:-${PANTHEON_WEB_STEPS:-copy,meshes,lights,usage,save}}
+STEPS=${2:-${PANTHEON_WEB_STEPS:-copy,meshes,paintings,slim,lights,fog,usage,save}}
 LOCK=${PANTHEON_LOCK:-/private/tmp/claude-501/s/883446729817/scratchpad/mono/pantheon.lock}
 LOGS="$ROOT/pantheon/dist/web/logs"
 STATIC="-ini:Engine:[/Script/Engine.RendererSettings]:r.AllowStaticLighting=True"

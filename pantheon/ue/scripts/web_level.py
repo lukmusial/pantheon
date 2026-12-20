@@ -24,9 +24,13 @@ then bake the light (tools/web_build.sh does both):
     UnrealEditor-Cmd ... -run=ResavePackages -buildlighting -quality=Production -map=/Game/Web/PantheonWeb \
         -AllowCommandletRendering "-ini:Engine:[/Script/Engine.RendererSettings]:r.AllowStaticLighting=True"
 
-PANTHEON_WEB_STEPS (default copy,meshes,lights,usage,save) picks steps ("usage,shaft,save" changes the
+PANTHEON_WEB_STEPS (default copy,meshes,paintings,slim,lights,fog,usage,save) picks steps ("usage,shaft,save" changes the
 materials' usage flags and the shaft on the baked level without a new bake); PANTHEON_WEB_LMSCALE scales every
-lightmap resolution (default 1.0); PANTHEON_WEB_SHAFT is the shaft's brightness. Re-run after the Mac level or its meshes change.
+lightmap resolution (default 1.0); PANTHEON_WEB_SHAFT is the shaft's brightness; PANTHEON_WEB_SIMPLIFY the
+tolerance (cm) the dense mesh copies are simplified to (default 0.1, 0 keeps them whole); PANTHEON_WEB_FOG_START
+where the height fog starts (cm, default 4500; "fog,save" changes it on the baked level without a new bake). PANTHEON_WEB_UNWRAP
+(xatlas or patch), PANTHEON_WEB_UNWRAP_ALL and PANTHEON_WEB_GUTTER pick how the lightmap UVs are made (see web_geometry);
+PANTHEON_WEB_DOME_FILL the baked fill light under the dome (cd, 0 for none; see dome_fill). Re-run after the Mac level or its meshes change.
 """
 
 import math
@@ -38,9 +42,20 @@ SRC_MAP = "/Game/Maps/Pantheon"
 WEB_MAP = "/Game/Web/PantheonWeb"
 MESH_DIR = "/Game/Web/Meshes"
 SHAFT_MAT = "/Game/Web/M_WebShaft"
-STEPS = os.environ.get("PANTHEON_WEB_STEPS", "copy,meshes,lights,usage,save").split(",")
+STEPS = os.environ.get("PANTHEON_WEB_STEPS", "copy,meshes,paintings,slim,lights,fog,usage,save").split(",")
+# where the height fog starts (cm from the eye): past the rotunda's 43 m, so the interior views are clear of it
+FOG_START = float(os.environ.get("PANTHEON_WEB_FOG_START", "4500"))
 LMSCALE = float(os.environ.get("PANTHEON_WEB_LMSCALE", "1.0"))
-SHAFT = float(os.environ.get("PANTHEON_WEB_SHAFT", "0.004"))
+SHAFT = float(os.environ.get("PANTHEON_WEB_SHAFT", "0.0025"))
+# web copies above SIMPLIFY_MIN_TRIS triangles are simplified to SIMPLIFY_TOL cm (0 turns it off)
+SIMPLIFY_TOL = float(os.environ.get("PANTHEON_WEB_SIMPLIFY", "0.1"))
+SIMPLIFY_MIN_TRIS = 5000
+# how channel 1 is unwrapped: "xatlas" (default) or "patch" (Geometry Script's patch builder); PANTHEON_WEB_UNWRAP_ALL=1
+# (default) unwraps every web copy, not only those whose channel 0 is empty (the lightmap UVs the mesh build makes
+# from channel 0 overlap where the texture UVs are mirrored or stacked)
+UNWRAP = os.environ.get("PANTHEON_WEB_UNWRAP", "xatlas")
+UNWRAP_ALL = os.environ.get("PANTHEON_WEB_UNWRAP_ALL", "1") == "1"
+GUTTER = max(1, int(os.environ.get("PANTHEON_WEB_GUTTER", "2")))
 
 assets = unreal.EditorAssetLibrary
 actors_sub = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
@@ -51,8 +66,19 @@ def log(msg):
     unreal.log_warning("WEBLEVEL " + msg)
 
 
+# lightmaps where the eye never comes close: the city round the forecourt (seen from 20 m and more, over 450 m),
+# the ground beyond it, the roofs, and the dark recesses and blockers behind the city's openings
+LM_FIXED = {"Forecourt_City_Red": 256, "Forecourt_City_Ochre": 256, "Forecourt_City_Cream": 256,
+            "Forecourt_City_Brick": 256, "Ground": 256, "Forecourt_Roofs": 512, "Forecourt_Void": 64,
+            "Forecourt_Blockers": 32,
+            # the coffers: at 512 (from its size) each coffer had a few texels and the dome read flat (sheet_06)
+            "Dome_Inner": 2048}
+
+
 def lightmap_resolution(mesh):
-    """Power of two from the mesh's largest extent: about 16 texels a metre, 32 to 1024."""
+    """Power of two from the mesh's largest extent: about 16 texels a metre, 32 to 1024 (LM_FIXED for some)."""
+    if mesh.get_name() in LM_FIXED:
+        return LM_FIXED[mesh.get_name()]
     b = mesh.get_bounding_box()
     ext = max(b.max.x - b.min.x, b.max.y - b.min.y, b.max.z - b.min.z) / 100.0
     want = max(32.0, min(1024.0, ext * 16.0 * LMSCALE))
@@ -78,7 +104,7 @@ def web_mesh(src):
     lib = mesh_lib()
     m.set_editor_property("light_map_coordinate_index", 1)
     m.set_editor_property("light_map_resolution", res)
-    unwrapped = uv0_is_empty(m) and unwrap_lightmap_uvs(m, res)
+    unwrapped = web_geometry(m, res, UNWRAP_ALL or uv0_is_empty(m))
     if unwrapped:
         BOXED.append(m.get_name())
     # generated lightmap UVs in channel 1, packed (and padded) for this resolution
@@ -99,6 +125,12 @@ def web_mesh(src):
 
 
 BOXED = []
+# meshes whose triangles face away from the rotunda's centre (3002 of 3007 sampled on Dome_Inner, all of
+# Gilded_Rosettes): seen from inside only through their two-sided materials. Lightmass lights the front side,
+# which faces the outer shell, so the coffers baked black (lum.py w08 .04 against the Mac's .32, and no brighter
+# with a 40 000 cd light under the dome); the web copies are turned inside out (triangles and normals)
+FLIP_INWARD = ("Dome_Inner", "Gilded_Rosettes")
+SIMPLIFIED = []
 
 
 def uv0_is_empty(m):
@@ -114,10 +146,27 @@ def uv0_is_empty(m):
     return True
 
 
-def unwrap_lightmap_uvs(m, res):
-    """The stone meshes are textured in world space (triplanar), so their UV channel 0 is all zero, and the
-    lightmap UVs the mesh build makes from channel 0 collapse to one point: the bake came out black. For those,
-    unwrap channel 1 here (Geometry Script's patch builder, then packed with padding for the lightmap's size);
+def simplify(m, dm):
+    """Thin out a dense web copy to a geometric tolerance of SIMPLIFY_TOL cm (1 mm by default): the architecture
+    meshes are not Nanite, and their full density (Dome_Inner 746 000 triangles) was most of the web download,
+    since each mesh also cooks its complex collision from the same triangles. At 1 mm Dome_Inner keeps 105 000.
+    Hard edges and UV seams are kept (the simplifier's defaults)."""
+    q = unreal.GeometryScript_MeshQueries
+    before = q.get_num_triangle_i_ds(dm)
+    if SIMPLIFY_TOL <= 0 or before < SIMPLIFY_MIN_TRIS:
+        return dm, False
+    dm = unreal.GeometryScript_MeshSimplification.apply_simplify_to_tolerance(
+        dm, SIMPLIFY_TOL, unreal.GeometryScriptSimplifyMeshOptions())
+    after = q.get_num_triangle_i_ds(dm)
+    SIMPLIFIED.append((m.get_name(), before, after))
+    return dm, after < before
+
+
+def web_geometry(m, res, unwrap):
+    """Simplify the web copy (see simplify) and, where unwrap is set, give it its own lightmap UVs; returns True
+    when it unwrapped. The stone meshes are textured in world space (triplanar), so their UV channel 0 is all zero,
+    and the lightmap UVs the mesh build makes from channel 0 collapse to one point: the bake came out black. For
+    those (and, with UNWRAP_ALL, every copy) unwrap channel 1 here (XAtlas, then packed with padding for the lightmap's size);
     the build then keeps it (no generated lightmap UVs). Needs the GeometryScripting plugin, which web_build.sh
     enables for its own run only."""
     gs_uv, gs_asset = unreal.GeometryScript_UVs, unreal.GeometryScript_AssetUtils
@@ -128,21 +177,40 @@ def unwrap_lightmap_uvs(m, res):
     if outcome != unreal.GeometryScriptOutcomePins.SUCCESS:
         log("mesh %s: could not read it for the unwrap" % m.get_name())
         return False
+    dm, simplified = simplify(m, dm)
+    if m.get_name() in FLIP_INWARD:
+        dm = unreal.GeometryScript_Normals.flip_normals(dm)
+        simplified = True   # changed: written back below
+    if not unwrap and not simplified:
+        return False
+    if not unwrap:
+        write_geometry(m, dm, False)
+        return False
     dm = gs_uv.set_num_uv_sets(dm, 2)
-    ext = m.get_bounds().box_extent
-    if ext.z < 0.02 * max(ext.x, ext.y):
-        # flat (the paving, the ground): one top-down projection; a patch unwrap of the 160 000-vertex
-        # paving packs into specks and its lightmap came out black
-        dm = gs_uv.set_mesh_u_vs_from_planar_projection(dm, 1, unreal.Transform(), unreal.GeometryScriptMeshSelection())
-    else:
+    if UNWRAP == "patch":
         dm = gs_uv.auto_generate_patch_builder_mesh_u_vs(dm, 1, unreal.GeometryScriptPatchBuilderOptions())
+    else:
+        # XAtlas: charts that never overlap (the earlier top-down projection of the flat meshes put their side
+        # and bottom faces on the top's texels, and the patch builder's islands overlapped too: the bake log
+        # flagged 51 meshes, and the dome and the paving came out black)
+        dm = gs_uv.auto_generate_x_atlas_mesh_u_vs(dm, 1, unreal.GeometryScriptXAtlasOptions())
     pack = unreal.GeometryScriptRepackUVsOptions()
-    pack.set_editor_property("target_image_width", int(res))
+    # packed for res / GUTTER texels: the gaps between islands (one texel of the packing size) come out GUTTER
+    # texels wide in the lightmap; with one, the bake still flagged the meshes with many small charts (the aediculae,
+    # Attic_Wall, Drum_Outer) as overlapping
+    pack.set_editor_property("target_image_width", max(16, int(res) // GUTTER))
     dm = gs_uv.repack_mesh_u_vs(dm, 1, pack)
+    return write_geometry(m, dm, True)
+
+
+def write_geometry(m, dm, unwrapped):
+    """Write the dynamic mesh back to the web copy's LOD 0 (source model)."""
+    gs_asset = unreal.GeometryScript_AssetUtils
     write = unreal.GeometryScriptCopyMeshToAssetOptions()
-    # generate_lightmap_u_vs off: the build would otherwise remake channel 1 from the empty channel 0
+    # generate_lightmap_u_vs off where channel 1 was unwrapped: the build would otherwise remake it from the empty
+    # channel 0 (the LOD build settings in web_mesh say the same)
     for k, v in (("enable_recompute_normals", False), ("enable_recompute_tangents", False), ("emit_transaction", False),
-                 ("generate_lightmap_u_vs", False)):
+                 ("generate_lightmap_u_vs", not unwrapped)):
         try:
             write.set_editor_property(k, v)
         except Exception:  # noqa: BLE001
@@ -176,11 +244,18 @@ def convert_meshes():
     for a, c in mesh_actors():
         mesh = c.get_editor_property("static_mesh")
         path = mesh.get_path_name()
+        name = mesh.get_name()
+        if name.startswith("Invader_"):
+            # the hidden invader mosaics keep their Mac meshes: the Monuments plugin finds them in the level by
+            # mesh path (/Game/Architecture/Invader_*, PantheonGameMode.cpp); small, movable, no lightmap
+            if path.startswith("/Game/Web/Meshes/"):
+                c.set_static_mesh(unreal.load_asset("/Game/Architecture/%s" % name))
+            c.set_editor_property("mobility", unreal.ComponentMobility.MOVABLE)
+            continue
         if is_nanite(mesh) or not path.startswith(("/Game/Architecture/", "/Game/Web/Meshes/")):
             # statues, capitals and anything else: movable, lit by the volumetric lightmap
             c.set_editor_property("mobility", unreal.ComponentMobility.MOVABLE)
             continue
-        name = mesh.get_name()
         if name not in done:
             src = mesh
             if path.startswith("/Game/Web/Meshes/"):
@@ -193,7 +268,10 @@ def convert_meshes():
         # here the baked sun lights the oculus patch and its bounce, so every static mesh takes channel 0 as well
         c.set_editor_property("lighting_channels", unreal.LightingChannels(channel0=True, channel1=True, channel2=False))
     fix_lightmap_index([m for m, _ in done.values()])
-    log("meshes: %d with lightmap UVs (%d unwrapped, UV 0 empty), %.1f M lightmap texels" % (len(done), len(BOXED), total / 1e6))
+    if SIMPLIFIED:
+        b, a = sum(x[1] for x in SIMPLIFIED), sum(x[2] for x in SIMPLIFIED)
+        log("meshes: %d simplified to %.2f cm, %d to %d triangles" % (len(SIMPLIFIED), SIMPLIFY_TOL, b, a))
+    log("meshes: %d with lightmap UVs (%d unwrapped), %.1f M lightmap texels" % (len(done), len(BOXED), total / 1e6))
 
 
 def fix_lightmap_index(meshes):
@@ -292,9 +370,14 @@ def set_lights():
             ("cast_cloud_shadows", False)))
     sky = find("SkyLight")
     if sky:
-        set_props(sky.get_component_by_class(unreal.SkyLightComponent), (
+        sc = sky.get_component_by_class(unreal.SkyLightComponent)
+        # bake 5 (sheet_06): the interior as bright as the Mac's on average but blue-grey all over, the baked sky
+        # through the oculus outweighing the warm bounce of the spot; PANTHEON_WEB_SKY scales the sky light (0.6 then;
+        # back to 1.0 since the blue-grey turned out to be the unshadowed height fog, see set_fog)
+        set_props(sc, (
             ("real_time_capture", False),
-            ("mobility", unreal.ComponentMobility.STATIC)))
+            ("mobility", unreal.ComponentMobility.STATIC),
+            ("intensity", sc.get_editor_property("intensity") * float(os.environ.get("PANTHEON_WEB_SKY", "1.0")))))
     shaft = find("OculusShaft")
     if shaft:
         # The Mac interior is lit by this spot (on Jupiter and the floor in front of him) and Lumen's bounce
@@ -321,7 +404,7 @@ def set_lights():
         set_props(spot, (
             ("mobility", unreal.ComponentMobility.STATIC),
             ("cast_shadows", True),
-            ("indirect_lighting_intensity", float(os.environ.get("PANTHEON_WEB_SPOT_GI", "1.0")))))
+            ("indirect_lighting_intensity", float(os.environ.get("PANTHEON_WEB_SPOT_GI", "1.6")))))
         for a in actors_sub.get_all_level_actors():
             for c in a.get_components_by_class(unreal.PrimitiveComponent):
                 if c.get_editor_property("mobility") == unreal.ComponentMobility.MOVABLE and a.get_actor_label() != "WebShaft":
@@ -364,16 +447,53 @@ def set_lights():
         # the cylinder's axis is local Z: point it back up the sun line
         a.set_actor_rotation(unreal.MathLibrary.make_rot_from_z(unreal.Vector(0.0, -0.524, 0.852)), False)
         a.set_actor_scale3d(unreal.Vector(diameter / 100.0, diameter / 100.0, length / 100.0))
+    dome_fill()
     world = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_world()
     ws = world.get_world_settings()
     lm = ws.get_editor_property("lightmass_settings")
     set_props(lm, (("num_indirect_lighting_bounces", 4), ("num_sky_lighting_bounces", 2),
                    ("indirect_lighting_quality", 2.0), ("indirect_lighting_smoothness", 0.8),
                    ("environment_color", unreal.Color(0, 0, 0, 255)),
-                   ("volumetric_lightmap_detail_cell_size", 100.0)))
+                   # 200 (the default): at 100 the volumetric lightmap was 17 MB raw of the download
+                   ("volumetric_lightmap_detail_cell_size", 200.0)))
     ws.set_editor_property("lightmass_settings", lm)
     set_props(ws, (("force_no_precomputed_lighting", False),))
     log("lights set")
+
+
+
+# the dome fill's intensity (cd; 0: none) and its height (cm above the rotunda floor, on the rotunda's axis)
+DOME_FILL = float(os.environ.get("PANTHEON_WEB_DOME_FILL", "500"))
+DOME_FILL_Z = 150.0
+
+
+def dome_fill():
+    """A baked spot light at the rotunda's centre, pointing up, for part of the light Lumen's bounce gives the Mac's
+    rotunda and dome: the baked bounce of the oculus spot leaves the interior at about 0.6 of the Mac's brightness
+    (lum.py, bake 9). Static and shadowed, so the coffer ribs shade the recesses from below the way a bounce from
+    the floor does; it costs nothing at run time. 40 000 cd blew the walls out (bake 11); with the dome turned
+    inward (FLIP_INWARD) 4000 cd still left the interior over three times the Mac's brightness (bake 12)."""
+    old = find("WebDomeFill")
+    if old:
+        actors_sub.destroy_actor(old)
+    if DOME_FILL <= 0:
+        return
+    loc = unreal.Vector(0.0, 0.0, DOME_FILL_Z)   # the rotunda's axis (the oculus is at 0, 0, 4300)
+    fill = actors_sub.spawn_actor_from_class(unreal.SpotLight, loc, unreal.Rotator(roll=0.0, pitch=90.0, yaw=0.0))
+    fill.set_actor_label("WebDomeFill")
+    set_props(fill.get_component_by_class(unreal.SpotLightComponent), (
+        ("mobility", unreal.ComponentMobility.STATIC),
+        ("intensity_units", unreal.LightUnits.CANDELAS),
+        ("intensity", DOME_FILL),
+        ("light_color", unreal.Color(r=255, g=244, b=228, a=255)),   # the warm stone's bounce
+        ("attenuation_radius", 6000.0),
+        ("inner_cone_angle", 40.0),
+        ("outer_cone_angle", 75.0),
+        ("source_radius", 400.0),
+        ("cast_shadows", True),
+        ("indirect_lighting_intensity", 1.0),
+        ("lighting_channels", unreal.LightingChannels(channel0=True, channel1=False, channel2=False))))
+    log("dome fill: %.0f cd at z %.0f" % (DOME_FILL, DOME_FILL_Z))
 
 
 def set_usage():
@@ -405,6 +525,120 @@ def set_usage():
     log("materials: %d base materials on static meshes, %d saved with the static lighting usage" % (len(seen), marked))
 
 
+PAINT_DIR = "/Game/Web/Paintings"
+
+
+def web_texture(tex):
+    """The web copy of a painting texture, stretched to powers of two. The paintings' sizes are not powers of two
+    (the 16 tabernacle panels are 775 x 1000), so they cooked without mips, and as 775 is no multiple of 4, as
+    uncompressed BGRA8 (3.1 MB each; on the web the BC formats need whole 4 x 4 blocks). Stretched, the copy has
+    mips, compresses as BC and is capped by the Wasm device profile like any world texture (1024). The originals
+    are imported with the EditorIcon compression (uncompressed BGRA8), so the copy also gets the default (BC)
+    compression: with EditorIcon kept, the stretched copies with mips were 3.5 MB each in the dev7 download.
+    The friezes (3000 x 160) are left as they are: their power-of-two size would be capped to a quarter of their width."""
+    w, h = tex.blueprint_get_size_x(), tex.blueprint_get_size_y()
+    if "Frieze" in tex.get_name() or (w and h and max(w, h) > 4 * min(w, h)):
+        return None
+    dest = "%s/%s" % (PAINT_DIR, tex.get_name())
+    if assets.does_asset_exist(dest):
+        assets.delete_asset(dest)
+    t = assets.duplicate_asset(tex.get_path_name().split(".")[0], dest)
+    if t is None:
+        return None
+    set_props(t, (("power_of_two_mode", unreal.TexturePowerOfTwoSetting.STRETCH_TO_POWER_OF_TWO),
+                  ("mip_gen_settings", unreal.TextureMipGenSettings.TMGS_FROM_TEXTURE_GROUP),
+                  ("compression_settings", unreal.TextureCompressionSettings.TC_DEFAULT)))
+    assets.save_loaded_asset(t, False)
+    return t
+
+
+def web_painting(mi, done):
+    """The web copy of a painting's material instance, with its textures replaced by their web copies."""
+    mel = unreal.MaterialEditingLibrary
+    swaps = []
+    for pv in mi.get_editor_property("texture_parameter_values"):
+        tex = pv.get_editor_property("parameter_value")
+        if tex is None or not tex.get_path_name().startswith("/Game/Paintings/"):
+            continue
+        key = tex.get_path_name()
+        if key not in done:
+            done[key] = web_texture(tex)
+        if done[key]:
+            swaps.append((pv.get_editor_property("parameter_info").get_editor_property("name"), done[key]))
+    if not swaps:
+        return None
+    dest = "%s/%s" % (PAINT_DIR, mi.get_name())
+    if assets.does_asset_exist(dest):
+        assets.delete_asset(dest)
+    copy = assets.duplicate_asset(mi.get_path_name().split(".")[0], dest)
+    for name, tex in swaps:
+        mel.set_material_instance_texture_parameter_value(copy, name, tex)
+    assets.save_loaded_asset(copy, False)
+    return copy
+
+
+def web_paintings():
+    """Give the static meshes of the web level the web copies of the painting materials: component overrides, and
+    the slots of the web mesh copies in /Game/Web/Meshes as well, since a slot that still names the original
+    material instance cooks the original texture too (dev7 carried both, 55 + 30 MB). The Mac meshes and the Mac
+    level keep the originals."""
+    mis, texes, slots, meshes = {}, {}, 0, {}
+
+    def web_mi(m):
+        if not isinstance(m, unreal.MaterialInstanceConstant) or not m.get_path_name().startswith("/Game/Paintings/"):
+            return None
+        key = m.get_path_name()
+        if key not in mis:
+            mis[key] = web_painting(m, texes)
+        return mis[key]
+
+    for a, c in mesh_actors():
+        for i in range(c.get_num_materials()):
+            w = web_mi(c.get_material(i))
+            if w:
+                c.set_material(i, w)
+                slots += 1
+        mesh = c.get_editor_property("static_mesh")
+        if mesh.get_path_name().startswith(MESH_DIR + "/"):
+            meshes[mesh.get_path_name()] = mesh
+    fixed = []
+    for mesh in meshes.values():
+        changed = False
+        for i, sm in enumerate(mesh.get_editor_property("static_materials")):
+            w = web_mi(sm.get_editor_property("material_interface"))
+            if w:
+                mesh.set_material(i, w)
+                changed = True
+        if changed:
+            fixed.append(mesh)
+    if fixed:
+        # set_material rebuilds the mesh, which in a commandlet clamps the lightmap index back to 0 (fix_lightmap_index)
+        fix_lightmap_index(fixed)
+    log("paintings: %d material copies, %d texture copies, %d component slots, %d mesh copies" % (
+        sum(1 for v in mis.values() if v), sum(1 for v in texes.values() if v), slots, len(fixed)))
+
+
+def drop_unused():
+    """Remove what the web renderer does not draw: the volumetric clouds (their textures were 9 MB of the download)."""
+    for a in list(actors_sub.get_all_level_actors()):
+        if isinstance(a, unreal.VolumetricCloud):
+            label = a.get_actor_label()
+            actors_sub.destroy_actor(a)
+            log("removed %s (volumetric clouds)" % label)
+
+
+def set_fog():
+    """Start the height fog past the rotunda. On the Mac the fog inside the building is volumetric, shadowed by the
+    walls and lit only where the shaft passes; the mobile renderer has no volumetric fog, so the same height fog
+    filled every interior view with unshadowed sky-blue inscattering. That haze, not the baked light, made the
+    web interior blue-grey and flat (coffers, stone and paintings washed out; dev7 with ShowFlag.Fog 0: the coffers
+    view fell from 0.19 to 0.02 mean luminance and its pattern came back). The forecourt keeps its distant haze."""
+    for a in actors_sub.get_all_level_actors():
+        for c in a.get_components_by_class(unreal.ExponentialHeightFogComponent):
+            set_props(c, (("start_distance", FOG_START),))
+            log("fog %s: starts at %.0f cm" % (a.get_actor_label(), FOG_START))
+
+
 def tune_shaft():
     """Re-make the shaft material (brightness PANTHEON_WEB_SHAFT) without touching the baked light."""
     shaft = find("WebShaft")
@@ -427,9 +661,18 @@ def main():
     if "meshes" in STEPS:
         log("step %s" % "meshes")
         convert_meshes()
+    if "paintings" in STEPS:
+        log("step %s" % "paintings")
+        web_paintings()
+    if "slim" in STEPS:
+        log("step %s" % "slim")
+        drop_unused()
     if "lights" in STEPS:
         log("step %s" % "lights")
         set_lights()
+    if "fog" in STEPS:
+        log("step %s" % "fog")
+        set_fog()
     if "usage" in STEPS:
         log("step %s" % "usage")
         set_usage()
