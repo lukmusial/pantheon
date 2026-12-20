@@ -667,6 +667,43 @@ def set_collision(meshes):
 CLOUD_MATERIAL = "/Engine/EngineSky/VolumetricClouds/m_SimpleVolumetricCloud_Inst"
 
 
+# The streets: the Ground plane (no UVs, out to the city's edge) paved with Flagstone Floor vhogcgc at 4K (user's
+# pick, 2026-12-20; renders/materials/paving), laid by world position with the repeat broken up
+# (material_lib.build_paving_master). The forecourt keeps its travertine: under its slabs (Forecourt_Paving, which shows
+# the ground in its joints) a copy of the plane cut to the forecourt (Blender x -40..40, y -28.4..175) and 4 mm above
+# the street keeps the plane's own MI_Travertine; it has no collision.
+ROAD_SET = "/Game/Fab/Megascans/Surfaces/Flagstone_Floor_vhogcgc/High/vhogcgc_tier_1/Textures/T_vhogcgc_4K_"
+ROAD_PAVING = {"TileSize": 300.0}
+FORECOURT_RECT = (-40.0, 40.0, -28.4, 175.0)
+GROUND_HALF = 700.0                     # blender/build_pantheon.py: the Ground plane runs to +-700 m
+
+
+def pave_roads(actors, ground_mesh):
+    if ground_mesh is None or not assets.does_asset_exist(ROAD_SET + "B"):
+        log("pave_roads: no Ground mesh or no flagstone set; the streets keep the travertine")
+        return
+    white = unreal.load_asset("/Engine/EngineResources/WhiteSquareTexture")
+    flat = unreal.load_asset("/Engine/EngineMaterials/DefaultNormal")
+    master = pm.build_paving_master(MAT_DIR + "/M_Paving", white, flat)
+    path = MAT_DIR + "/MI_Road_Flagstone"
+    mi = unreal.load_asset(path) if assets.does_asset_exist(path) else unreal.AssetToolsHelpers.get_asset_tools().create_asset(
+        "MI_Road_Flagstone", MAT_DIR, unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
+    mel.set_material_instance_parent(mi, master)
+    for p, m in (("Albedo", "B"), ("NormalMap", "N"), ("ORMMap", "ORM"), ("HeightMap", "H")):
+        mel.set_material_instance_texture_parameter_value(mi, p, unreal.load_asset(ROAD_SET + m))
+    for k, v in ROAD_PAVING.items():
+        mel.set_material_instance_scalar_parameter_value(mi, k, v)
+    assets.save_loaded_asset(mi)
+    for a in actors.get_all_level_actors():
+        if a.get_actor_label() == "Ground":
+            a.get_component_by_class(unreal.StaticMeshComponent).set_material(0, mi)
+    x0, x1, y0, y1 = FORECOURT_RECT
+    fc = spawn_mesh(actors, ground_mesh, "Ground_Forecourt", ue_loc((0.5 * (x0 + x1), 0.5 * (y0 + y1), 0.004)))
+    fc.set_actor_scale3d(unreal.Vector((x1 - x0) / (2.0 * GROUND_HALF), (y1 - y0) / (2.0 * GROUND_HALF), 1.0))
+    fc.get_component_by_class(unreal.StaticMeshComponent).set_collision_enabled(unreal.CollisionEnabled.NO_COLLISION)
+    log("pave_roads: Ground in MI_Road_Flagstone, Ground_Forecourt keeps the travertine")
+
+
 def add_clouds(actors, sun=None):
     cloud = actors.spawn_actor_from_class(unreal.VolumetricCloud, unreal.Vector(0, 0, 0))
     cloud.set_actor_label("Clouds")
@@ -738,6 +775,11 @@ def add_lighting(actors):
             sc_.set_editor_property(prop, value)
         except Exception as exc:
             log("oculus shaft property %s skipped: %s" % (prop, exc))
+    # its shadow is ray traced: with a virtual shadow map the sunlit edge on the front of Jupiter's pedestal
+    # came out as diagonal sawtooth wedges whatever the page resolution, bias or filtering (user, 2026-12-20:
+    # "shadow on the pedestal under jupiter is jagged"); the fires keep virtual shadow maps. The web's mobile
+    # renderer ignores it (web_level.py bakes this spot).
+    sc_.set_editor_property("cast_raytraced_shadow", unreal.CastRayTracedShadow.ENABLED)
 
     actors.spawn_actor_from_class(unreal.SkyAtmosphere, unreal.Vector(0, 0, 0)).set_actor_label("SkyAtmosphere")
     add_clouds(actors, sun)
@@ -1026,6 +1068,7 @@ def main():
         mesh = arch.get(o["name"])
         if mesh is not None and o["name"] != "Flames":   # the crossed cards are replaced by add_flames
             spawn_mesh(actors, mesh, o["name"])
+    pave_roads(actors, arch.get("Ground"))
     for s in MANIFEST["statue_slots"]:
         mesh = statues.get(s["statue"])
         if mesh is not None:

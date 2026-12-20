@@ -129,3 +129,25 @@ Cloned into: `pantheon/ue/Pantheon/Content/Fab/` (install target) and `colosseum
 - folder: `Stucco_Wall_ugxodcls`
 - material instance: `/Game/Fab/Megascans/Surfaces/Stucco_Wall_ugxodcls/High/ugxodcls_tier_1/Materials/MI_ugxodcls` (parent `/Game/Fab/Materials/Standard/M_MS_Srf`)
 - textures: B `T_ugxodcls_4K_B` 4096x4096; H `T_ugxodcls_4K_H` 4096x4096; N `T_ugxodcls_4K_N` 4096x4096; ORM `T_ugxodcls_4K_ORM` 4096x4096
+
+## Flagstone Floor (vhogcgc): the Pantheon's streets
+
+- fabUrl: https://www.fab.com/listings/0eaa27af-6f3f-41d9-a939-a3b2c27a4b50
+- seller: Quixel Megascans; licence: Fab Standard, free; tier: `4k_ue_high` (fileId `9585b81a30854c7084403901baee9fa9`)
+- installed: 2026-12-20 (chosen by the user from the road paving samples, "Flagstone B"; Pantheon project and this
+  shared copy; not cloned to the Colosseum)
+- folder: `Flagstone_Floor_vhogcgc`
+- material instance: `/Game/Fab/Megascans/Surfaces/Flagstone_Floor_vhogcgc/High/vhogcgc_tier_1/Materials/MI_vhogcgc` (parent `/Game/Fab/Materials/Standard/M_MS_Srf`)
+- textures: B `T_vhogcgc_4K_B` 4096x4096; H `T_vhogcgc_4K_H` 4096x4096; N `T_vhogcgc_4K_N` 4096x4096; ORM `T_vhogcgc_4K_ORM` 4096x4096; scan 2x2 m
+- used by: `/Game/Materials/MI_Road_Flagstone` (parent `M_Paving`, `material_lib.build_paving_master`; 300 cm tile),
+  made by `pantheon/ue/scripts/build_scene.py` `pave_roads` on the `Ground` plane
+- the 2K sample of this set (`Medium/vhogcgc_tier_2`) is still in the Pantheon project for
+  `/Game/Samples/Paving/MI_Paving_FlagstoneB`; it is not part of this shared copy
+
+## Road paving samples (2026-12-20): decided
+
+Four sets were installed at `2k_ue_mid` in the Pantheon project for the paving comparison
+(`pantheon/renders/materials/paving/`). The user chose Flagstone Floor vhogcgc (above, now at 4K). The other three were
+removed from the Pantheon project on 2026-12-20, with their sample instances in `/Game/Samples/Paving/` (nothing else
+referenced them): Flagstone Floor vl1iaf0lw (https://www.fab.com/listings/c63d811e-3d13-4319-92fc-9d055b1ce989),
+Stone Pavement ud4iagfew and Cobblestone Road thxqebsaw. Cobblestone (thjldijbw, above) predates the samples and stays.
