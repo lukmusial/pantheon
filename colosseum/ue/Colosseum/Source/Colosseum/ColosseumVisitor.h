@@ -27,6 +27,7 @@ public:
 
 	virtual void RequestWorldState(FName State) override;
 	virtual bool IsWorldReady() const override;
+	virtual bool IsViewSettled(FString* Why) const override;
 
 private:
 	AColosseumTime* GetTime() const;

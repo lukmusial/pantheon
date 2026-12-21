@@ -1,6 +1,7 @@
 """The game's sky and the other skies of the comparison (renders/clouds2, PLAN.md "Cloud options" and "Photo sky B as
-default"). Picked by CLOUDS=<style> in the environment of ue/build.sh shared (clouds.add calls add() here); unset, the
-sky is "b", the photographed one. CLOUDS=current builds clouds.py's volumetric clouds instead.
+default"). Picked by CLOUDS=<style> in the environment of ue/build.sh shared (clouds.add calls add() here). Unset (or
+CLOUDS=current) the sky is clouds.py's volumetric clouds: the user's decision of 2026-12-21, replacing the photographed
+sky "b", which was the default from 2026-12-19.
 
 - "a": better volumetric cumulus. Discrete fair-weather cumulus 0.5-2 km across, flat bases at 1.2 km, rounded
   cauliflower tops built from inverted Worley noise in puffs of 100-400 m, eroded wispy below and billowy above;
@@ -11,12 +12,22 @@ sky is "b", the photographed one. CLOUDS=current builds clouds.py's volumetric c
   (assets/textures/Sky_Kloofendal48, made by tools/sky_convert.py), on a sky dome: the clouds of the photo,
   turned so its sun stands where ours does, laid over the engine's sky atmosphere by a cloud mask (the photo's
   alpha), so the blue, the haze and the sun's disc stay the engine's. No volumetric clouds. Within a few degrees of
-  our sun the photo fades out (SunClear, SunSoft), so the photo's clamped sun never shows and ours does. The default.
+  our sun the photo fades out (SunClear, SunSoft), so the photo's clamped sun never shows and ours does. The default
+  from 2026-12-19 to 2026-12-21.
 - "stock": the engine's own m_SimpleVolumetricCloud, tuned only by its exposed parameters (STOCK below).
+- "web": the browser version's sky (2026-12-21), built into its own copy of the shared map, /Game/Web/Maps/Colosseum
+  (COLOSSEUM_SHARED_MAP; the Wasm build starts there, Platforms/Wasm/Config/WasmEngine.ini). The user chose procedural
+  clouds for the web (2026-12-21; the photo is 3.3 MB of its download), so a sky dome draws procedural cumulus
+  over the engine's sky atmosphere: math only (no texture). The clouds are rounded domes, one on most cells of a grid
+  on a deck at clouds.py's base height, merged into clusters, frayed at the edges by noise and lit as domes facing the
+  viewer, with flat bases low down, the same clear patch round the sun and the same wind (DOME_WEB). A first version
+  marched six slices through the layer; from the ground and the air its clouds came apart into stacked fins
+  (renders/sky18_mac_sheet.jpg), so the deck is a flattened dome instead: it keeps the clouds finite and rounded down
+  to the horizon. Its sun and everything else in the map are as on the Mac.
 
 In every style the sun casts no cloud shadows and the sky light does not see the clouds or the dome, so the arena's
-light and the awning's shade are as before. With a dome ("a", "b") the sky light sees a twin of it that draws only the
-sky atmosphere (see add()). CLOUDS_TUNE (as in clouds.py) overrides "params"/"layer"/"advanced"/"dome".
+light and the awning's shade are as before. With a dome ("a", "b", "web") the sky light sees a twin of it that draws
+only the sky atmosphere (see add()). CLOUDS_TUNE (as in clouds.py) overrides "params"/"layer"/"advanced"/"dome".
 """
 import json
 
@@ -129,6 +140,119 @@ if (d.z > 0.01)
 }
 return col + Disk;"""
 DOME_CAPTURE = "return Atmo;"
+
+# ---- web: procedural cumulus on a dome (the browser version) ---------------------------------------------------------
+WEB_DOME = "/Game/Web/Sky/M_SkyDome_Web"
+WEB_CAPTURE = "/Game/Web/Sky/M_SkyDome_Capture"
+# The deck: Base km up (clouds.py's base), drawn on a flattened dome: a direction meets it Base * cos(el) / (sin(el) +
+# Flat) km out, so overhead it is the flat deck and towards the horizon the clouds shrink and flatten (by about Flat)
+# but stay finite, where a flat deck would smear them into streaks. Clouds: on each CellKm cell of the deck a dome
+# (present on Coverage of the cells, radius RadMin..RadMax cells, jittered by Jit), merged with their neighbours by a
+# soft union (K: higher = crisper creases), grown into clusters and clearings by a coarse noise (ClusterK cells a
+# feature, GrowMin the smallest growth), frayed by noise (Erode, ErodeKm), which also makes their light lumpy (Detail). Low down they reach RoundUp times further
+# out from the viewer than the deck's own flattening, so they look rounder, and their bases are BaseFlat times flatter
+# than their tops. Light: each point is lit as a dome facing the viewer (Wrap: wrapped diffuse), its middle Core
+# darker, rims towards the sun brighter (Silver), thin parts glowing against the sun (Trans); SunBright and AmbBright
+# scale the clear sky's own brightness (the engine's units, so day and exposure follow the atmosphere), BaseAO is the
+# underside. Soft and Thick: the edge's softness and the opacity. The clouds fade into the haze below HazeEl degrees
+# and thin out up to HazeTo. SunClear/SunSoft and the wind (m/s) are clouds.py's PARAMS.
+DOME_WEB = dict(Base=1.3, Flat=0.20, CellKm=0.6, Coverage=0.75, RadMin=0.35, RadMax=0.6, Jit=0.7, K=6.0, ClusterK=4.0,
+                ClusterC=2.0, GrowMin=0.1, ClusterLo=0.4, ClusterHi=0.75, Erode=1.1, ErodeKm=0.16, Detail=0.35,
+                RoundUp=1.6, BaseFlat=2.2, Wrap=0.4, Core=0.15, Silver=2.5, Trans=0.8, SunBright=6.5, AmbBright=1.3,
+                BaseAO=0.55, Soft=0.12, Thick=4.0, HazeEl=1.5, HazeTo=8.0, SunClear=7.0, SunSoft=6.0, WindX=6.0, WindY=2.5)
+DOME_WEB_CODE = DOME_COMMON + """
+struct CloudNoise
+{
+    float h(float2 p)
+    {
+        float3 p3 = frac(float3(p.xyx) * 0.1031);
+        p3 += dot(p3, p3.yzx + 33.33);
+        return frac((p3.x + p3.y) * p3.z);
+    }
+    float v(float2 p)
+    {
+        float2 i = floor(p);
+        float2 f = frac(p);
+        f = f * f * (3.0 - 2.0 * f);
+        return lerp(lerp(h(i), h(i + float2(1.0, 0.0)), f.x), lerp(h(i + float2(0.0, 1.0)), h(i + float2(1.0, 1.0)), f.x), f.y);
+    }
+    float fbm(float2 p, int octaves, float contrast)
+    {
+        float a = 0.5;
+        float sum = 0.0;
+        float norm = 0.0;
+        for (int k = 0; k < octaves; k++)
+        {
+            sum += a * v(p);
+            norm += a;
+            p = float2(1.6 * p.x - 1.2 * p.y, 1.2 * p.x + 1.6 * p.y) + 5.17;
+            a *= 0.5;
+        }
+        return saturate((sum / norm - 0.5) * contrast + 0.5);
+    }
+};
+CloudNoise N;
+float3 col = Atmo + Disk;
+float el = degrees(asin(clamp(d.z, -1.0, 1.0)));
+if (el > -0.6)
+{
+    float ez = max(d.z, 0.0);
+    float l = max(length(d.xy), 1e-4);
+    float2 hd = d.xy / l;                                              // out from the viewer on the deck
+    float2 ht = float2(-hd.y, hd.x);                                   // across
+    float mu = dot(d, s);
+    float clear = smoothstep(cos(radians(SunClear + SunSoft)), cos(radians(SunClear)), mu);
+    float2 p = hd * (Base * l / (ez + Flat)) - float2(WindX, WindY) * T / 1000.0;   // km on the deck
+    float asp = (ez + Flat) / (1.0 + Flat * ez);                       // how much flatter than wide the deck looks here
+    float stretch = clamp(asp * RoundUp, asp, 1.0);
+    float bflat = lerp(BaseFlat, 1.0, ez * ez);
+    float cn = N.fbm(p / (CellKm * ClusterK) + float2(1.9, 7.3), 3, ClusterC);
+    float grow = GrowMin + (1.0 - GrowMin) * smoothstep(ClusterLo, ClusterHi, cn);
+    float2 g = p / CellKm;
+    float2 ic = floor(g);
+    float sw = 1e-12;
+    float2 sg = 0.0;
+    float sr = 0.0;
+    for (int oy = -1; oy <= 1; oy++)
+    {
+        for (int ox = -1; ox <= 1; ox++)
+        {
+            float2 c = ic + float2(ox, oy);
+            if (N.h(c + float2(18.7, -11.0)) < Coverage)
+            {
+                float rho = (RadMin + (RadMax - RadMin) * N.h(c + float2(-11.0, 3.3))) * grow;
+                float2 o = g - (c + 0.5 + (float2(N.h(c + float2(11.0, 0.0)), N.h(c + float2(0.0, 11.0))) - 0.5) * Jit);
+                float2 tv = float2(dot(o, ht), -dot(o, hd) * stretch);   // across, and up the screen
+                tv.y *= 1.0 + (bflat - 1.0) / (1.0 + exp(tv.y * 8.0));    // flat bases (smoothly: a kink shows as a crease)
+                // a dome leaves the 3x3 search 1.5 - Jit / 2 cells from its middle: fade it out before then, or the
+                // cell borders show as creases where stretched domes reach that far
+                float2 oc = abs(o);
+                float reach = 1.5 - 0.5 * Jit;
+                float w = exp(K * min(1.0 - dot(tv, tv) / (rho * rho), 1.0)) * smoothstep(reach, reach - 0.35, max(oc.x, oc.y));
+                sw += w;
+                sg += w * tv / (rho * rho);
+                sr += w * rho;
+            }
+        }
+    }
+    float v0 = log(sw) / K;                                            // the soft union: 1 at a dome's middle, 0 at its rim
+    float2 tv = sg / sw * (sr / sw);                                   // the union's slope: the facing dome's normal
+    tv /= max(length(tv), 1.0);
+    float er = N.fbm(p / ErodeKm + float2(9.1, 4.4), 4, 1.4);
+    float val = (v0 - (er - 0.5) * Erode * smoothstep(0.5, 4.0, el)) * (1.0 - clear);
+    float nz = sqrt(saturate(1.0 - dot(tv, tv)));
+    float3 n = normalize(tv.x * float3(ht, 0.0) + tv.y * float3(-hd * ez, l) - nz * d);
+    float lam = saturate((dot(n, s) + Wrap) / (1.0 + Wrap));
+    float pf = 1.0 + Silver * pow(saturate(mu), 6.0) * (1.0 - nz) * (1.0 - nz);
+    float lumpy = 1.0 + Detail * (er - 0.5) * 2.0 * smoothstep(0.5, 4.0, el);   // the puffs catch the light unevenly
+    float sun = SunBright * (lam * pf * lumpy * (1.0 - saturate(v0) * Core) + Trans * pow(saturate(mu), 4.0) * exp(-saturate(val) * 3.0));
+    float amb = AmbBright * lerp(BaseAO, 1.0, 0.5 + 0.5 * n.z);
+    float3 c = lumref * (sun * float3(1.0, 0.98, 0.94) + amb * float3(0.86, 0.9, 1.0));
+    float a = smoothstep(0.0, Soft, val) * (1.0 - exp(-saturate(val) * Thick - 0.5));
+    a *= smoothstep(-0.3, HazeEl, el) * (0.45 + 0.55 * smoothstep(0.0, HazeTo, el));
+    col = lerp(Atmo + Disk, c, a);
+}
+return col;"""
 DOME_PHOTO = DOME_COMMON + """
 float el = degrees(asin(clamp(d.z, -1.0, 1.0)));
 float sunang = degrees(acos(clamp(dot(d, s), -1.0, 1.0)));
@@ -164,6 +288,8 @@ def _tune(style):
         p, lay, adv, dome = dict(PARAMS_A), dict(LAYER_A), dict(ADVANCED_A), dict(DOME_A)
     elif style == "stock":
         p, lay, adv, dome = dict(STOCK), dict(LAYER_STOCK), {}, {}
+    elif style == "web":
+        p, lay, adv, dome = {}, {}, {}, dict(DOME_WEB)
     else:
         p, lay, adv, dome = {}, {}, {}, dict(DOME_B)
     for d, k in ((p, "params"), (lay, "layer"), (adv, "advanced"), (dome, "dome")):
@@ -265,7 +391,11 @@ def _sky_texture(log):
 
 def _dome_material(path, code, params, sun_dir, photo, log):
     mat = ml.fresh_material(path)
-    for k, v in (("shading_model", unreal.MaterialShadingModel.MSM_UNLIT), ("two_sided", True), ("is_sky", True)):
+    props = [("shading_model", unreal.MaterialShadingModel.MSM_UNLIT), ("two_sided", True), ("is_sky", True)]
+    if path.startswith("/Game/Web/"):
+        # the web's mobile renderer computes in half precision unless told: the noise lattice needs full floats
+        props.append(("float_precision_mode", unreal.MaterialFloatPrecisionMode.MFPM_FULL))
+    for k, v in props:
         try:
             mat.set_editor_property(k, v)
         except Exception as exc:  # noqa: BLE001
@@ -343,16 +473,19 @@ def add(style, actors, sun, log):
         _dome(actors, _dome_material("/Game/Sky/M_SkyDome_Cirrus" + VARIANT, DOME_CIRRUS, dome, sun_dir, False, log), log)
     elif style == "b":
         _dome(actors, _dome_material("/Game/Sky/M_SkyDome_Photo" + VARIANT, DOME_PHOTO, dome, sun_dir, True, log), log)
-    if style in ("a", "b"):
+    elif style == "web":
+        _dome(actors, _dome_material(WEB_DOME, DOME_WEB_CODE, dome, sun_dir, None, log), log)
+    if style in ("a", "b", "web"):
         # A mesh with a sky material changes the sky light's real-time capture: it then draws only the IsSky meshes that
         # are visible in sky captures, and no longer the sky atmosphere itself (ReflectionEnvironmentRealTimeCapture.cpp).
         # The dome above is kept out of the capture, so without this twin the sky light captured no sky at all, and lit
         # the scene 5-20 % brighter with flat grey shades (PLAN.md "Photo sky B as default"). The twin draws only the
         # atmosphere, into the capture only, so the sky light sees the clear sky exactly as with no dome.
-        _dome(actors, _dome_material("/Game/Sky/M_SkyDome_Capture", DOME_CAPTURE, {}, sun_dir, None, log), log, capture=True)
+        cap = WEB_CAPTURE if style == "web" else "/Game/Sky/M_SkyDome_Capture"
+        _dome(actors, _dome_material(cap, DOME_CAPTURE, {}, sun_dir, None, log), log, capture=True)
     elif style == "stock":
         _cloud_actor(actors, sun, _stock_material(params, log), layer)
     else:
-        raise RuntimeError("CLOUDS=%s: unknown style (a, b, stock or current)" % style)
+        raise RuntimeError("CLOUDS=%s: unknown style (a, b, stock, web or current)" % style)
     log("clouds style %s: %s" % (style, json.dumps({"params": params, "layer": layer, "advanced": advanced, "dome": dome})))
     return None

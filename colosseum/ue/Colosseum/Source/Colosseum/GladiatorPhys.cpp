@@ -327,6 +327,8 @@ namespace GladPhys
 	/** The recording's format and the rig it was made with: a recording of another is not replayed (bump it when the
 	 * bodies, the joints, the drives or the target change). */
 	constexpr uint32 RecMagic = 0x31525047u;    // "GPR1"
+	/** The browser copies' format (tools/web_phys.py): the same ticks with 16-bit values, each the change from the tick before. */
+	constexpr uint32 RecMagicQ16 = 0x32525047u; // "GPR2"
 	constexpr int32 RigVersion = 14;
 	/** How far this tick's target may lie off the recorded one (cm) before the recording is taken not to hold for it:
 	 * beyond what interpolating between recorded ticks gives at another tick rate, well short of another fight. */
@@ -373,7 +375,12 @@ void UGladiatorPhysRig::Setup(int32 InSide, AColosseumArena::EKind InKind)
 
 FString UGladiatorPhysRig::RecordingPath() const
 {
+#if PLATFORM_WASM
+	// The browser version's copies at half the tick rate (tools/web_phys.py; Lookup interpolates between ticks)
+	return FPaths::ProjectContentDir() / TEXT("WebData") / FString::Printf(TEXT("phys_fig%d.bin"), Side);
+#else
 	return FPaths::ProjectContentDir() / TEXT("Data") / FString::Printf(TEXT("phys_fig%d.bin"), Side);
+#endif
 }
 
 bool UGladiatorPhysRig::LoadRecording()
@@ -392,19 +399,56 @@ bool UGladiatorPhysRig::LoadRecording()
 	Tag.SetNumZeroed(32);
 	Ar << Magic << Version << InSide << InKind << NBodies << NTicks << Dt;
 	Ar.Serialize(Tag.GetData(), 32);
-	if (Magic != GladPhys::RecMagic || Version != GladPhys::RigVersion || InSide != Side || InKind != int32(Kind) || NBodies != BNum || NTicks < 2)
+	const bool bQ16 = Magic == GladPhys::RecMagicQ16;
+	if ((Magic != GladPhys::RecMagic && !bQ16) || Version != GladPhys::RigVersion || InSide != Side || InKind != int32(Kind) || NBodies != BNum || NTicks < 2)
 	{
 		UE_LOG(LogTemp, Warning, TEXT("Colosseum: physics recording %s is of another rig (version %d, figure %d, kind %d, %d bodies; this is version %d): live physics"),
 			*RecordingPath(), Version, InSide, InKind, NBodies, GladPhys::RigVersion);
 		return false;
 	}
 	Recorded.SetNum(NTicks);
-	for (FTick& K : Recorded)
+	if (bQ16)
 	{
-		Ar << K.Clock << K.Key;
+		// per body the middle and step of its positions and relative positions, then per tick and body ten 16-bit
+		// changes (position, rotation x 32767, relative position) summed in wrapping arithmetic
+		float Range[BNum][12];
+		uint16 Run[BNum][10] = {};
 		for (int32 B = 0; B < BNum; ++B)
 		{
-			Ar << K.At[B] << K.Rel[B] << K.RelAt[B];
+			for (int32 J = 0; J < 12; ++J)
+			{
+				Ar << Range[B][J];
+			}
+		}
+		for (FTick& K : Recorded)
+		{
+			Ar << K.Clock << K.Key;
+			for (int32 B = 0; B < BNum; ++B)
+			{
+				float V[10];
+				for (int32 J = 0; J < 10; ++J)
+				{
+					uint16 D = 0;
+					Ar << D;
+					Run[B][J] = uint16(Run[B][J] + D);
+					V[J] = float(int16(Run[B][J]));
+				}
+				const float* R = Range[B];
+				K.At[B] = FVector3f(R[0] + R[3] * V[0], R[1] + R[4] * V[1], R[2] + R[5] * V[2]);
+				K.Rel[B] = FQuat4f(V[3], V[4], V[5], V[6]).GetNormalized();
+				K.RelAt[B] = FVector3f(R[6] + R[9] * V[7], R[7] + R[10] * V[8], R[8] + R[11] * V[9]);
+			}
+		}
+	}
+	else
+	{
+		for (FTick& K : Recorded)
+		{
+			Ar << K.Clock << K.Key;
+			for (int32 B = 0; B < BNum; ++B)
+			{
+				Ar << K.At[B] << K.Rel[B] << K.RelAt[B];
+			}
 		}
 	}
 	if (Ar.IsError())

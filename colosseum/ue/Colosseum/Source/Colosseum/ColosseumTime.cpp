@@ -1,4 +1,5 @@
 #include "ColosseumTime.h"
+#include "ColosseumWebCollision.h"
 
 #include "Camera/PlayerCameraManager.h"
 #include "ColosseumArena.h"
@@ -9,6 +10,8 @@
 #include "Engine/LevelStreamingDynamic.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "Engine/World.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 #include "GameFramework/PlayerController.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "PostProcess/PostProcessMaterialInputs.h"
@@ -82,8 +85,20 @@ void AColosseumTime::BeginPlay()
 		UE_CLOG(!bOk, LogTemp, Error, TEXT("Colosseum: cannot load %s"), Map);
 		return Level;
 	};
-	PastLevel = Load(TEXT("/Game/Maps/Past"));
-	RuinLevel = Load(TEXT("/Game/Maps/Ruin"));
+#if PLATFORM_WASM
+	// The browser version's copies, with lighter architecture (ue/scripts/web_arch.py)
+	const bool bWebMaps = true;
+#else
+	// -ColosseumWebMaps: the browser's copies on the Mac too, only to walk-test their collision (never in the Mac app)
+	const bool bWebMaps = FParse::Param(FCommandLine::Get(), TEXT("ColosseumWebMaps"));
+#endif
+	PastLevel = Load(bWebMaps ? TEXT("/Game/Web/Maps/Past") : TEXT("/Game/Maps/Past"));
+	RuinLevel = Load(bWebMaps ? TEXT("/Game/Web/Maps/Ruin") : TEXT("/Game/Maps/Ruin"));
+	if (bWebMaps)
+	{
+		// their architecture collision ships as compact mesh data and is cooked now (ColosseumWebCollision.h)
+		AColosseumWebCollision::Start(GetWorld(), {PastLevel.Get(), RuinLevel.Get()});
+	}
 	Crowd = GetWorld()->SpawnActor<AColosseumCrowd>();
 	Arena = GetWorld()->SpawnActor<AColosseumArena>();
 	Arena->SetCrowd(Crowd);
@@ -115,7 +130,8 @@ bool AColosseumTime::IsReady() const
 {
 	const ULevelStreamingDynamic* Level = bPast ? PastLevel : RuinLevel;
 	const ULevelStreamingDynamic* Other = bPast ? RuinLevel : PastLevel;
-	return Level && Other && Level->IsLevelLoaded() && Other->IsLevelLoaded() && Level->IsLevelVisible() && !Other->IsLevelVisible();
+	return Level && Other && Level->IsLevelLoaded() && Other->IsLevelLoaded() && Level->IsLevelVisible() && !Other->IsLevelVisible()
+		&& AColosseumWebCollision::IsDone(GetWorld());
 }
 
 void AColosseumTime::ApplyVisibility()

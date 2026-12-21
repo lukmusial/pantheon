@@ -8,11 +8,16 @@
 //   probe    (only when asked) -ColosseumProbe=<file>: rays "name x y z tx ty tz" (Blender metres) traced against
 //            the state's collision; hits, normals and what was hit go to probe_<state>.txt (for placing things)
 // -ColosseumWalkTests=reach,leak,switch,random,probe picks some (default all but probe). Report: <folder>/walk_test.txt.
+// -MonumentsFastWaits: each settling wait (after a teleport, a switch) ends once the visitor is at rest
+// (Monuments::FRestCheck: on the floor or flying, under 1 cm/s for 10 frames), the old fixed time staying the upper
+// limit, and a random place's pushing ends once it has moved 25 cm. Without it the waits are fixed, as before.
+// Fast runs: colosseum/tools/walk_tests.sh.
 
 #pragma once
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "Monuments.h"
 #include "MonumentsReach.h"
 #include "ColosseumWalkTests.generated.h"
 
@@ -58,6 +63,7 @@ private:
 	FVector FixedAt;
 	FVector Before;
 	float MaxMove = 0.0f;
+	Monuments::FRestCheck Rest;   // ends a settling wait early once the visitor is at rest
 	TArray<FVector> Spots;
 	int32 Passed = 0, Failed = 0;
 	FString ItemInfo;

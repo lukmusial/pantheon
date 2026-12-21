@@ -724,6 +724,17 @@ void AGhostGladiator::SetLook(AColosseumArena::EKind Kind, int32 Seed)
 			}
 			else
 			{
+#if PLATFORM_WASM
+				// The web cook leaves out the MetaHuman eye and teeth materials (tools/web_package.sh -NEVERCOOKDIR, about
+				// 5 MB of textures), so these slots cook empty: the plain web eye and teeth the emperor and the guards wear
+				// on the web (ue/scripts/web_arch.py web_looks) take their place
+				if (!Base && (Slot.StartsWith(TEXT("Eye")) || Slot.StartsWith(TEXT("Teeth"))))
+				{
+					Base = Slot.StartsWith(TEXT("Teeth"))
+						? LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Web/Characters/M_WebTeeth.M_WebTeeth"))
+						: LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Web/Characters/M_WebEye.M_WebEye"));
+				}
+#endif
 				Body->SetMaterial(i, Base);
 			}
 		}

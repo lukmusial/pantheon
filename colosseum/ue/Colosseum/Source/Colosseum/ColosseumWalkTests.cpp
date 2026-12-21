@@ -424,10 +424,12 @@ bool AColosseumWalkTests::TickSwitch(float DeltaSeconds)
 		}
 		V->GoTo(Item);
 		ItemTime = 0.0f;
+		Rest.Reset();
 		SubStep = 1;
 		break;
 	case 1:
-		if (ItemTime < 1.5f)
+		// at most 1.5 s, less once the visitor is at rest (only with -MonumentsFastWaits)
+		if (ItemTime < 1.5f && !Rest.Update(V, DeltaSeconds))
 		{
 			break;
 		}
@@ -444,10 +446,11 @@ bool AColosseumWalkTests::TickSwitch(float DeltaSeconds)
 		}
 		FixedAt = V->GetActorLocation();
 		ItemTime = 0.0f;
+		Rest.Reset();
 		SubStep = 3;
 		break;
 	case 3:
-		if (ItemTime < 1.5f)
+		if (ItemTime < 1.5f && !Rest.Update(V, DeltaSeconds))
 		{
 			break;
 		}
@@ -525,10 +528,12 @@ bool AColosseumWalkTests::TickRandom(float DeltaSeconds)
 			V->GetController()->SetControlRotation(FRotator(0.0, 360.0 * FMath::Frac(Item * 0.618034), 0.0));
 		}
 		ItemTime = 0.0f;
+		Rest.Reset();
 		SubStep = 1;
 		break;
 	case 1:
-		if (ItemTime < 0.6f)
+		// at most 0.6 s to land, less once at rest
+		if (ItemTime < 0.6f && !Rest.Update(V, DeltaSeconds))
 		{
 			break;
 		}
@@ -543,10 +548,11 @@ bool AColosseumWalkTests::TickRandom(float DeltaSeconds)
 			FixedAt = V->GetActorLocation();
 		}
 		ItemTime = 0.0f;
+		Rest.Reset();
 		SubStep = 2;
 		break;
 	case 2:
-		if (ItemTime < 1.5f)
+		if (ItemTime < 1.5f && !Rest.Update(V, DeltaSeconds))
 		{
 			break;
 		}
@@ -565,9 +571,10 @@ bool AColosseumWalkTests::TickRandom(float DeltaSeconds)
 		break;
 	case 3:
 	{
-		// push four ways in turn, 0.4 s each: stuck if it moves nowhere
+		// push four ways in turn, 0.4 s each: stuck if it moves nowhere (it has moved once past 25 cm, so the
+		// pushing ends there with -MonumentsFastWaits; without it: all four ways)
 		const int32 Way = FMath::FloorToInt(ItemTime / 0.4f);
-		if (Way < 4)
+		if (Way < 4 && (MaxMove <= 25.0f || !Monuments::FastTestWaits()))
 		{
 			const FRotator Yaw(0.0, 90.0 * Way, 0.0);
 			V->AddMovementInput(Yaw.Vector(), 1.0f);

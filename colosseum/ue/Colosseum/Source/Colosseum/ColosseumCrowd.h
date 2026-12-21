@@ -49,6 +49,9 @@ public:
 	AColosseumCrowd();
 
 	void SetShown(bool bShown);
+	/** Test modes (the view tour): whether the near figures are placed for where the camera now is: the same seats
+	 * for the last frames, the camera still. True when no near figures are shown. Why: what is pending. */
+	bool IsNearSettled(FString* Why) const;
 	/** 1, 2 or 3: half, three quarters or all of the crowd. */
 	void SetQuality(int32 InQuality);
 	int32 GetQuality() const { return Quality; }
@@ -96,6 +99,10 @@ private:
 	UPROPERTY()
 	TArray<TObjectPtr<UMaterialInstanceDynamic>> NearMaterials;
 	TArray<TPair<int32, float>> NearShown;       // component * seats + seat of each near figure and its weight, as last placed
+	uint32 NearSeatsHash = 0;                     // the near seats of the last update, and since how many frames they and
+	int32 NearSteadyFrames = 0;                   // the camera stayed (IsNearSettled; read by test modes only)
+	FVector NearCamera = FVector::ZeroVector;
+	uint64 NearFrame = 0;
 
 	// the full look's figures: number (for the assets' names) and class, in the atlas's order
 	TArray<int32> FigureNumber, FigureClass;

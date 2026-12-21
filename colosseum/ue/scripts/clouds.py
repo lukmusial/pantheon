@@ -1,5 +1,8 @@
-"""The clouds over the shared level (build_scene.shared_map). Since 2026-12-19 the default sky is the photographed one,
-"b" in clouds_options.py; what this module describes below is built with CLOUDS=current.
+"""The clouds over the shared level (build_scene.shared_map): the game's sky, built with CLOUDS unset or CLOUDS=current.
+User decision 2026-12-21: the Mac app is back to these volumetric clouds (as in film 7); the photographed sky "b" of
+clouds_options.py, the default from 2026-12-19 to 2026-12-21, is now built only with CLOUDS=b. The browser version
+does not draw volumetric clouds: its own copy of the shared map (/Game/Web/Maps/Colosseum, CLOUDS=web) has procedural
+clouds drawn by a sky-dome material that copies these (clouds_options.py, "web").
 
 A Volumetric Cloud actor, as the Pantheon's sky
 (ue/scripts/add_clouds.py there), with a material of our own for a fair summer morning over Rome: scattered
@@ -156,10 +159,10 @@ def material(params, advanced, sun_dir):
 
 def add(actors, sun):
     """Spawn the sky's clouds into the open (shared) map; sun: its DirectionalLightComponent.
-    The default (CLOUDS unset or "b") is the photographed sky of clouds_options.py, chosen 2026-12-19 (PLAN.md
-    "Photo sky B as default"). CLOUDS=current builds these volumetric clouds instead (film 7); "a" and "stock" are the
-    other skies kept from the comparison (renders/clouds2)."""
-    style = os.environ.get("CLOUDS", "b") or "b"
+    The default (CLOUDS unset or "current") is these volumetric clouds (film 7; user decision 2026-12-21). "b" is the
+    photographed sky of clouds_options.py (the default 2026-12-19 to 2026-12-21, PLAN.md "Photo sky B as default"),
+    "web" the browser version's procedural sky, "a" and "stock" the other skies kept from the comparison (renders/clouds2)."""
+    style = os.environ.get("CLOUDS", "current") or "current"
     if style != "current":
         import clouds_options
         return clouds_options.add(style, actors, sun, _log)

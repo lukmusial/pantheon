@@ -1,5 +1,6 @@
 #include "ColosseumVisitor.h"
 
+#include "ColosseumCrowd.h"
 #include "ColosseumTime.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
@@ -113,4 +114,12 @@ bool AColosseumVisitor::IsWorldReady() const
 {
 	const AColosseumTime* Time = GetTime();
 	return Time && Time->IsReady() && !Time->IsSwitching();
+}
+
+bool AColosseumVisitor::IsViewSettled(FString* Why) const
+{
+	// the near crowd placed for this view (the view tour's still of v_p3 once lacked the front rows)
+	const AColosseumTime* Time = GetTime();
+	const AColosseumCrowd* Crowd = Time ? Time->GetCrowd() : nullptr;
+	return !Crowd || Crowd->IsNearSettled(Why);
 }

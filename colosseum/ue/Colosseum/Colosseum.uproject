@@ -47,6 +47,20 @@
 		{
 			"Name": "Monuments",
 			"Enabled": true
+		},
+		{
+			"Name": "NiagaraFluids",
+			"Enabled": true,
+			"PlatformAllowList": [
+				"Mac"
+			]
+		},
+		{
+			"Name": "FlipMetalFix",
+			"Enabled": true,
+			"PlatformAllowList": [
+				"Mac"
+			]
 		}
 	],
 	"TargetPlatforms": [

@@ -75,6 +75,64 @@
    },
    "frames": true,
    "net": "none"
+  },
+  "views_quick": {
+   "about": "The quick set for intermediate rounds (2026-12-21): the first three viewpoints of 130 AD (v_p0..v_p2: piazza, arena, seats), T, and the first three of today (v_r0..v_r2); the full 'views' runs on a round's final stage only",
+   "args": "-log {harness} {time_origin} {frame_log} {marker_log}",
+   "stop_after_ready": 65,
+   "stop_after": 0,
+   "timeout": 180,
+   "page": [
+    "--viewport",
+    "1920x1080",
+    "--input-anchor",
+    "READY",
+    "--input",
+    "1:click=960,540;2:key=KeyH;7:shot=v_p0;8:key=Tab;15:shot=v_p1;16:key=Tab;23:shot=v_p2;24:key=KeyT;38:shot=v_r0;39:key=Tab;46:shot=v_r1;47:key=Tab;54:shot=v_r2"
+   ],
+   "expect": {
+    "ready": true
+   },
+   "frames": true,
+   "net": "none"
+  },
+  "views_tour": {
+   "about": "The same stills as 'views' (v_p0..v_p8, the state switch, v_r0..v_r8), but the game decides when each view is ready (-ColosseumViewTour, MonumentsVisitor.h: the visitor at rest, nothing left to stream, the exposure settled, the near crowd placed; at most 7 s a view, the old fixed time) and asks for the page shot (HARNESS SHOT); the run ends when the tour does (HARNESS EXIT). Report (time and readiness per view) from OPFS. Development stages only (engine arguments) Limits 150/165 s (2026-12-21): a run is 58 s, but a tour where every view waits its full 7 s takes about 140 s, and the limits only matter then.",
+   "args": "-log {harness} {time_origin} {frame_log} {marker_log} -ColosseumViewTour -ColosseumViewTourOut=/Colosseum/Saved/ViewTour",
+   "stop_after_ready": 150,
+   "stop_after": 0,
+   "timeout": 165,
+   "opfs": [
+    "viewtour/report.txt"
+   ],
+   "page": [
+    "--viewport",
+    "1920x1080"
+   ],
+   "expect": {
+    "ready": true
+   },
+   "frames": true,
+   "net": "none"
+  },
+  "views_tour_quick": {
+   "about": "The quick set of 'views_quick' (v_p0..v_p2, the state switch, v_r0..v_r2) as 'views_tour' does it",
+   "args": "-log {harness} {time_origin} {frame_log} {marker_log} -ColosseumViewTour -ColosseumViewTourOut=/Colosseum/Saved/ViewTour -ColosseumViewTourCount=3",
+   "stop_after_ready": 45,
+   "stop_after": 0,
+   "timeout": 60,
+   "opfs": [
+    "viewtour/report.txt"
+   ],
+   "page": [
+    "--viewport",
+    "1920x1080"
+   ],
+   "expect": {
+    "ready": true
+   },
+   "frames": true,
+   "net": "none"
   }
  }
 }

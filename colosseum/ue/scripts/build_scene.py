@@ -748,6 +748,7 @@ def state_map(actors, state, mats):
         place_statues(actors)
         place_emperor(actors)
         place_torches(actors, manifest.get("torches", []))
+        fountain.place_all(actors)          # the desktop app's liquid falls (fountain.py; not in the web build)
     place_landmarks(actors, manifest.get("landmarks", []))
     if not unreal.EditorLoadingAndSavingUtils.save_map(world, "/Game/Maps/" + state.capitalize()):
         raise RuntimeError("map not saved")
@@ -770,7 +771,7 @@ def shared_map(actors):
     for k, v in (("fog_density", 0.012), ("fog_height_falloff", 0.06), ("start_distance", 600.0 * 100), ("fog_max_opacity", 0.92),
                  ("fog_inscattering_luminance", unreal.LinearColor(0.42, 0.50, 0.62, 1.0))):
         fog.set_editor_property(k, v)
-    clouds.add(actors, sun)      # the photographed sky; CLOUDS=current: the volumetric cumulus (clouds.py)
+    clouds.add(actors, sun)      # the volumetric cumulus (clouds.py); CLOUDS=web: the browser's procedural sky (clouds_options.py)
     ppv = spawn(actors, unreal.PostProcessVolume, "PostProcess")
     ppv.set_editor_property("unbound", True)
     s = ppv.get_editor_property("settings")

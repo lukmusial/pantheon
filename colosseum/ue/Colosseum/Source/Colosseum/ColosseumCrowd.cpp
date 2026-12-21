@@ -39,6 +39,32 @@ namespace
 
 	int32 CheeringKind(int32 Kind) { return Kind == 6 ? 7 : (Kind == 0 ? 1 : 3); }
 
+#if PLATFORM_WASM
+	// The browser version reads its copies of the seat files from Content/WebData (tools/web_phys.py): the same bytes
+	// with byte k of record i stored at k * records + i, which the pak's compression packs far tighter. Read
+	// Content/WebData/<Name> into Bytes in the original record order; false if the copy is missing or does not fit.
+	bool LoadWebRecords(TArray<uint8>& Bytes, const TCHAR* Name, int32 Stride)
+	{
+		TArray<uint8> Planes;
+		if (Stride <= 0 || !FFileHelper::LoadFileToArray(Planes, *(FPaths::ProjectContentDir() / TEXT("WebData") / Name), FILEREAD_Silent)
+			|| Planes.Num() % Stride != 0)
+		{
+			return false;
+		}
+		const int32 Records = Planes.Num() / Stride;
+		Bytes.SetNumUninitialized(Planes.Num());
+		for (int32 k = 0; k < Stride; ++k)
+		{
+			const uint8* Plane = Planes.GetData() + int64(k) * Records;
+			for (int32 i = 0; i < Records; ++i)
+			{
+				Bytes[int64(i) * Stride + k] = Plane[i];
+			}
+		}
+		return true;
+	}
+#endif
+
 	struct FSeat
 	{
 		float X, Y, Z, Yaw, Tier, Random;
@@ -154,7 +180,12 @@ void AColosseumCrowd::BeginPlay()
 	FString File = TEXT("seats.bin");
 	FParse::Value(FCommandLine::Get(), TEXT("ColosseumSeats="), File);   // another seat file, for stress tests
 	TArray<uint8> Bytes;
+#if PLATFORM_WASM
+	const bool bRead = (File == TEXT("seats.bin") && LoadWebRecords(Bytes, TEXT("seats.bin"), sizeof(FSeat)))
+		|| FFileHelper::LoadFileToArray(Bytes, *(FPaths::ProjectContentDir() / TEXT("Data") / File));
+#else
 	const bool bRead = FFileHelper::LoadFileToArray(Bytes, *(FPaths::ProjectContentDir() / TEXT("Data") / File));
+#endif
 	if (!Card || !Base || !bRead)
 	{
 		UE_LOG(LogTemp, Error, TEXT("Colosseum: crowd not built (card %d, material %d, seats %d)"), Card != nullptr, Base != nullptr, bRead);
@@ -245,7 +276,12 @@ void AColosseumCrowd::BeginPlay()
 	const uint8* PlacesOf = nullptr;
 	int32 PlaceStride = 0;
 	if (bFull && !FParse::Param(FCommandLine::Get(), TEXT("ColosseumCrowdGrid")) && File == TEXT("seats.bin")
+#if PLATFORM_WASM
+		&& ((LoadWebRecords(PlaceBytes, TEXT("crowd_places.bin"), 20) && PlaceBytes.Num() == Seats * 20)
+			|| FFileHelper::LoadFileToArray(PlaceBytes, *(FPaths::ProjectContentDir() / TEXT("Data") / TEXT("crowd_places.bin")), FILEREAD_Silent))
+#else
 		&& FFileHelper::LoadFileToArray(PlaceBytes, *(FPaths::ProjectContentDir() / TEXT("Data") / TEXT("crowd_places.bin")), FILEREAD_Silent)
+#endif
 		&& (PlaceBytes.Num() == Seats * 20 || PlaceBytes.Num() == Seats * 16))
 	{
 		PlacesOf = PlaceBytes.GetData();
@@ -692,6 +728,16 @@ void AColosseumCrowd::UpdateNear(float DeltaSeconds)
 		Cut = FMath::Min(Cut, Found[NearMax].Key);
 		Found.SetNum(NearMax);
 	}
+	// for the test modes' readiness (IsNearSettled): the same seats, the camera still
+	uint32 SeatsHash = static_cast<uint32>(Found.Num());
+	for (const TPair<float, int32>& F : Found)
+	{
+		SeatsHash = HashCombineFast(SeatsHash, static_cast<uint32>(F.Value));
+	}
+	NearSteadyFrames = (SeatsHash == NearSeatsHash && FVector::Dist(Camera, NearCamera) < 1.0f) ? NearSteadyFrames + 1 : 0;
+	NearSeatsHash = SeatsHash;
+	NearCamera = Camera;
+	NearFrame = GFrameCounter;
 	// The full look's figures nearly match their cards. Each seat changes from card to mesh at once, at its own
 	// distance within the band (the materials test the seat's pivot against NearFade + NearWidth x its own share), so
 	// the band is a scatter of single seats changing, not a screen of dots; it is 30 to 60 cm, crossed in a third of a
@@ -943,4 +989,24 @@ void AColosseumCrowd::UpdateKept(const FVector& Camera, float Scale, float MeshF
 		UE_LOG(LogTemp, Display, TEXT("ColosseumCrowd kept: %d (moving %d, holding %d, leaving %d), scale %.2f, %d groups sent"),
 			Kept.Num(), Moving, Holding, Leaving, Scale, Dirty.Num());
 	}
+}
+
+bool AColosseumCrowd::IsNearSettled(FString* Why) const
+{
+	// near figures are placed in UpdateNear (each frame while the crowd is shown); not shown, or not updated in the
+	// last frames (hidden): nothing to wait for
+	constexpr int32 SteadyFrames = 10;
+	if (!bShown || NearKinds.Num() == 0 || GFrameCounter > NearFrame + 2)
+	{
+		return true;
+	}
+	if (NearSteadyFrames >= SteadyFrames)
+	{
+		return true;
+	}
+	if (Why)
+	{
+		*Why = FString::Printf(TEXT("near crowd steady %d of %d frames"), NearSteadyFrames, SteadyFrames);
+	}
+	return false;
 }

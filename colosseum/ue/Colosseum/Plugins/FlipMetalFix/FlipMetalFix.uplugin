@@ -1,0 +1,16 @@
+{
+	"FileVersion": 3,
+	"Version": 1,
+	"VersionName": "1.0",
+	"FriendlyName": "FLIP Metal Fix",
+	"Description": "Gives Niagara RasterizationGrid3D textures the atomic usage flag so their InterlockedMin/Max/Add work under Metal bindless.",
+	"Category": "FX",
+	"EnabledByDefault": false,
+	"CanContainContent": false,
+	"Modules": [
+		{ "Name": "FlipMetalFix", "Type": "Runtime", "LoadingPhase": "PostEngineInit" }
+	],
+	"Plugins": [
+		{ "Name": "Niagara", "Enabled": true }
+	]
+}
