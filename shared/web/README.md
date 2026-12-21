@@ -71,6 +71,22 @@ another project), and copies the engine's screenshots to `<out>/shots/`.
     colosseum/tools/polychromy_venv/bin/python shared/web/compare_sheet.py --out sheet.jpg \
         --col "Mac app=<folder>" --col "Web=<out>/shots" --title "..."
 
+Still runs use the game's own view tour: the fixture `views_tour` (and `views_tour_quick` for intermediate rounds)
+in each project's `Build/Wasm/fixtures.json`. The game waits at each viewpoint until the view is ready (the visitor
+at rest, texture streaming idle, exposure settled, the Colosseum's near crowd placed, at least 100 frames; 7 s at
+most), logs `HARNESS SHOT <view>` for the page shot and ends itself with `HARNESS EXIT 0`. That takes about 2 s a
+view instead of 8. A still's sharpness varies by about 3 % with the exact frame taken (the anti-aliasing jitter),
+with fixed waits as much as with the tour. For the Pantheon's shots list, pass `--args=-PantheonShotsReady`.
+
+The engine writes no frame log on the web (`-UERunFrameLog` does not apply to Wasm), so frame times come from an
+init script in the page (scratch tools, not in the repo).
+
+The harness (`run_page.py` in the engine's `Platforms/Wasm/Build/Tools/web`, outside this repo) has a local fix as
+of 2026-12-21: Chrome's crash reporter leaves Chrome's process tree and keeps Chrome's error output pipe to the
+Playwright driver open, so the driver never saw Chrome end and every Colosseum run hung after its end until the
+watchdog (exit 126). The harness now ends every Chrome process that still holds the driver's pipes, when it stops a
+run and before the final close. A run the harness stops is still killed before the game exits.
+
 ### Serve by hand
 
     shared/web/serve.sh <stage>/Wasm 8900
@@ -106,7 +122,17 @@ a second argument picks steps, for example
 
     PANTHEON_WEB_SHAFT=0.012 pantheon/tools/web_build.sh none usage,shaft,save
 
-re-makes the shaft and re-marks the materials on the baked level without a new bake. Run
+re-makes the shaft and re-marks the materials on the baked level without a new bake.
+
+Most of the architecture is textured in world space (the triplanar stone material), so those meshes have an empty
+texture UV channel, and lightmap UVs generated from it collapse to a single point; the bake then comes out black.
+`web_level.py` unwraps a lightmap channel for those meshes itself with Geometry Script, which is why `web_build.sh`
+starts the editor with `-EnablePlugins=GeometryScripting` (for that run only; the `.uproject` does not change).
+The editor's lightmap density view (`viewmode lightmapdensity`) shows whether the lightmap UVs are sound: a grid
+on every surface, never a flat colour. Two more things to keep in mind when changing the script: an editor
+commandlet does not build mesh render data, so the mesh functions that read it (the LOD count, the LOD build
+settings, the box UV projection) fail quietly there, and setting a mesh's lightmap channel the usual way clamps
+it back to 0 (the script sets it without a change notification). Run
 `pantheon/tools/web_build.sh none usage,save` after anything rebuilds the project's master materials: a material
 without the static lighting usage is drawn with the engine's default material in the cooked game.
 

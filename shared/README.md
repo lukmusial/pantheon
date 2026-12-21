@@ -55,6 +55,17 @@ the projects' own tools that run with that Python are unchanged.
   `colosseum/reference/invaders.json` (copied to `Content/Data`) and placed at run time from the meshes of
   `shared/blender/invaders.py`; the Pantheon's seven are part of its level (`place_invaders.py`) and its game mode
   hands the plugin a list made in code, which names each mosaic's level mesh, where to stand and how near to be.
+- **Checks after structural changes.** When a round changes geometry (a Blender build or export, a mesh
+  re-import, the web copies' geometry, actors added or moved), run the leak test (`Monuments::RunLeakTest`), the
+  walk tests (`colosseum/tools/walk_tests.sh` for the Colosseum) and the inside-out surface check
+  `shared/tools/facing_check.sh <pantheon|colosseum>`; rounds that change only textures, materials, sky, lighting,
+  packaging or code skip them. The inside-out check (`ue/scripts/facing_check.py`) is also the first thing to run
+  when a surface lights differently between the Mac and the web build: from the places a visitor can be it casts rays all round and fails any mesh
+  that is seen mostly from its back, two-sided material or not. Such a mesh does not look broken; it only lights
+  wrongly (Lumen gives it almost no bounce, a baked web build lights it pale), so it passes for a lighting
+  problem. Blender's `recalc_face_normals` makes it: it turns an open sheet away from its own centre, which for
+  a room's wall means away from the room (the Pantheon's drum walls, entrance and apse bays, inner dome and
+  rosettes until 2026-12-21; `build_pantheon.py` now reverses them through `FACE_INWARD`).
 - **Packaging.** `tools/package_mac.sh [version]` in each project sets its names, credits and the keys for the disk
   image's note and runs `shared/tools/package_mac.sh <project> [version]`: a Shipping build, symbols stripped, the
   credits, signed ad hoc with the app sandbox, `dist/<Name>.app` and `dist/<Name>-<version>-mac.dmg`.

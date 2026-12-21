@@ -53,7 +53,7 @@ void AMonumentsHUD::DrawHUD()
 		}
 	}
 
-	if (Visitor->IsTesting())
+	if (Visitor->IsTesting() && !Visitor->IsViewTouring())   // the view tour shoots views as a player sees them
 	{
 		return;
 	}

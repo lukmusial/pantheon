@@ -27,7 +27,7 @@ WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 
 "$UAT" BuildCookRun -project="$ROOT/ue/$APP_NAME/$APP_NAME.uproject" -platform=Mac -clientconfig=Shipping \
-    -build -cook -stage -pak -iostore -compressed -nop4 -utf8output -unattended > "$LOG" 2>&1 \
+    -build -cook -stage -pak -iostore -compressed -nop4 -utf8output -unattended -WaitForUATMutex > "$LOG" 2>&1 \
     || { tail -30 "$LOG"; exit 1; }
 grep -q "BUILD SUCCESSFUL" "$LOG" || { tail -30 "$LOG"; exit 1; }
 

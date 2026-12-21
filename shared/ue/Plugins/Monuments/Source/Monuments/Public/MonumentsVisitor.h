@@ -12,6 +12,23 @@
 //   -<P>Shots=<file>            screenshots from listed camera places (see LoadShots), then quit
 //   -<P>InvaderTour=<folder>    every hidden mosaic: stand where it is to be found, look at it, check that it counts
 //                               as found, screenshot; then check none shows from the first viewpoint; report; quit
+//                               (with -MonumentsFastWaits each wait ends once the visitor is at rest and the find
+//                               has counted, the fixed times staying the upper limits; without it they are fixed)
+//   -<P>ViewTour                the viewpoints as a player sees them with Tab (and the state switch): in each state
+//                               of TourStates the place it starts at, then Tab through that state's viewpoints (the
+//                               whole set: one Tab more before the switch, as the Colosseum's 'views' fixture); at each
+//                               it waits until the view is ready (UpdateViewReady: at rest, nothing left to stream, the
+//                               exposure settled, the game's own IsViewSettled), then logs `HARNESS SHOT v_<s><k>` for
+//                               the web harness's page shot, holds the view a moment and goes on; the old fixed time stays
+//                               the upper limit. A line a view to Saved/ViewTour/report.txt and the log; then
+//                               `HARNESS EXIT 0` and quit. -<P>ViewTourCount=<n> views a state (default all),
+//                               -<P>ViewTourMin=<s> (1), -<P>ViewTourMax=<s> (7), -<P>ViewTourHold=<s> (0.5), -<P>ViewTourFrames=<n> (100:
+//                               the temporal history's settle; the Pantheon's web stills match the old 7-10 s ones in
+//                               sharpness from about 96 frames, 2 s at 54 fps, not at 44);
+//                               ViewTourMin = ViewTourMax gives the old fixed wait, for a before and after. The eye
+//                               adapts at once in these modes (-<P>ViewTourExposureSpeed=<EV/s>, 100; 0: the level's).
+//   -<P>ShotsReady              with -<P>Shots: each shot is taken once the view is ready (as above), its listed wait
+//                               staying the upper limit
 //   -<P>Quality=1|2|3           start at that quality (if the game offers quality levels)
 
 #pragma once
@@ -19,6 +36,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Character.h"
 #include "InputActionValue.h"
+#include "Monuments.h"
 #include "MonumentsFloor.h"
 #include "MonumentsVisitor.generated.h"
 
@@ -105,7 +123,12 @@ public:
 	const FString& GetViewpointName() const { return ViewpointName; }
 	int32 GetQualityLevel() const { return QualityLevel; }
 	/** A test mode runs (or, in a game that records films from the visitor, a film): no help, no status, no Tab. */
-	virtual bool IsTesting() const { return bTour || Shots.Num() > 0 || bInvaderTour; }
+	virtual bool IsTesting() const { return bTour || Shots.Num() > 0 || bInvaderTour || bViewTour; }
+	/** -<P>ViewTour: the views are shot as a player sees them, so the HUD's status line stays. */
+	bool IsViewTouring() const { return bViewTour; }
+	/** Test modes: whether what the game itself adds to the view has settled (figures faded in, LODs changed); the
+	 * view tour and -<P>ShotsReady wait for it. Why: what is still pending, for the report. */
+	virtual bool IsViewSettled(FString* Why) const { return true; }
 	AMonumentsInvaders* GetInvaders() const;
 	bool bShowHelp = true;
 
@@ -223,8 +246,38 @@ private:
 	float InvaderTime = 0.0f;
 	float InvaderFoundAt = -1.0f;
 	bool bInvaderShot = false;
+	bool bInvaderEarlyShot = false;     // the shot came before the fixed 3 s: the check follows six frames after it
+	bool bInvaderSettled = false;
+	int32 InvaderShotFrames = 0;
+	Monuments::FRestCheck InvaderRest;
 	bool bInvaderPlaced = false;
 	int32 InvaderPassed = 0;
 	TArray<FString> InvaderReport;
 	int32 AuditStep = -1;
+
+	// -<P>ViewTour, and the readiness test it shares with -<P>ShotsReady
+	void TickViewTour(float DeltaSeconds);
+	void ResetViewReady();
+	bool UpdateViewReady(float DeltaSeconds, FString& Why);
+	bool bViewTour = false;
+	bool bShotsReady = false;
+	int32 ViewTourStep = -1;            // the state's index in TourStates x the view's in that state
+	int32 ViewTourState = 0;
+	int32 ViewTourCount = 0;
+	float ViewTourTime = -1.0f;         // below 0: to be placed (once the world is ready)
+	float ViewTourMin = 1.0f;
+	float ViewTourMax = 7.0f;
+	float ViewTourHold = 0.5f;
+	int32 ViewTourFrames = 100;
+	float ViewTourShotAt = -1.0f;
+	float ViewTourRun = 0.0f;
+	FString ViewTourShot;
+	TArray<FString> ViewTourReport;
+	Monuments::FRestCheck ViewRest;
+	int32 ViewFrames = 0;
+	int32 StreamQuietFrames = 0;
+	TArray<TPair<float, float>> ExposureSeen;   // (seconds since placed, log2 of the engine's eye adaptation exposure)
+	float ViewElapsed = 0.0f;
+	TSharedPtr<class FMonumentsExposureWatch, ESPMode::ThreadSafe> ExposureWatch;
+	bool bInstantExposure = false;     // the test modes made the eye adapt at once (BeginPlay)
 };

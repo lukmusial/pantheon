@@ -1,6 +1,7 @@
 #include "MonumentsVisitor.h"
 
 #include "Camera/CameraComponent.h"
+#include "ContentStreaming.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/PointLightComponent.h"
 #include "EngineUtils.h"
@@ -22,6 +23,25 @@
 #include "Monuments.h"
 #include "MonumentsInvaders.h"
 #include "UnrealClient.h"
+#include "SceneView.h"
+#include "SceneViewExtension.h"
+
+// -<P>ViewTour and -<P>ShotsReady: the exposure the engine's eye adaptation last read back, for the game's view
+// (scene captures skipped), so the readiness test can wait for it to settle. Made only in those test modes.
+class FMonumentsExposureWatch : public FSceneViewExtensionBase
+{
+public:
+	FMonumentsExposureWatch(const FAutoRegister& AutoRegister) : FSceneViewExtensionBase(AutoRegister) {}
+	virtual void BeginRenderViewFamily(FSceneViewFamily& Family) override
+	{
+		if (Family.Views.Num() > 0 && Family.Views[0] && !Family.Views[0]->bIsSceneCapture && !Family.Views[0]->bIsReflectionCapture
+			&& !Family.Views[0]->bIsPlanarReflection)
+		{
+			Exposure = Family.Views[0]->GetLastEyeAdaptationExposure();
+		}
+	}
+	float Exposure = 0.0f;
+};
 
 using Monuments::FromBlender;
 using Monuments::ToBlender;
@@ -140,6 +160,37 @@ void AMonumentsVisitor::BeginPlay()
 		bShowHelp = false;
 		bHelpTimedOut = true;
 		IFileManager::Get().MakeDirectory(*InvaderTourDir, true);
+	}
+	bViewTour = Monuments::Flag(CommandPrefix, TEXT("ViewTour"));
+	bShotsReady = Shots.Num() > 0 && Monuments::Flag(CommandPrefix, TEXT("ShotsReady"));
+	if (bViewTour || bShotsReady)
+	{
+		Monuments::Value(CommandPrefix, TEXT("ViewTourCount"), ViewTourCount);
+		Monuments::Value(CommandPrefix, TEXT("ViewTourMin"), ViewTourMin);
+		Monuments::Value(CommandPrefix, TEXT("ViewTourMax"), ViewTourMax);
+		Monuments::Value(CommandPrefix, TEXT("ViewTourHold"), ViewTourHold);
+		Monuments::Value(CommandPrefix, TEXT("ViewTourFrames"), ViewTourFrames);
+		ViewRest.bAlways = true;
+		ExposureWatch = FSceneViewExtensions::NewExtension<FMonumentsExposureWatch>();
+		// the eye adapts at once (it reaches the same exposure as in play, only sooner): the browser's mobile renderer
+		// reads no exposure back, so there the readiness test can only count frames after a jump
+		// (-<P>ViewTourExposureSpeed=<EV/s>, 0: the level's own speeds)
+		float Speed = 100.0f;
+		Monuments::Value(CommandPrefix, TEXT("ViewTourExposureSpeed"), Speed);
+		if (Speed > 0.0f)
+		{
+			FPostProcessSettings& PP = Camera->PostProcessSettings;
+			PP.bOverride_AutoExposureSpeedUp = true;
+			PP.bOverride_AutoExposureSpeedDown = true;
+			PP.AutoExposureSpeedUp = Speed;
+			PP.AutoExposureSpeedDown = Speed;
+			bInstantExposure = true;
+		}
+	}
+	if (bViewTour)
+	{
+		bShowHelp = false;
+		bHelpTimedOut = true;
 	}
 	if (bTour)
 	{
@@ -591,6 +642,10 @@ void AMonumentsVisitor::Tick(float DeltaSeconds)
 	{
 		TickInvaderTour(DeltaSeconds);
 	}
+	if (bViewTour)
+	{
+		TickViewTour(DeltaSeconds);
+	}
 
 	// fell out of the world: back to the first viewpoint
 	if (GetActorLocation().Z < FallLimit && !IsTesting())
@@ -735,6 +790,7 @@ void AMonumentsVisitor::TickShots(float DeltaSeconds)
 		}
 		bShotPlaced = true;
 		ShotStart = ShotTime;
+		ResetViewReady();
 		// a burst at the same place stays put: a teleport cuts the camera and resets the temporal history
 		const bool bSamePlace = ShotIndex > 0 && Shots[ShotIndex - 1].Position.Equals(S.Position) && Shots[ShotIndex - 1].LookAt.Equals(S.LookAt)
 			&& Shots[ShotIndex - 1].Fov == S.Fov && Shots[ShotIndex - 1].State == S.State;
@@ -755,8 +811,15 @@ void AMonumentsVisitor::TickShots(float DeltaSeconds)
 		Controller->SetControlRotation((FromBlender(S.LookAt) - FromBlender(S.Position)).Rotation());
 	}
 	const float Wait = S.Wait >= 0.0f ? S.Wait : ShotWait;
-	if (!bShotTaken && ShotTime - ShotStart >= Wait)
+	FString Why;
+	const bool bReady = bShotsReady && !bShotTaken && UpdateViewReady(DeltaSeconds, Why);
+	if (!bShotTaken && (ShotTime - ShotStart >= Wait || bReady))
 	{
+		if (bShotsReady)
+		{
+			UE_LOG(LogMonuments, Display, TEXT("shots: %s %s after %.2f s (%d frames)%s"), *S.Name, bReady ? TEXT("ready") : TEXT("NOT READY"),
+				ShotTime - ShotStart, ViewFrames, bReady ? TEXT("") : *(TEXT(", pending: ") + Why));
+		}
 		bShotTaken = true;
 		ShotNext = ShotTime + (S.Wait >= 0.0f ? 0.0f : 0.5f);
 		FString Dir = FPaths::ProjectSavedDir() / TEXT("Shots");
@@ -816,6 +879,10 @@ void AMonumentsVisitor::TickInvaderTour(float DeltaSeconds)
 			InvaderTime = 0.0f;
 			InvaderFoundAt = -1.0f;
 			bInvaderShot = false;
+			bInvaderEarlyShot = false;
+			bInvaderSettled = false;
+			InvaderShotFrames = 0;
+			InvaderRest.Reset();
 		}
 		InvaderTime += DeltaSeconds;
 		const FVector Eye = GetActorLocation() + FVector(0.0, 0.0, EyeAboveCapsuleCentre);
@@ -823,7 +890,10 @@ void AMonumentsVisitor::TickInvaderTour(float DeltaSeconds)
 		{
 			Controller->SetControlRotation((I.Position - Eye).Rotation());
 		}
-		if (InvaderTime > 0.6f)
+		// the waits end early once the visitor is at rest (Monuments::FRestCheck), the find has counted and the
+		// textures have streamed in, with -MonumentsFastWaits; the fixed times stay the upper limits (without it: always them)
+		bInvaderSettled = bInvaderSettled || InvaderRest.Update(this, DeltaSeconds);
+		if (InvaderTime > 0.6f || bInvaderSettled)
 		{
 			Inv->bFinding = true;    // once standing
 		}
@@ -831,12 +901,17 @@ void AMonumentsVisitor::TickInvaderTour(float DeltaSeconds)
 		{
 			InvaderFoundAt = InvaderTime;
 		}
-		if (!bInvaderShot && InvaderTime > 3.0f)
+		if (bInvaderShot)
+		{
+			++InvaderShotFrames;
+		}
+		else if (InvaderTime > 3.0f || (bInvaderSettled && InvaderFoundAt >= 0.0f && IStreamingManager::Get().GetNumWantingResources() == 0))
 		{
 			bInvaderShot = true;
+			bInvaderEarlyShot = InvaderTime <= 3.0f;
 			FScreenshotRequest::RequestScreenshot(InvaderTourDir / FString::Printf(TEXT("%02d_%s.png"), Index, *I.Name), false, false);
 		}
-		if (InvaderTime > 3.6f)
+		if (InvaderTime > 3.6f || (bInvaderEarlyShot && InvaderShotFrames >= 6))
 		{
 			FString Why;
 			const bool bSee = Inv->CanSee(Index, Eye, true, &Why);
@@ -879,9 +954,10 @@ void AMonumentsVisitor::TickInvaderTour(float DeltaSeconds)
 			}
 			GoTo(FMath::Max(FindViewpoint(Viewpoints[0].Name), 0));
 			InvaderTime = 0.0f;
+			InvaderRest.Reset();
 		}
 		InvaderTime += DeltaSeconds;
-		if (InvaderTime > 1.5f)
+		if (InvaderTime > 1.5f || InvaderRest.Update(this, DeltaSeconds))
 		{
 			const FVector Eye = GetActorLocation() + FVector(0.0, 0.0, EyeAboveCapsuleCentre);
 			const TArray<int32> Seen = Inv->VisibleFrom(Eye, 100000.0f);
@@ -905,4 +981,201 @@ void AMonumentsVisitor::TickInvaderTour(float DeltaSeconds)
 	Monuments::AppendLine(Report, Line);
 	bInvaderTour = false;
 	QuitGame();
+}
+
+void AMonumentsVisitor::ResetViewReady()
+{
+	ViewRest.Reset();
+	ViewFrames = 0;
+	StreamQuietFrames = 0;
+	ExposureSeen.Reset();
+	ViewElapsed = 0.0f;
+}
+
+bool AMonumentsVisitor::UpdateViewReady(float DeltaSeconds, FString& Why)
+{
+	// A view is ready for its still once, for the last frames running: the visitor is at rest (Monuments::FRestCheck),
+	// nothing is left to stream in (textures, mesh LODs: IStreamingManager), the exposure has settled (the eye
+	// adaptation's exposure, as the renderer reads it back, has moved less than ExposureEV over the last ExposureWindow
+	// seconds, and the visitor's own exposure bias has reached its target), and the game's own IsViewSettled (figures
+	// faded in) agrees; and at least ViewTourMin seconds and ViewTourFrames frames have passed since it was placed
+	// (the temporal history: a teleport leaves its blur in the history for a while; dithered LOD changes). The caller keeps the old fixed time as the upper limit.
+	const int32 MinFrames = ViewTourFrames;
+	constexpr int32 StreamFrames = 5;
+	constexpr float ExposureWindow = 0.6f;
+	constexpr float ExposureEV = 0.03f;     // the eye adapts at once here, so it follows the picture's own flicker (a crowd)
+	ViewElapsed += DeltaSeconds;
+	++ViewFrames;
+	const bool bRest = ViewRest.Update(this, DeltaSeconds);
+	const int32 Wanting = IStreamingManager::Get().GetNumWantingResources();
+	StreamQuietFrames = Wanting == 0 ? StreamQuietFrames + 1 : 0;
+	const float E = ExposureWatch.IsValid() ? ExposureWatch->Exposure : 0.0f;
+	float Spread = -1.0f;
+	if (E > 0.0f)
+	{
+		ExposureSeen.Emplace(ViewElapsed, FMath::Log2(E));
+		while (ExposureSeen.Num() > 2 && ExposureSeen[1].Key <= ViewElapsed - ExposureWindow)
+		{
+			ExposureSeen.RemoveAt(0);
+		}
+		if (ExposureSeen[0].Key <= ViewElapsed - ExposureWindow)
+		{
+			float Lo = ExposureSeen[0].Value, Hi = Lo;
+			for (const TPair<float, float>& P : ExposureSeen)
+			{
+				Lo = FMath::Min(Lo, P.Value);
+				Hi = FMath::Max(Hi, P.Value);
+			}
+			Spread = Hi - Lo;
+		}
+	}
+	// no exposure read back (the browser's mobile renderer): settled after MinFrames frames of the instant eye
+	const bool bEye = E > 0.0f ? Spread >= 0.0f && Spread < ExposureEV : bInstantExposure && ViewFrames >= MinFrames;
+	const bool bExposure = bEye && FMath::Abs(CurrentExposure - TargetExposure()) < 0.01f;
+	FString GameWhy;
+	const bool bGame = IsViewSettled(&GameWhy);
+	const bool bTime = ViewElapsed >= ViewTourMin && ViewFrames >= MinFrames;
+	Why.Reset();
+	auto Add = [&Why](const FString& S) { Why += (Why.IsEmpty() ? TEXT("") : TEXT(", ")) + S; };
+	if (!bRest)
+	{
+		Add(TEXT("moving"));
+	}
+	if (StreamQuietFrames < StreamFrames)
+	{
+		Add(FString::Printf(TEXT("streaming %d"), Wanting));
+	}
+	if (!bExposure)
+	{
+		Add(E <= 0.0f ? FString::Printf(TEXT("exposure: none read back, bias %.3f to %.3f"), CurrentExposure, TargetExposure()) : Spread < 0.0f ? FString(TEXT("exposure: too few samples"))
+			: FString::Printf(TEXT("exposure moved %.4f EV in %.1f s, bias %.3f to %.3f"), Spread, ExposureWindow, CurrentExposure, TargetExposure()));
+	}
+	if (!bGame)
+	{
+		Add(GameWhy.IsEmpty() ? FString(TEXT("game")) : GameWhy);
+	}
+	if (!bTime)
+	{
+		Add(TEXT("minimum time"));
+	}
+	return bRest && StreamQuietFrames >= StreamFrames && bExposure && bGame && bTime;
+}
+
+void AMonumentsVisitor::TickViewTour(float DeltaSeconds)
+{
+	// As the old fixed-time fixtures press the keys: in each state of TourStates the place it starts at (the first:
+	// where the visitor starts; then where the state was switched), then Tab through that state's viewpoints.
+	ViewTourRun += DeltaSeconds;
+	const TArray<FName> States = TourStates.Num() > 0 ? TourStates : TArray<FName>{WorldState};
+	FString Dir = FPaths::ProjectSavedDir() / TEXT("ViewTour");
+	Monuments::Value(CommandPrefix, TEXT("ViewTourOut"), Dir);
+	const FString Report = Dir / TEXT("report.txt");
+	if (ViewTourStep < 0)
+	{
+		if (!IsWorldReady())
+		{
+			return;
+		}
+		IFileManager::Get().MakeDirectory(*Dir, true);
+		IFileManager::Get().Delete(*Report);
+		ViewTourStep = 0;
+		ViewTourState = 0;
+		ViewTourTime = -1.0f;
+		ViewTourRun = 0.0f;
+	}
+	if (ViewTourTime < 0.0f)
+	{
+		if (ViewTourState >= States.Num())
+		{
+			int32 Ready = 0;
+			for (const FString& L : ViewTourReport)
+			{
+				Ready += L.Contains(TEXT(" ready after ")) ? 1 : 0;
+			}
+			const FString Line = FString::Printf(TEXT("view tour: %d views, %d ready before the upper limit, %.1f s"), ViewTourReport.Num(), Ready, ViewTourRun);
+			UE_LOG(LogMonuments, Display, TEXT("%s"), *Line);
+			Monuments::AppendLine(Report, Line);
+			bViewTour = false;
+			UE_LOG(LogMonuments, Display, TEXT("HARNESS EXIT 0"));
+			QuitGame();
+			return;
+		}
+		const FName S = States[ViewTourState];
+		if (!S.IsNone() && S != WorldState)
+		{
+			RequestWorldState(S);
+			return;
+		}
+		if (!IsWorldReady())
+		{
+			return;
+		}
+		if (ViewTourStep > 0)
+		{
+			// Tab: the next viewpoint of the current state (NextViewpoint)
+			for (int32 k = 1; k <= Viewpoints.Num(); ++k)
+			{
+				const int32 i = (ViewpointIndex + k) % Viewpoints.Num();
+				if (Viewpoints[i].State.IsNone() || Viewpoints[i].State == WorldState)
+				{
+					GoTo(i);
+					break;
+				}
+			}
+		}
+		ViewTourShot = FString::Printf(TEXT("v_%s%d"), S.IsNone() ? TEXT("") : *S.ToString().Left(1).ToLower(), ViewTourStep);
+		ResetViewReady();
+		ViewTourTime = 0.0f;
+		ViewTourShotAt = -1.0f;
+		return;
+	}
+	ViewTourTime += DeltaSeconds;
+	if (ViewTourShotAt < 0.0f)
+	{
+		FString Why;
+		const bool bReady = UpdateViewReady(DeltaSeconds, Why);
+		if (bReady || ViewTourTime >= ViewTourMax)
+		{
+			ViewTourShotAt = ViewTourTime;
+			UE_LOG(LogMonuments, Display, TEXT("HARNESS SHOT %s"), *ViewTourShot);
+			const FVector P = ToBlender(GetActorLocation());
+			const FString Line = FString::Printf(TEXT("%-6s %-16s %s after %.2f s (%d frames) at (%.1f, %.1f, %.1f) m%s"), *ViewTourShot, *ViewpointName,
+				bReady ? TEXT("ready") : TEXT("NOT READY"), ViewTourTime, ViewFrames, P.X, P.Y, P.Z, bReady ? TEXT("") : *(TEXT(", pending: ") + Why));
+			UE_LOG(LogMonuments, Display, TEXT("view tour: %s"), *Line);
+			ViewTourReport.Add(Line);
+			Monuments::AppendLine(Report, Line);
+		}
+		return;
+	}
+	// hold the view while the harness takes the page shot, then the next
+	if (ViewTourTime - ViewTourShotAt >= ViewTourHold)
+	{
+		const FName S = States[ViewTourState];
+		int32 InState = 0;
+		for (const FMonumentsViewpoint& V : Viewpoints)
+		{
+			InState += (V.State.IsNone() || V.State == S) ? 1 : 0;
+		}
+		const int32 Count = ViewTourCount > 0 ? FMath::Min(ViewTourCount, InState) : InState;
+		if (++ViewTourStep >= Count)
+		{
+			// the full set ends as the old fixture does: one Tab more (back to the state's first viewpoint), then the
+			// switch, so the next state's first view is seen from there
+			if (ViewTourCount <= 0 && ViewTourState + 1 < States.Num())
+			{
+				for (int32 k = 1; k <= Viewpoints.Num(); ++k)
+				{
+					const int32 i = (ViewpointIndex + k) % Viewpoints.Num();
+					if (Viewpoints[i].State.IsNone() || Viewpoints[i].State == WorldState)
+					{
+						GoTo(i);
+						break;
+					}
+				}
+			}
+			++ViewTourState;
+			ViewTourStep = 0;
+		}
+		ViewTourTime = -1.0f;
+	}
 }
