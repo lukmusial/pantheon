@@ -935,6 +935,34 @@ def add_ageing(actors):
     log("ageing: %d leak decals, %d soot decals, %d marble pieces" % (n, m, p))
 
 
+# The apse's walls (Drum_Lower_Apse): the oculus spot falls full on them behind Jupiter, and once the drum wall faced
+# the room (2026-12-21) the sunlit niche read close to white at w05. Their stone keeps its colours at this share of
+# its ground and vein albedo (linear): a darker block of the same pavonazzetto. On M_Stone the veined stones take
+# their colour from GroundColor and VeinColor, so Brightness would change nothing. The default is 1.0 (the same stone
+# as the rest of the drum): the darker niche dimmed the whole room, so it was reverted on 2026-12-21; the separate
+# mesh and its instance stay, so a lower value can be tried again with PANTHEON_NICHE_ALBEDO.
+NICHE_ALBEDO = float(os.environ.get("PANTHEON_NICHE_ALBEDO", "1.0"))
+
+
+def niche_wall(mis, material):
+    """MI_<stone>_WallNiche: the jointed wall finish (_Wall) with its ground and vein colours scaled by NICHE_ALBEDO."""
+    parent = mis.get(material + "_Wall")
+    if parent is None or material not in VEINS:
+        return parent
+    name = "MI_" + material[2:] + "_WallNiche"
+    path = MAT_DIR + "/" + name
+    mi = unreal.load_asset(path) if assets.does_asset_exist(path) else tools.create_asset(
+        name, MAT_DIR, unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
+    mel.set_material_instance_parent(mi, parent)
+    ground, vein = VEINS[material][:2]
+    for k, h in (("GroundColor", ground), ("VeinColor", vein)):
+        mel.set_material_instance_vector_parameter_value(
+            mi, k, unreal.LinearColor(*[c * NICHE_ALBEDO for c in srgb_hex(h)], 1.0))
+    assets.save_loaded_asset(mi)
+    log("niche wall: %s at %.2f of %s" % (name, NICHE_ALBEDO, parent.get_name()))
+    return mi
+
+
 # curved drum walls that get slab joints; column shafts that get a polished finish
 JOINTED = ("Drum_Lower", "Attic_Wall", "Attic_Dado")
 POLISHED = ("Column_", "AedCol_")
@@ -1008,6 +1036,8 @@ def main():
                     mat = mis.get(o["material"] + "_WallMatte", mat)
                 elif o["name"].startswith("Attic_"):
                     mat = mis.get(o["material"] + "_Matte", mat)
+                elif o["name"] == "Drum_Lower_Apse":
+                    mat = niche_wall(mis, o["material"]) or mat
                 elif o["name"].startswith(JOINTED):
                     mat = mis.get(o["material"] + "_Wall", mat)
                 elif o["name"].startswith(POLISHED):

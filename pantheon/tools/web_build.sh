@@ -25,8 +25,10 @@ STATIC="-ini:Engine:[/Script/Engine.RendererSettings]:r.AllowStaticLighting=True
 mkdir -p "$LOGS"
 export ROSETTA_ADVERTISE_AVX=1
 
-until mkdir "$LOCK" 2>/dev/null; do sleep 5; done
-trap 'rmdir "$LOCK" 2>/dev/null' EXIT INT TERM
+# the content lock, first come first served: re-run this script under shared/tools/fifo_lock.sh
+if [ -z "${WEB_BUILD_LOCKED:-}" ]; then
+    WEB_BUILD_LOCKED=1 exec "$ROOT/shared/tools/fifo_lock.sh" "$LOCK" "$0" "$@"
+fi
 
 CONTENT="$ROOT/pantheon/ue/Pantheon/Content/Web"
 case ",$STEPS," in

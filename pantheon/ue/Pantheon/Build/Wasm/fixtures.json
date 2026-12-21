@@ -1,0 +1,81 @@
+{
+ "about": "The Pantheon's own web fixtures (webrun.py run --fixtures <this> --fixture <name>; shared/web/run.sh <stage>/Wasm <out> <name> --fixtures <this>). Development stages only (engine arguments).",
+ "fixtures": {
+  "views_tour": {
+   "about": "The walk-through's viewpoints as a player sees them with Tab (v_0 the start, then each Tab), page shots when the game says a view is ready (-PantheonViewTour, MonumentsVisitor.h: the visitor at rest, nothing left to stream, the exposure settled; at most 7 s a view) via HARNESS SHOT; the run ends with the tour (HARNESS EXIT); report from OPFS",
+   "args": "-log {harness} {time_origin} {frame_log} {marker_log} -PantheonViewTour -PantheonViewTourOut=/Pantheon/Saved/ViewTour",
+   "stop_after_ready": 45,
+   "stop_after": 0,
+   "timeout": 60,
+   "opfs": [
+    "viewtour/report.txt"
+   ],
+   "page": [
+    "--viewport",
+    "1920x1080"
+   ],
+   "expect": {
+    "ready": true
+   },
+   "frames": true,
+   "net": "none"
+  },
+  "views_tour_quick": {
+   "about": "The first four viewpoints of 'views_tour'",
+   "args": "-log {harness} {time_origin} {frame_log} {marker_log} -PantheonViewTour -PantheonViewTourOut=/Pantheon/Saved/ViewTour -PantheonViewTourCount=4",
+   "stop_after_ready": 30,
+   "stop_after": 0,
+   "timeout": 45,
+   "opfs": [
+    "viewtour/report.txt"
+   ],
+   "page": [
+    "--viewport",
+    "1920x1080"
+   ],
+   "expect": {
+    "ready": true
+   },
+   "frames": true,
+   "net": "none"
+  },
+  "views_tour_fixed": {
+   "about": "'views_tour' with the readiness test off: 7 s at every view (-PantheonViewTourMin=7), the before of a before and after",
+   "args": "-log {harness} {time_origin} {frame_log} {marker_log} -PantheonViewTour -PantheonViewTourOut=/Pantheon/Saved/ViewTour -PantheonViewTourMin=7",
+   "stop_after_ready": 90,
+   "stop_after": 0,
+   "timeout": 105,
+   "opfs": [
+    "viewtour/report.txt"
+   ],
+   "page": [
+    "--viewport",
+    "1920x1080"
+   ],
+   "expect": {
+    "ready": true
+   },
+   "frames": true,
+   "net": "none"
+  },
+  "invaders": {
+   "about": "The invader tour (-PantheonInvaderTour): the visitor stands where each hidden mosaic is to be found and the game counts the finds as a player's; the report from OPFS (vtour28: a harness end-of-run check for the Pantheon)",
+   "args": "-log {harness} {time_origin} {frame_log} {marker_log} -PantheonInvaderTour=/Pantheon/Saved/InvTour",
+   "stop_after_ready": 50,
+   "stop_after": 0,
+   "timeout": 65,
+   "opfs": [
+    "invtour/report.txt"
+   ],
+   "page": [
+    "--viewport",
+    "1920x1080"
+   ],
+   "expect": {
+    "ready": true
+   },
+   "frames": false,
+   "net": "none"
+  }
+ }
+}

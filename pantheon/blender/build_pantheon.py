@@ -389,15 +389,19 @@ def build_drum():
     axes = sorted(RECESSES)
     half = bay_half_angle()
     walls = Builder("Drum_Lower")
+    # the apse's walls, a mesh of their own so the Mac level can give the sunlit niche behind Jupiter a darker
+    # finish of the same stone (build_scene.py, niche_wall): lit full on by the oculus spot once the wall faced
+    # the room, it read close to white (user, 2026-12-21)
+    apse_walls = Builder("Drum_Lower_Apse")
     ceilings = Builder("Recess_Ceilings")
 
-    def strip(points, height, skip=None):
+    def strip(points, height, skip=None, b=walls):
         verts = []
         for x, y, _ in points:
             verts += [(x, y, 0.0), (x, y, height)]
         faces = [(2 * i, 2 * i + 2, 2 * i + 3, 2 * i + 1)
                  for i in range(len(points) - 1) if i != skip]
-        walls.add(verts, faces)
+        b.add(verts, faces)
 
     for idx, az in enumerate(axes):
         kind = RECESSES[az]
@@ -405,7 +409,7 @@ def build_drum():
         local, gap = recess_outline(kind)
         pts = [to_world(u, v, 0.0) for u, v in local]
         arched = kind in ("apse", "entrance")
-        strip(pts, arch_spring_z() if arched else h, gap)
+        strip(pts, arch_spring_z() if arched else h, gap, apse_walls if kind == "apse" else walls)
         if arched:
             build_arched_bay(kind, az)
         else:
@@ -424,6 +428,7 @@ def build_drum():
                 R * math.sin(start + (end - start) * k / n), 0.0) for k in range(n + 1)], h)
 
     walls.finish()
+    apse_walls.finish()
     ceilings.finish()
 
     arches = [(ENTRANCE_AZ, half), (APSE_AZ, half)]
@@ -2653,6 +2658,49 @@ NO_REFINE = ("Painted_", "Flames", "Ground", "Invader_", "Portico_Eagle", "Floor
 # material's variation from slab to slab. The rest are wound outwards as they are built
 # (build_surroundings).
 ORIENT = ("Forecourt_Paving",)
+# Open shells seen from inside. recalc_face_normals() turns an open sheet to face away from its own
+# centre, which for the lower drum wall (one ring of strips round the rotunda, piers and recess walls
+# welded together) is away from the room: the wall was drawn from its back, through the two-sided
+# material, and Lumen and Lightmass gave it almost no bounce light (2026-12-21, a ray probe of the
+# Mac level saw it from behind in every view). The entrance and apse bays (vault, wall over the arch, door
+# wall) came out the same way: every probe ray that reached them hit their backs, and so did the coffered dome
+# (Dome_Inner, a revolved open sheet) and its rosettes. (The web build had turned these on its copies.)
+# shared/tools/facing_check.sh then found one more revolved sheet the same way round: the bronze ring lining the
+# oculus (seen from the rotunda, 100% from its back).
+FACE_INWARD = ("Drum_Lower", "Drum_Lower_Apse", "Bay_Entrance", "Bay_Apse", "Dome_Inner", "Gilded_Rosettes",
+               "Oculus_Ring")
+# The drum's upper outer wall with its step rings is seen from outside (the forecourt, the air) and faces out and up,
+# as recalc_face_normals() leaves it, except where the transitional block stands against it: there the wall is shut
+# in by the block and seen only from the rotunda, through the bronze grille over the door. Turning the whole sheet
+# inward (it was in FACE_INWARD for a few hours on 2026-12-21, on the facing check's 77% back hits) drew the outside
+# from its back: Lightmass lit the two-sided wall for its inner side and the web build showed a blotchy grey-green
+# band under the dome cap. Per-hit dump of the check (round 19b): all but one of its 497 hits on the inner side came
+# from points inside the rotunda, at 15-19 m and within 22 degrees of the entrance axis (through the grille); every
+# hit from the forecourt and the air was on the outer side.
+FACE_OUT_BUT_BLOCK = ("Drum_Outer_Upper",)
+
+
+def face_out_but_block(bm):
+    """Orient a revolved sheet round the rotunda: every face out or up, but the wall faces inside the transitional
+    block's span (|x| under its half width, on the entrance side, below its top) towards the axis. The edges where
+    the two meet are split, so the bevel never sees a fold there."""
+    import bmesh
+
+    hw = P["portico_spacing"] * 3.5 + 1.2 - 0.09 - 0.05       # the block's half width (as the cornices' skip), less 5 cm
+    top = P["drum_top"] - 0.03                                # the block's top
+    for f in bm.faces:
+        c = f.calc_center_median()
+        r = math.hypot(c.x, c.y)
+        radial = Vector((c.x / r, c.y / r, 0.0)) if r > 1e-6 else Vector((0.0, 0.0, 0.0))
+        n = f.normal
+        shut = (abs(n.z) < 0.5 and all(abs(v.co.x) < hw and v.co.y > 0.0 and v.co.z < top for v in f.verts))
+        want = -radial if shut else radial + Vector((0.0, 0.0, 1.0))
+        if n.dot(want) < 0.0:
+            f.normal_flip()
+    seams = [e for e in bm.edges if len(e.link_loops) == 2 and e.link_loops[0].vert == e.link_loops[1].vert]
+    if seams:
+        bmesh.ops.split_edges(bm, edges=seams)
+    return len(seams)
 BEVEL_WIDTH = 0.006      # metres: real stone arrises are never knife-sharp
 BEVEL_ANGLE = 30.0       # degrees between faces above which an edge is bevelled
 
@@ -2690,6 +2738,11 @@ def refine(obj, rng):
     bm.from_mesh(obj.data)
     bmesh.ops.remove_doubles(bm, verts=bm.verts[:], dist=0.0005)
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+    if obj.name in FACE_INWARD:
+        bmesh.ops.reverse_faces(bm, faces=bm.faces[:])
+    if obj.name in FACE_OUT_BUT_BLOCK:
+        n_seam = face_out_but_block(bm)
+        print("%s: faces out and up, inward inside the portico block's span; %d seam edges split" % (obj.name, n_seam))
     island_colours(bm, rng)
     edges = [e for e in bm.edges if e.is_manifold and e.calc_face_angle(0.0) > math.radians(BEVEL_ANGLE)]
     if edges:
