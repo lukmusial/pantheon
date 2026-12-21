@@ -23,7 +23,7 @@ CONFIG=${2:-Development}
 shift $(( $# >= 2 ? 2 : $# ))
 MAP=/Game/Web/PantheonWeb.PantheonWeb
 SETTINGS="[/Script/EngineSettings.GameMapsSettings]"
-export WEB_LOCK=${PANTHEON_LOCK:-/private/tmp/claude-501/s/883446729817/scratchpad/mono/pantheon.lock}
+export WEB_LOCK=${PANTHEON_LOCK:-$HOME/dev/monuments-work/mono/pantheon.lock}
 # a caller that already holds the lock (fifo_lock.sh <lock> web_package.sh ...) would wait on itself forever: skip it then
 holder=$(cat "$WEB_LOCK/pid" 2>/dev/null); p=$$
 while [ -n "$holder" ] && [ "${p:-1}" -gt 1 ]; do

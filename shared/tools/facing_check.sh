@@ -8,7 +8,7 @@
 set -u
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 UE="/Users/Shared/Epic Games/UE_5.9/Engine/Binaries/Mac/UnrealEditor-Cmd"
-SCRATCH="${FACING_LOCKS:-/private/tmp/claude-501/s/883446729817/scratchpad/mono}"
+SCRATCH="${FACING_LOCKS:-$HOME/dev/monuments-work/mono}"
 proj="${1:?pantheon or colosseum}"
 out="${2:-$ROOT/$proj/renders/facing}"
 mkdir -p "$out"

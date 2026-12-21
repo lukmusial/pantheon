@@ -10,7 +10,7 @@
 #
 # Environment:
 #   WEB_LOCK=<folder>  take this mkdir lock while cooking and staging (the projects' content locks), e.g.
-#                      /private/tmp/claude-501/s/883446729817/scratchpad/mono/pantheon.lock
+#                      $HOME/dev/monuments-work/mono/pantheon.lock
 #   WEB_LOG=<file>     the UAT log (default <output folder>/package.log)
 #   WEB_TIMEOUT=<s>    give up after this many seconds (default 10800)
 #   WEB_COOKER_ARGS    more cooker arguments, e.g. the static lighting switch a baked web level needs:

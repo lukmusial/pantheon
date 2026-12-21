@@ -34,7 +34,7 @@ while [ $# -gt 0 ]; do
     esac
 done
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-S="${WALK_LOCKS:-/private/tmp/claude-501/s/883446729817/scratchpad}"  # folder holding ue.lock and mono/colosseum.lock
+S="${WALK_LOCKS:-$HOME/dev/monuments-work}"  # folder holding ue.lock and mono/colosseum.lock
 SELF=$(cd "$(dirname "$0")" && pwd)/$(basename "$0")
 FL="$ROOT/shared/tools/fifo_lock.sh"
 UE="/Users/Shared/Epic Games/UE_5.9/Engine"; P="$ROOT/colosseum/ue/Colosseum/Colosseum.uproject"

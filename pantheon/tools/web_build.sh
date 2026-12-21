@@ -19,7 +19,7 @@ UE="${UE_ROOT:-/Users/Shared/Epic Games/UE_5.9}/Engine/Binaries/Mac/UnrealEditor
 PROJECT="$ROOT/pantheon/ue/Pantheon/Pantheon.uproject"
 QUALITY=${1:-Production}
 STEPS=${2:-${PANTHEON_WEB_STEPS:-copy,meshes,paintings,slim,lights,fog,usage,save}}
-LOCK=${PANTHEON_LOCK:-/private/tmp/claude-501/s/883446729817/scratchpad/mono/pantheon.lock}
+LOCK=${PANTHEON_LOCK:-$HOME/dev/monuments-work/mono/pantheon.lock}
 LOGS="$ROOT/pantheon/dist/web/logs"
 STATIC="-ini:Engine:[/Script/Engine.RendererSettings]:r.AllowStaticLighting=True"
 mkdir -p "$LOGS"

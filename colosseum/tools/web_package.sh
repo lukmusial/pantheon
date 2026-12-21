@@ -21,7 +21,7 @@ ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 OUT=${1:?usage: web_package.sh <output folder> [Development|Shipping] [BuildCookRun arguments]}
 CONFIG=${2:-Development}
 shift $(( $# >= 2 ? 2 : $# ))
-export WEB_LOCK=${COLOSSEUM_LOCK:-/private/tmp/claude-501/s/883446729817/scratchpad/mono/colosseum.lock}
+export WEB_LOCK=${COLOSSEUM_LOCK:-$HOME/dev/monuments-work/mono/colosseum.lock}
 # a caller that already holds the lock (fifo_lock.sh <lock> web_package.sh ...) would wait on itself forever: skip it then
 holder=$(cat "$WEB_LOCK/pid" 2>/dev/null); p=$$
 while [ -n "$holder" ] && [ "${p:-1}" -gt 1 ]; do
