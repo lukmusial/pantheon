@@ -87,6 +87,25 @@ Playwright driver open, so the driver never saw Chrome end and every Colosseum r
 watchdog (exit 126). The harness now ends every Chrome process that still holds the driver's pipes, when it stops a
 run and before the final close. A run the harness stops is still killed before the game exits.
 
+### Page patches
+
+The engine's page files (`Engine/Platforms/Wasm/Build/Template`: wasm-play.js, sw.js and the rest) stay as Epic ships
+them. Our local fixes to them live here, in `page_patches/<file>.<name>.patch` (a unified diff of the engine's file).
+`package.sh` applies each one to the engine's file, writes the result into the project's `Build/Wasm/Template/<file>`
+for that run and removes it when the run ends. The engine's staging lets a project's `Build/Wasm/Template` replace a
+template file of the same name (WasmPlatform.Automation.cs; the package log says "the project's Build/Wasm/Template
+overrides the engine template"). If the engine's own file already has a patch's change, the patch is skipped. If a
+patch does not apply either way, the package stops: an engine update changed that file, so redo the patch.
+
+- `wasm-play.js.tab-during-cover.patch` (2026-12-21): Tab, the viewpoint key, quit the game when pressed while the
+  page cover still showed. The page cancelled Tab's browser default only once the cover had lifted. During the load
+  and the ready hold (up to 2.5 s after READY), Tab moved the focus off the canvas. If the browser had refused the
+  game's pointer lock, the engine took that focus loss for a lost lock and sent Escape
+  (`Wasm.EscapeOnPointerLockLoss`), and both games quit on Escape. The patch also cancels Tab during the loading,
+  level and ready-hold covers. It leaves Tab alone on the click-to-start cover and on the error and end cards, where
+  Tab moves between the page's own buttons. The engine file as it was before the fix is kept in
+  `~/dev/monuments-work/load31/wasm-play.js.engine-orig`.
+
 ### Serve by hand
 
     shared/web/serve.sh <stage>/Wasm 8900

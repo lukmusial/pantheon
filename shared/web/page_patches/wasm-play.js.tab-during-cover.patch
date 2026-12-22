@@ -1,0 +1,21 @@
+--- wasm-play.js
++++ wasm-play.js
+@@ -2232,10 +2232,16 @@
+ }, 150);   // 150 ms: at 500 ms the text lagged the game's menu by 0.4-0.9 s
+ 
+ // Tab reaches the game: without a fullscreen keyboard lock the browser's default for Tab moves the focus off the canvas. While
+-// the game plays, the page cancels that default; the key still reaches the game's listeners. ?tab=browser leaves Tab alone
++// the game plays, the page cancels that default; the key still reaches the game's listeners. ?tab=browser leaves Tab alone.
++// Also while the cover still shows over a running game (loading, the level's load and the ready hold, up to 2.5 s after
++// ready): a Tab there moved the focus off the canvas, and with the browser refusing the game's pointer lock the engine reads
++// that focus loss as a lost lock and sends Escape (Wasm.EscapeOnPointerLockLoss), so a game that quits on Escape quit on its
++// viewpoint key (Pantheon, 2026-12-21; shared/web/page_patches). Not on the click-to-start cover, an error card or the end card, where Tab
++// moves between the page's own controls
+ window.addEventListener('keydown', (event) => {
+   if (query.get('tab') === 'browser') return;
+-  if (lifted && !failed && event.key === 'Tab' && !event.altKey && !event.ctrlKey && !event.metaKey) event.preventDefault();
++  const running = lifted || coverState === 'loading' || coverState === 'level' || coverState === 'ready';
++  if (running && !failed && event.key === 'Tab' && !event.altKey && !event.ctrlKey && !event.metaKey) event.preventDefault();
+ }, { capture: true });
+ 
+ // The clipboard (UE-411653). The engine keeps its own clipboard text; the browser lets the page write the clipboard only in a

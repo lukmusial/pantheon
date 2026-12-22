@@ -15,6 +15,12 @@
 #   WEB_TIMEOUT=<s>    give up after this many seconds (default 10800)
 #   WEB_COOKER_ARGS    more cooker arguments, e.g. the static lighting switch a baked web level needs:
 #                      "-ini:Engine:[/Script/Engine.RendererSettings]:r.AllowStaticLighting=True"
+#
+# Page patches: every shared/web/page_patches/<file>.<name>.patch is a local fix to one of the engine's page files
+# (Engine/Platforms/Wasm/Build/Template/<file>). For the run, the script writes the patched file into the project's
+# Build/Wasm/Template/, which the engine's staging lets replace its template file by file, and removes it afterwards;
+# the engine install stays untouched. A patch the engine's file already carries is skipped; one that applies neither
+# way stops the package (the engine's file changed: redo the patch).
 set -uo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 . "$HERE/env.sh"
@@ -29,10 +35,42 @@ mkdir -p "$OUT"
 OUT=$(cd "$OUT" && pwd)
 LOG=${WEB_LOG:-$OUT/package.log}
 
+PATCHED=()
+cleanup() {
+    [ ${#PATCHED[@]} -gt 0 ] && rm -f "${PATCHED[@]}"
+    rmdir "$(dirname "$PROJECT")/Build/Wasm/Template" 2>/dev/null
+    [ -n "${WEB_LOCK:-}" ] && rmdir "$WEB_LOCK" 2>/dev/null
+    return 0
+}
+trap cleanup EXIT
 if [ -n "${WEB_LOCK:-}" ]; then
     until mkdir "$WEB_LOCK" 2>/dev/null; do sleep 5; done
-    trap 'rmdir "$WEB_LOCK" 2>/dev/null' EXIT
 fi
+
+# The page patches (see above)
+TEMPLATE="$UE_ROOT/Engine/Platforms/Wasm/Build/Template"
+PROJECT_TEMPLATE="$(dirname "$PROJECT")/Build/Wasm/Template"
+for PATCH in "$HERE"/page_patches/*.patch; do
+    [ -f "$PATCH" ] || continue
+    NAME=$(basename "$PATCH")
+    FILE=${NAME%.*.patch}
+    if [ -e "$PROJECT_TEMPLATE/$FILE" ]; then
+        echo "package: $PROJECT_TEMPLATE/$FILE already exists (the project's own template file?): $NAME not applied" >&2
+        exit 1
+    fi
+    if patch -s -f --dry-run -R -o /dev/null "$TEMPLATE/$FILE" < "$PATCH" > /dev/null 2>&1; then
+        echo "package: page patch $NAME: the engine's $FILE has it already"
+        continue
+    fi
+    mkdir -p "$PROJECT_TEMPLATE"
+    if ! patch -s -f -o "$PROJECT_TEMPLATE/$FILE" "$TEMPLATE/$FILE" < "$PATCH" > /dev/null 2>&1; then
+        rm -f "$PROJECT_TEMPLATE/$FILE" "$PROJECT_TEMPLATE/$FILE.rej" "$PROJECT_TEMPLATE/$FILE.orig"
+        echo "package: page patch $NAME does not apply to $TEMPLATE/$FILE: redo it" >&2
+        exit 1
+    fi
+    PATCHED+=("$PROJECT_TEMPLATE/$FILE")
+    echo "package: page patch $NAME applied"
+done
 
 echo "package: $PROJECT -> $OUT/Wasm ($CONFIG), log $LOG"
 START=$(date +%s)
