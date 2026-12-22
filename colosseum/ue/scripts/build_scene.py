@@ -716,10 +716,19 @@ def state_map(actors, state, mats):
     meshes = import_files([os.path.join(folder, o["file"]) for o in objects], "/Game/Architecture/" + state.capitalize())
     world = unreal.EditorLoadingAndSavingUtils.new_blank_map(False)
     parts = spawn(actors, unreal.ColosseumParts, state.capitalize() + "_Parts")
+    # the unbevelled twins of the parts people step on (blender/kit.py FLAT_COLLISION): each part's collision
+    flat = {o["collision_for"]: meshes[o["name"]] for o in objects if o.get("collision_for")}
     for o in objects:
         mesh = meshes[o["name"]]
         if not mesh:
             raise RuntimeError("not imported: " + o["name"])
+        if o.get("collision_for"):
+            unreal.ColosseumParts.prepare_mesh(mesh, 1)
+            mesh.get_editor_property("body_setup").set_editor_property("collision_trace_flag", unreal.CollisionTraceFlag.CTF_USE_COMPLEX_AS_SIMPLE)
+            assets.save_loaded_asset(mesh)
+            continue                                 # never placed: only the collision of its part
+        if o["part"] in flat:
+            mesh.set_editor_property("complex_collision_mesh", flat[o["part"]])
         # No Nanite: ray tracing sees only its simplified stand-in, which gave false shadows on sunlit walls
         # and concave pieces need more Lumen captures than the usual 12
         unreal.ColosseumParts.prepare_mesh(mesh, 32)

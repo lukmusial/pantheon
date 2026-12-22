@@ -229,7 +229,7 @@ def inside(bay):
     # from the emperor's box after the switch (film 2, 133-135 s)
     across(floor, f, [(r4 + .05, 11.35), (24.95 if stairs else END + .3, 11.35), (24.95 if stairs else END + .3, TERRACE), (r4 + .05, TERRACE)])
     if stairs:
-        flights(bay, "FloorOld", "Brick")
+        flights(bay, "FloorOld", "Brick", past=False)
     # outer ring of radial walls, standing on the terrace level but built from the ground
     if bay not in NO_FINS:
         fin(bay, 24.3, END, bay * 1.3, brick, cap)

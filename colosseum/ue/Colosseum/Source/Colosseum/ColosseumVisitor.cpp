@@ -29,7 +29,7 @@ namespace
 			{TEXT("Seats"), FVector(-14.0, -44.0, 16.0), FVector(6.0, 20.0, 8.0), P},
 			{TEXT("Seats"), FVector(-12.0, -47.5, 13.25), FVector(10.0, 20.0, 8.0), R},
 			// the wooden gallery at the top; today the top of the standing north wall, flying
-			{TEXT("Top"), FVector(8.0, -61.0, 32.6), FVector(-20.0, 40.0, 20.0), P},
+			{TEXT("Top"), FVector(8.6, -67.6, 32.6), FVector(-20.0, 40.0, 20.0), P},       // on the gallery's fourth row
 			{TEXT("Top"), FVector(14.0, 78.0, 52.0), FVector(0.0, 0.0, 10.0), R, true},
 			// over the trapdoors to the cellars; today down in the cellars
 			{TEXT("Hypogeum"), FVector(-9.0, -6.5, 1.7), FVector(9.0, -6.5, 0.0), P},

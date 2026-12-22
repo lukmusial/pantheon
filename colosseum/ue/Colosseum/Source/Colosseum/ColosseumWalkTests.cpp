@@ -3,12 +3,15 @@
 #include "ColosseumTime.h"
 #include "ColosseumVisitor.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "HAL/FileManager.h"
 #include "Misc/CommandLine.h"
 #include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
 #include "Misc/Parse.h"
 #include "Monuments.h"
 #include "MonumentsInvaders.h"
@@ -169,6 +172,13 @@ void AColosseumWalkTests::Tick(float DeltaSeconds)
 	case EPhase::Random:
 		if (!Tests.Contains(TEXT("random")) || TickRandom(DeltaSeconds))
 		{
+			Phase = EPhase::Route;
+			Item = -1;
+		}
+		break;
+	case EPhase::Route:
+		if (!Tests.Contains(TEXT("route")) || TickRoute(DeltaSeconds))
+		{
 			Phase = EPhase::NextState;
 		}
 		break;
@@ -181,6 +191,10 @@ void AColosseumWalkTests::Tick(float DeltaSeconds)
 		else
 		{
 			Say(FString::Printf(TEXT("switch and random places: %d pass, %d fail"), Passed, Failed));
+			if (Tests.Contains(TEXT("route")))
+			{
+				Say(FString::Printf(TEXT("routes: %d pass, %d fail"), RoutePassed, RouteFailed));
+			}
 			Say(TEXT("walk tests: done"));
 			Phase = EPhase::Done;
 			FPlatformMisc::RequestExit(false);
@@ -205,8 +219,9 @@ void AColosseumWalkTests::RunReachTest()
 	FParse::Value(FCommandLine::Get(), TEXT("ColosseumReachThreads="), O.Threads);
 	// a visitor may jump down any height (no fall damage); the default counts only drops one can climb back up
 	FParse::Value(FCommandLine::Get(), TEXT("ColosseumReachDrop="), O.MaxDrop);
-	// the building, the piazza round it, the fountain, the Colossus and the Arch of Constantine
-	O.Bounds = FBox(FromBlender(FVector(-190.0, 115.0, -50.0)), FromBlender(FVector(200.0, -115.0, 200.0)));
+	// the building, the piazza round it, the fountain, the Colossus, the Arch of Constantine and the Temple of Venus and
+	// Roma (its platform reaches x -297)
+	O.Bounds = FBox(FromBlender(FVector(-305.0, 120.0, -50.0)), FromBlender(FVector(200.0, -120.0, 200.0)));
 	O.Bounds = FBox(O.Bounds.Min.ComponentMin(O.Bounds.Max), O.Bounds.Min.ComponentMax(O.Bounds.Max));
 	// from the start: the first viewpoint of this state
 	V->GoTo(FMath::Max(V->FindViewpoint(V->Viewpoints[0].Name), 0));
@@ -274,6 +289,198 @@ void AColosseumWalkTests::RunReachTest()
 		}
 		Say(FString::Printf(TEXT("  invaders of %s reached on foot: %d of %d"), *StateName().ToString(), Ok, Count));
 	}
+	LoadRoutes();
+	int32 TargetsOk = 0, TargetsCount = 0;
+	for (const FWalkTarget& T : Targets)
+	{
+		if (T.State != StateName())
+		{
+			continue;
+		}
+		++TargetsCount;
+		const int32 N = Out.Nearest(FromBlender(T.Feet), 75.0f, 60.0f);
+		TargetsOk += N >= 0 ? 1 : 0;
+		Say(FString::Printf(TEXT("  target %-22s %s"), *T.Name, N >= 0 ? *FString::Printf(TEXT("reached (%.2f, %.2f, %.2f)"), ToBlender(Out.Feet[N]).X,
+			ToBlender(Out.Feet[N]).Y, ToBlender(Out.Feet[N]).Z) : TEXT("NOT REACHED")));
+	}
+	if (TargetsCount)
+	{
+		Say(FString::Printf(TEXT("  targets of %s reached: %d of %d"), *StateName().ToString(), TargetsOk, TargetsCount));
+	}
+}
+
+void AColosseumWalkTests::LoadRoutes()
+{
+	if (bRoutesLoaded)
+	{
+		return;
+	}
+	bRoutesLoaded = true;
+	// target <past|ruin> <name> x y z            a place the reach flood must get to (feet, Blender metres)
+	// route  <past|ruin> <name> x y z x y z ...  points to walk through in turn with the character movement (feet)
+	FString File = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / TEXT("../../tools/walk_routes.txt"));
+	FParse::Value(FCommandLine::Get(), TEXT("ColosseumWalkRoutes="), File);
+	TArray<FString> Lines;
+	if (!FFileHelper::LoadFileToStringArray(Lines, *File))
+	{
+		Say(FString::Printf(TEXT("routes: cannot read %s"), *File));
+		return;
+	}
+	for (const FString& Raw : Lines)
+	{
+		TArray<FString> F;
+		Raw.TrimStartAndEnd().ParseIntoArrayWS(F);
+		if (F.Num() < 6 || F[0].StartsWith(TEXT("#")))
+		{
+			continue;
+		}
+		const FName State = F[1] == TEXT("ruin") ? AColosseumVisitor::Ruin : AColosseumVisitor::Past;
+		if (F[0] == TEXT("target"))
+		{
+			Targets.Add({F[2], State, FVector(FCString::Atod(*F[3]), FCString::Atod(*F[4]), FCString::Atod(*F[5]))});
+		}
+		else if (F[0] == TEXT("route") && F.Num() >= 9 && (F.Num() - 3) % 3 == 0)
+		{
+			FWalkRoute R{F[2], State, {}};
+			for (int32 i = 3; i + 2 < F.Num(); i += 3)
+			{
+				R.Points.Add(FVector(FCString::Atod(*F[i]), FCString::Atod(*F[i + 1]), FCString::Atod(*F[i + 2])));
+			}
+			Routes.Add(R);
+		}
+	}
+	Say(FString::Printf(TEXT("routes: %d routes, %d targets from %s"), Routes.Num(), Targets.Num(), *File));
+}
+
+bool AColosseumWalkTests::TickRoute(float DeltaSeconds)
+{
+	AColosseumVisitor* V = Visitor();
+	UCharacterMovementComponent* Move = V->GetCharacterMovement();
+	const FName S = StateName();
+	const float HH = V->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+	if (Item < 0)
+	{
+		LoadRoutes();
+		Item = 0;
+		SubStep = 0;
+	}
+	while (Item < Routes.Num() && Routes[Item].State != S)
+	{
+		++Item;
+	}
+	if (Item >= Routes.Num())
+	{
+		return true;
+	}
+	const FWalkRoute& R = Routes[Item];
+	ItemTime += DeltaSeconds;
+	auto Finish = [&](bool bOk, const FString& Why)
+	{
+		(bOk ? RoutePassed : RouteFailed)++;
+		const FVector Feet = ToBlender(V->GetActorLocation() - FVector(0.0, 0.0, HH));
+		Say(FString::Printf(TEXT("%s route %-22s in %s: %s, %d of %d points, at (%.2f, %.2f, %.2f) after %.1f s%s"), bOk ? TEXT("PASS") : TEXT("FAIL"), *R.Name,
+			*S.ToString(), bOk ? TEXT("walked") : TEXT("STOPPED"), Waypoint, R.Points.Num(), Feet.X, Feet.Y, Feet.Z, ItemTime, *Why));
+		++Item;
+		SubStep = 0;
+	};
+	switch (SubStep)
+	{
+	case 0:
+		if ((S == AColosseumVisitor::Past) != Time->IsPast())
+		{
+			V->RequestWorldState(S);
+			return false;
+		}
+		if (!V->IsWorldReady())
+		{
+			return false;
+		}
+		Move->SetMovementMode(MOVE_Falling);
+		Move->StopMovementImmediately();
+		V->SetActorLocation(FromBlender(R.Points[0]) + FVector(0.0, 0.0, HH + 2.0), false, nullptr, ETeleportType::TeleportPhysics);
+		ItemTime = 0.0f;
+		Rest.Reset();
+		Waypoint = 1;
+		BestDist = TNumericLimits<float>::Max();
+		SinceBest = 0.0f;
+		SubStep = 1;
+		break;
+	case 1:
+		if (ItemTime < 1.0f && !Rest.Update(V, DeltaSeconds))
+		{
+			break;
+		}
+		ItemTime = 0.0f;
+		SubStep = 2;
+		break;
+	case 2:
+	{
+		const FVector Feet = V->GetActorLocation() - FVector(0.0, 0.0, HH);
+		const FVector Goal = FromBlender(R.Points[Waypoint]);
+		const float Dist = FVector::Dist2D(Feet, Goal);
+		if (Dist < 40.0f && FMath::Abs(Feet.Z - Goal.Z) < 100.0f)
+		{
+			if (++Waypoint >= R.Points.Num())
+			{
+				Finish(true, TEXT(""));
+				break;
+			}
+			BestDist = TNumericLimits<float>::Max();
+			SinceBest = 0.0f;
+			break;
+		}
+		if (Dist < BestDist - 5.0f)
+		{
+			BestDist = Dist;
+			SinceBest = 0.0f;
+		}
+		else if ((SinceBest += DeltaSeconds) > 3.0f || ItemTime > 240.0f)
+		{
+			// what stops it: the floor it stands on, and what a sweep of its capsule 30 cm on meets at its own height
+			// and 45 cm up (the step-up height)
+			const FVector Ahead = FVector(Goal.X - Feet.X, Goal.Y - Feet.Y, 0.0).GetSafeNormal() * 30.0f;
+			const UCapsuleComponent* Cap = V->GetCapsuleComponent();
+			FCollisionQueryParams Q(SCENE_QUERY_STAT(RouteBlock), true, V);
+			FString Blocks;
+			auto Named = [](const FHitResult& H) -> FString
+			{
+				const UStaticMeshComponent* C = Cast<UStaticMeshComponent>(H.GetComponent());
+				return C && C->GetStaticMesh() ? C->GetStaticMesh()->GetName() : H.GetComponent() ? H.GetComponent()->GetName() : FString(TEXT("none"));
+			};
+			for (const float Up : {0.0f, 45.0f})
+			{
+				FHitResult H;
+				const FVector From = V->GetActorLocation() + FVector(0.0, 0.0, Up);
+				if (GetWorld()->SweepSingleByChannel(H, From, From + Ahead, FQuat::Identity, ECC_Pawn,
+						FCollisionShape::MakeCapsule(Cap->GetScaledCapsuleRadius(), Cap->GetScaledCapsuleHalfHeight()), Q))
+				{
+					Blocks += FString::Printf(TEXT("; +%.0f cm: %s at z %.2f, normal z %.2f%s"), Up, *Named(H),
+						ToBlender(H.ImpactPoint).Z, H.ImpactNormal.Z, H.bStartPenetrating ? TEXT(" (inside)") : TEXT(""));
+				}
+				else
+				{
+					Blocks += FString::Printf(TEXT("; +%.0f cm: clear"), Up);
+				}
+			}
+			const FFindFloorResult& Fl = Move->CurrentFloor;
+			Finish(false, FString::Printf(TEXT(", %.2f m short of point %d (%.2f, %.2f, %.2f)%s; floor %s %s, %.1f cm below, normal z %.2f%s"), Dist / 100.0f,
+				Waypoint, R.Points[Waypoint].X, R.Points[Waypoint].Y, R.Points[Waypoint].Z, Move->IsMovingOnGround() ? TEXT("") : TEXT(", NOT ON THE GROUND"),
+				*Named(Fl.HitResult), Fl.IsWalkableFloor() ? TEXT("walkable") : TEXT("not walkable"),
+				Fl.FloorDist, Fl.HitResult.ImpactNormal.Z, *Blocks));
+			break;
+		}
+		const FVector Heading = FVector(Goal.X - Feet.X, Goal.Y - Feet.Y, 0.0).GetSafeNormal();
+		if (V->GetController())
+		{
+			V->GetController()->SetControlRotation(Heading.Rotation());
+		}
+		V->AddMovementInput(Heading, 1.0f);
+		break;
+	}
+	default:
+		break;
+	}
+	return false;
 }
 
 void AColosseumWalkTests::RunLeakTest()

@@ -5,9 +5,14 @@
 //   switch   at every viewpoint, the real switch (T): standing on free floor, or flying, afterwards
 //   random   at random places from the reach flood (-ColosseumWalkRandom=<n> each state, default 100): the
 //            switch's standing rule, then: not falling, not stuck (can move)
+//   route    walks with the real character movement along the routes of colosseum/tools/walk_routes.txt (or
+//            -ColosseumWalkRoutes=<file>): from each route's first point the visitor is pushed towards each next point
+//            in turn; PASS when it reaches the last, FAIL where it stops making headway (stuck, blocked, falling)
 //   probe    (only when asked) -ColosseumProbe=<file>: rays "name x y z tx ty tz" (Blender metres) traced against
 //            the state's collision; hits, normals and what was hit go to probe_<state>.txt (for placing things)
-// -ColosseumWalkTests=reach,leak,switch,random,probe picks some (default all but probe). Report: <folder>/walk_test.txt.
+// The same file's "target" lines are places the reach test reports as reached or not (a vomitorium onto each
+// maenianum, the top gallery, the hypogeum's entrances, the temple's cella).
+// -ColosseumWalkTests=reach,leak,switch,random,route,probe picks some (default all but probe). Report: <folder>/walk_test.txt.
 // -MonumentsFastWaits: each settling wait (after a teleport, a switch) ends once the visitor is at rest
 // (Monuments::FRestCheck: on the floor or flying, under 1 cm/s for 10 frames), the old fixed time staying the upper
 // limit, and a random place's pushing ends once it has moved 25 cm. Without it the waits are fixed, as before.
@@ -38,7 +43,7 @@ public:
 	TObjectPtr<AColosseumTime> Time;
 
 private:
-	enum class EPhase : uint8 { Start, Ready, Reach, Leak, Switch, Random, NextState, Done };
+	enum class EPhase : uint8 { Start, Ready, Reach, Leak, Switch, Random, Route, NextState, Done };
 
 	void Say(const FString& Line);
 	void RunReachTest();
@@ -46,6 +51,8 @@ private:
 	void RunProbe();
 	bool TickSwitch(float DeltaSeconds);
 	bool TickRandom(float DeltaSeconds);
+	bool TickRoute(float DeltaSeconds);
+	void LoadRoutes();
 	AColosseumVisitor* Visitor() const;
 	FName StateName() const;
 
@@ -67,4 +74,24 @@ private:
 	TArray<FVector> Spots;
 	int32 Passed = 0, Failed = 0;
 	FString ItemInfo;
+
+	// routes and reach targets (colosseum/tools/walk_routes.txt; Blender metres, feet)
+	struct FWalkRoute
+	{
+		FString Name;
+		FName State;
+		TArray<FVector> Points;
+	};
+	struct FWalkTarget
+	{
+		FString Name;
+		FName State;
+		FVector Feet;
+	};
+	bool bRoutesLoaded = false;
+	TArray<FWalkRoute> Routes;
+	TArray<FWalkTarget> Targets;
+	int32 Waypoint = 0;
+	float BestDist = 0.0f, SinceBest = 0.0f;
+	int32 RoutePassed = 0, RouteFailed = 0;
 };

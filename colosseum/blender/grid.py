@@ -33,6 +33,33 @@ GALLERY_ROWS, GALLERY_D, GALLERY_H = 11, 40.20, 0.40     # wooden seats behind t
 ROOF_Z, ROOF_ROWS = 39.50, 4  # the colonnade's roof with standing room (estimate)
 AISLE = 1.0                   # stairs between wedges, at every second pier (estimate)
 DOORS = range(2, 80, 4)       # bays with a doorway from the second floor to the first walkway (estimate)
+# Ways onto the seats from below (blender/access.py; reference/circulation.md, after Bomgardner 2021 and Golvin 1988):
+#   PODIUM_STAIRS  from the innermost ring corridor (d 5.2-8.3) up onto the podium: twelve, two groups of six about
+#                  the east and west gates
+#   IMA_STAIRS     from the middle ring corridor (d 19.0-22.1) up through vomitoria onto the lower part of the first
+#                  maenianum: sixteen, symmetric about both axes, every fourth bay
+#   MEDIA_STAIRS   from the second floor up through vomitoria onto the walkway at the top of the second maenianum
+#                  (the media cavea's praecinctio): sixteen, every fourth bay
+# The bays are our choice within those rules (estimate).
+PODIUM_STAIRS = (75, 77, 79, 1, 3, 5, 35, 37, 39, 41, 43, 45)
+IMA_STAIRS = tuple(b for b in range(6, 80, 4) if b not in (38, 42, 78))
+MEDIA_STAIRS = (4, 8, 12, 16, 24, 28, 32, 36, 44, 48, 52, 56, 64, 68, 72, 76)
+
+
+def slots(bay):
+    """The openings these stairs cut through the rows of a bay: (tier, first row, last row, u0, u1), u in true metres
+    along the row from the bay's middle (build_colosseum.seating leaves them out; tools/crowd_places.py empties the
+    places over them)."""
+    out = []
+    if bay in PODIUM_STAIRS:
+        out.append((0, 0, 3, -.65, .65))       # rows 0-3: the stair passes under row 4 with 1.8 m clear
+    if bay in IMA_STAIRS:
+        out.append((0, 4, 7, -.65, .65))
+    if bay in MEDIA_STAIRS:
+        out.append((2, 0, 4, .15, 1.50))
+    return out
+
+
 # No spectators in the imperial boxes (build_colosseum.imperial_box, 3.8 m wide, to 5.15 m from the arena) or on the
 # four rows right behind them: |x| and d (row front) below these. A cheering ghost there stood through the box's
 # back curtain, behind Hadrian's head (film 2, frames 3195-3250).
@@ -143,6 +170,10 @@ def seats(seed=80):
 
 def check():
     assert [arch_number(b) for b in (STANDING[0], 19, 20, 21, STANDING[-1])] == [23, 38, None, 39, 54]
+    assert len(PODIUM_STAIRS) == 12 and len(IMA_STAIRS) == 16 and len(MEDIA_STAIRS) == 16
+    assert not set(PODIUM_STAIRS) & set(IMA_STAIRS) and not set(MEDIA_STAIRS) & (set(range(2, 80, 4)) | set(range(3, 80, 4)))
+    for group in (IMA_STAIRS, MEDIA_STAIRS):     # symmetric about both axes
+        assert all((40 - b) % BAYS in group and (80 - b) % BAYS in group for b in group)
     pitch = PERIMETER / BAYS
     print("perimeter %.1f, bay %.2f (pier %.2f + arch %.2f = %.2f)" % (PERIMETER, pitch, PIER_W, ARCH_W, PIER_W + ARCH_W))
     rows = seating_rows()

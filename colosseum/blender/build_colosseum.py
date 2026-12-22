@@ -207,8 +207,9 @@ def tier_outline(k, skip=0, under=.75):
     return pts + [(end, drop - h - under), (d + skip * G.ROW_D, foot - under)]
 
 
-def stepped(m, f, pts):
-    """Seating block as convex slices, one per row, so every face stays simple."""
+def stepped(m, f, pts, skip=0, holes=()):
+    """Seating block as convex slices, one per row, so every face stays simple. holes: (first row, last row, u0, u1)
+    of the tier, u in true metres from the bay's middle: those rows are left open there (a vomitorium's mouth)."""
     top, (d1, z1), (d0, z0) = pts[:-2], pts[-2], pts[-1]
 
     def low(d):
@@ -216,15 +217,24 @@ def stepped(m, f, pts):
 
     for i in range(1, len(top) - 1, 2):
         (a, z), (b, _) = top[i], top[i + 1]
-        across(m, f, [(a, low(a)), (b, low(b)), (b, z), (a, z)])
+        row, outline = skip + (i - 1) // 2, [(a, low(a)), (b, low(b)), (b, z), (a, z)]
+        cut = [(u0, u1) for r0, r1, u0, u1 in holes if r0 <= row <= r1]
+        if not cut:
+            across(m, f, outline)
+            continue
+        u0, u1 = cut[0]
+        v = (a + b) / 2
+        across(m, f, outline, None, f.true(u0, v))
+        across(m, f, outline, f.true(u1, v), None)
 
 
 def seating(bay):
     f, p = inner(bay), Pier(G.cavea, bay)
     m = part("Cavea", bay, "Marble", bevel=0.018, joints=1.0)
-    stepped(m, f, tier_outline(0))
-    stepped(m, f, tier_outline(1, skip=1))
-    stepped(m, f, tier_outline(2))
+    holes = [[(r0, r1, u0, u1) for k, r0, r1, u0, u1 in G.slots(bay) if k == tier] for tier in range(3)]
+    stepped(m, f, tier_outline(0), 0, holes[0])
+    stepped(m, f, tier_outline(1, skip=1), 1, holes[1])
+    stepped(m, f, tier_outline(2), 0, holes[2])
     for (d0, d1, z), thick in zip(G.WALKS, (.75, .75, .75)):
         d1 = min(d1, G.CAVEA_D - G.THIRD_T)
         across(m, f, [(d0, z - thick), (d1 + .1, z - thick), (d1 + .1, z), (d0, z)])
@@ -280,13 +290,22 @@ def substructure(bay):
         a, b = [p(-half, d, z) for d, z in side], [p(half, d, z) for d, z in side]
         m.solid(a + b, [tuple(range(k - 1, -1, -1)), tuple(range(k, 2 * k)), (0, 1, k + 1, k), (1, 2, k + 2, k + 1), (k - 1, 0, k, 2 * k - 1)])
     axial = bay in AXIAL
-    wall(m, f, G.RING5, G.RING5 + .6, 0.0, under(G.RING5), 2.6 if not axial else 3.6, 0.0, 3.0 if not axial else 3.4, arch=not axial)
+    if bay in G.PODIUM_STAIRS:                   # the podium stair climbs through it (access.podium_stair): narrower, taller
+        wall(m, f, G.RING5, G.RING5 + .6, 0.0, under(G.RING5), 1.7, 0.0, 4.9)
+    else:
+        wall(m, f, G.RING5, G.RING5 + .6, 0.0, under(G.RING5), 2.6 if not axial else 3.6, 0.0, 3.0 if not axial else 3.4, arch=not axial)
     wall(m, f, G.RING4, G.RING4 + .7, 0.0, 11.35, 0.0 if bay in STAIRS else 3.2, 0.0, 5.5)
     fl = part("Floors", bay, "Floor", joints=1.0)
     if bay not in STAIRS:
         across(fl, f, [(G.RING4, 11.35), (end + .3, 11.35), (end + .3, 11.75), (G.RING4, 11.75)])   # into the wall: the two frames leave a slit
     else:
         flights(bay, "Floor", "Stucco")
+    if bay in G.PODIUM_STAIRS:
+        A.podium_stair_past(bay)
+    if bay in G.IMA_STAIRS:
+        A.ima_stair(bay)
+    if bay in G.MEDIA_STAIRS:
+        A.media_stair(bay)
 
 
 def podium(bay):
@@ -728,7 +747,7 @@ def main():
         with open(path, "w") as fh:
             json.dump(data, fh, indent=1)
     if opt("--preview"):
-        preview(os.path.abspath(opt("--preview")), objects, (opt("--views") or "").split(",") if opt("--views") else None, state)
+        preview(os.path.abspath(opt("--preview")), [o for o in objects if not o.get("collision_for")], (opt("--views") or "").split(",") if opt("--views") else None, state)
 
 
 main()

@@ -49,7 +49,7 @@ one() {   # one <name> [args]: one walk, its wall time to times.txt
     local N=$1; shift; local O=$OUT/$N; mkdir -p "$O"; local T0=$(date +%s)
     timeout -k 60 2400 "$UE/Binaries/Mac/UnrealEditor.app/Contents/MacOS/UnrealEditor" $P /Game/Maps/Colosseum -game -unattended \
         -nosplash -nop4 -NoLoadingScreen -stdout -FullStdOutLogOutput -abslog="$O/ue.log" -RenderOffscreen -windowed -nosound \
-        -ColosseumNoArrival -ColosseumWalkTest="$O" -ColosseumWalkTests=reach,leak,switch,random -ColosseumWalkRandom=$RANDOM_N \
+        -ColosseumNoArrival -ColosseumWalkTest="$O" -ColosseumWalkTests=reach,leak,switch,random,route -ColosseumWalkRandom=$RANDOM_N \
         "${MODE[@]}" "$@" ${EXTRA[@]+"${EXTRA[@]}"} > "$O/run.log" 2>&1
     local E=$?
     echo "$N exit $E, $(( $(date +%s) - T0 )) s, $(grep -c '^PASS' "$O/walk_test.txt" 2>/dev/null) pass, $(grep -c '^FAIL' "$O/walk_test.txt" 2>/dev/null) fail" | tee -a "$OUT/times.txt"

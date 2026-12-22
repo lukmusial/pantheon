@@ -354,6 +354,7 @@ def porticoes(g, w, hp):
     z0 = hp + PORT_FLOOR
     ze = z0 + PORT_H
     zt = ze + PORT_ENT
+    hu = w / 2
     ends = w / 2 - 2.0
     n = int(round(2 * (ends - 2.2) / PORT_PITCH)) + 1
     step = 2 * (ends - 2.2) / (n - 1)
@@ -386,10 +387,17 @@ def porticoes(g, w, hp):
         along_u(roof, g, u0, u1, [(vf, zf - .25), (vf, zf), (vb, zb), (vb, zb - .25)])
         rolls(roof, g, u0, u1, (vf, zf), (vb, zb), .62)
         box(ent, g, u0, u1, NORTH_ROW - half, NORTH_BACK - .3, zt - .6, zt - .3)                    # ceiling
-    box(walls, g, -ends - 1.2, ends + 1.2, NORTH_BACK, NORTH_BACK + 1.2, hp - .3, zt + (NORTH_BACK - NORTH_ROW + half + 1.6 * k) * tan + .5)
-    for su in (-1, 1):                                                                              # end walls
-        box(walls, g, su * ends, su * (ends + 1.2), NORTH_ROW - 1.1, NORTH_BACK, z0, zt + 1.0)
-    run(ent, g, (-ends - 1.2, NORTH_BACK + 1.2), (ends + 1.2, NORTH_BACK + 1.2), zt + 2.2, CORNICE_SMALL, (0, 1))
+    # The east ends of both porticoes stop 1.5 m short of the platform's east parapet, so that the corner stairs'
+    # landings lead into the precinct (reference/circulation.md: estimate; the plan in OL gives the stairs but not
+    # how they met the porticoes). The east end walls stand inside the porticoes' last bay, under the entablature's end.
+    walk_u = hu - .5                                                    # the parapet's inner face
+    box(walls, g, -ends - 1.2, ends, NORTH_BACK, NORTH_BACK + 1.2, hp - .3, zt + (NORTH_BACK - NORTH_ROW + half + 1.6 * k) * tan + .5)
+    box(walls, g, -ends - 1.2, -ends, NORTH_ROW - 1.1, NORTH_BACK, z0, zt + 1.0)                    # end walls
+    box(walls, g, ends - 1.2, ends, NORTH_ROW - 1.1, NORTH_BACK + 1.2, z0, zt + 1.0)
+    run(ent, g, (-ends - 1.2, NORTH_BACK + 1.2), (ends, NORTH_BACK + 1.2), zt + 2.2, CORNICE_SMALL, (0, 1))
+    box(floor, g, ends + 1.2, walk_u, NORTH_ROW - 1.1, NORTH_BACK + 1.2, hp - .3, z0)              # the way past the end
+    box(floor, g, ends + 1.2, walk_u, NORTH_ROW - 1.6, NORTH_ROW - 1.1, hp - .3, hp + .3)
+    box(floor, g, ends, walk_u, NORTH_BACK + 1.2, NORTH_BACK + 1.6, hp - .3, hp + .3)
     # South: two rows, open, a ridged roof
     vi, vo = SOUTH_ROWS
     box(floor, g, -ends - 1.2, ends + 1.2, SOUTH_EDGE, vi + 1.1, hp - .3, z0)
@@ -409,8 +417,14 @@ def porticoes(g, w, hp):
             rolls(roof, g, u0, u1, (vf, zt), (ridge_v, zr), .62)
         zr = zt + abs(vi + half + 1.6 * k - ridge_v) * tan
         along_u(roof, g, u0, u1, [(ridge_v + .22 * math.cos(TAU * i / 8), zr + .22 * math.sin(TAU * i / 8)) for i in range(8)])
-    for su in (-1, 1):                                                                              # end walls
-        box(walls, g, su * ends, su * (ends + 1.2), SOUTH_EDGE, vi + 1.1, z0, zt + 1.0)
+    box(walls, g, -ends - 1.2, -ends, SOUTH_EDGE, vi + 1.1, z0, zt + 1.0)                            # end walls
+    box(walls, g, ends - 1.2, ends, SOUTH_EDGE, vi + 1.1, z0, zt + 1.0)
+    box(floor, g, ends + 1.2, walk_u, SOUTH_EDGE, vi + 1.1, hp - .3, z0)                           # the way past the end
+    box(floor, g, ends + 1.2, walk_u, vi + 1.1, vi + 1.6, hp - .3, hp + .3)
+    box(floor, g, ends, walk_u, SOUTH_EDGE - .4, SOUTH_EDGE, hp - .3, hp + .3)
+    par = mesh("VenusRomaParapet", "Travertine", joints="box", bevel=.02)
+    for v0, v1 in ((NORTH_ROW - 1.6, NORTH_BACK + 1.6), (SOUTH_EDGE - .4, vi + 1.6)):            # higher beside the raised floors
+        box(par, g, hu - .45, hu - .05, v0, v1, hp + 1.15, hp + 1.65)
     # The pavilions
     pavilion(g, ent, roof, floor, pav_us, NORTH_ROW - 1.5, -1, NORTH_BACK, hp, back_row=False)
     pavilion(g, ent, roof, floor, pav_us, vi + 1.5, 1, vo, hp, back_row=True)
@@ -528,16 +542,16 @@ def temple(g, d, hp):
         box(trim, g, x, x + su * .55, -DOOR_W / 2 - 1.6, DOOR_W / 2 + 1.6, zs + DOOR_H + 1.0, zs + DOOR_H + 1.6)
     for sv in (-1, 1):                                       # a cornice along the top of the long walls
         run(trim, g, (-ANTA_U, sv * ho), (ANTA_U, sv * ho), ze - .5, [(-.3, 0), (.1, 0), (.25, .25), (.4, .5), (-.3, .5)], (0, sv))
+    # the bronze doors stand open, each leaf turned in against the cella's side of the front wall (a day of games:
+    # the temple open; reference/circulation.md)
     doors = mesh("VenusRomaDoors", "Bronze", joints=False)
+    leaf = DOOR_W / 2
     for su in (-1, 1):
-        x = su * (fi + .6)
-        box(doors, g, x, x + su * .25, -DOOR_W / 2, DOOR_W / 2, zs, zs + DOOR_H)
         for vv in (-1, 1):
+            box(doors, g, su * fi, su * (fi - leaf), vv * leaf, vv * (leaf - .25), zs, zs + DOOR_H)
             for j in range(4):
-                v0 = vv * .4
-                v1 = vv * (DOOR_W / 2 - .4)
                 za = zs + .8 + j * (DOOR_H - 1.2) / 4
-                box(doors, g, x + su * .25, x + su * .33, v0, v1, za, za + (DOOR_H - 1.2) / 4 - .5)
+                box(doors, g, su * (fi - .4), su * (fi - leaf + .4), vv * (leaf - .25), vv * (leaf - .33), za, za + (DOOR_H - 1.2) / 4 - .5)
 
     # Entablature all round, the beams over the pronaos, the ceiling, dentils and modillions
     ent = mesh("VenusRomaEntablature", "Marble", joints=False)
@@ -1368,7 +1382,9 @@ def grounds(g, d, hp, z1, rng):
         M.band(M.gravel, poly(ring), 1.2, 1.0)
         M.ring(M.wear, poly(ring), 1.6, .7, .9, .55)                    # the grass trodden at the walk's edges
         M.band(M.gravel, poly([(-50.0, -34.5), (66.0, -34.5)]), 1.0, .9)
-        M.band(M.gravel, poly([(hu - 1.0, 17.0), (su_ + 3.4, 17.0)]), 1.3, 1.0)
+        M.band(M.gravel, poly([(hu + .2, 11.5), (su_ + 3.4, 11.5)]), 1.3, 1.0)       # from the east stair's top landing (v 10-13)
+        # and from the stair's foot across the lawn to the cobbles of the piazza (reference/circulation.md: estimate)
+        M.band(M.gravel, poly([(73.8, 34.2), (76.5, 38.6), (104.0, 39.2)]), 1.3, 1.0)
         for a, b in (((60.0, -34.5), (su_ + 3.4, -sv_ - 3.4)), ((su_ + 3.4, sv_ + 3.4), (44.0, 44.0)), ((-46.0, -34.5), (-su_ - 3.4, -sv_ - 3.4)),
                      ((hu - 2.0, -12.0), (su_ + 3.4, -6.0)), ((20.0, -34.5), (22.0, -sv_ - 3.4))):
             M.band(M.wear, poly([a, b]), .5, .9, .7)                     # shortcuts across the lawn

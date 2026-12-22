@@ -190,6 +190,65 @@ licence and source in assets/crowd/mh/LICENSES.md. In short:
 Some community files carry a stale "AGPL3" template line in their headers; the repository and its pack metadata give
 the licences above.
 
+## How spectators and visitors moved (blender/access.py, reference/circulation.md), researched 2026-12-21
+- D. L. Bomgardner, *The Story of the Roman Amphitheatre*, 2nd ed. (Routledge 2021), chapter 1, pp. 14-17, after
+  J.-C. Golvin, *L'amphithéâtre romain* (1988): the podium reached from the innermost ground-floor corridor by twelve
+  stairways in two groups of six about the east and west entrances; the lower first maenianum from the middle
+  ground-floor corridor by sixteen stairways through vomitoria, every fourth or fifth bay, symmetric about both axes;
+  the top of the first maenianum by 36 stairways to the first floor and 20 short ones from its inner corridor; the
+  second maenianum by 20 stairways to an intermediate gallery and 16 to the second-floor gallery, then 16 vomitoria;
+  the summa cavea from a covered gallery by 16 T-shaped stairways; the attic gallery by 16 stairways, the top
+  gallery by 24, wooden seating in 80 sections. Read in the publisher's preview (a PDF, parsed locally).
+- Platner & Ashby 1929 (above), "Amphitheatrum Flavium": the substructures entered by subterranean passages on the
+  lines of both axes; a cryptoporticus near the south entrance towards the Caelian (attributed to Commodus); the
+  wooden seats at the top approached from above by a vaulted corridor; standing room on the roof.
+- J. H. Parker, *The Archaeology of Rome*, part VII, *The Flavian Amphitheatre* (1876), Project Gutenberg, in
+  reference/papers/parker.txt: two newel stairs (cochleae) "from the substructures or cavea to the level of the
+  arena, one on either side, at the south-east end of the great central passage"; "modern iron steps" for people to
+  go down to the bottom of the building.
+- colosseo.it, "Barriers and balustrades" (via a search summary; the site timed out): white marble barriers and
+  balustrades found in Rosa's excavations of 1874-75, used as parapets and handrails. Basis of the stair parapets.
+- Turismo Roma (2021): a 170 m walkway along the hypogeum's tunnels across the arena; (27 October 2025) the
+  Passage of Commodus at the south end of the minor axis opened to visitors, with a stair over six 19th-century
+  steps. Tour reports (thegeographicalcure.com, arte.it): visits to the underground start on the arena floor's
+  modern stage and walk the central corridor and the outer rim.
+- Temple of Venus and Roma today: History Hit ("Temple of Venus and Rome"): the platform open daily as part of the
+  Forum-Palatine entrance; Encyclopaedia Romana (penelope.uchicago.edu): Roma's cella in the convent of Santa
+  Francesca Romana (the Antiquarium Forense), Venus's cella a garden closed to the public. colosseo.it and the
+  ministry's notice on the temple's route timed out and were not read.
+
+## Arch of Constantine: scanned captives and a scanned tondo (blender/arch_constantine_scans.py), 2026-12-21
+Built in (files in assets/architecture/arch_constantine, README there; raw scans in shared/assets/statues/raw/<record>):
+- "Dacian On the Left" and "Dacian on the Right", kemcclin, CC BY 4.0: photogrammetry of the two captive Dacians at
+  the Casino dell'Aurora (Villa Boncompagni Ludovisi), Rome. https://sketchfab.com/3d-models/dacian-on-the-left-8ef08ba64d0e47cf8713c9a32d158ca0,
+  https://sketchfab.com/3d-models/dacian-on-the-right-b614f5b7823042979c5d1d2e30691fff; downloaded from the Objaverse
+  mirrors https://zenodo.org/records/10379781 and https://zenodo.org/records/10241280 (same licence, author and
+  triangle count, 4,500,226 and 4,198,757, checked against the Sketchfab pages on 2026-12-21). Used for all eight
+  figures on the attic, plain and mirrored, cut to 60,000 triangles each.
+- "Moulage de l'un des tondi d'Hadrien", Université Paris 1 Panthéon-Sorbonne (Sketchfab "Sorbonne-university-Paris1";
+  model by Constance Thirouard and Emma Legrand), CC BY 4.0: the plaster cast of tondo n3 at the Institut d'art et
+  d'archéologie, Paris. https://sketchfab.com/3d-models/moulage-de-lun-des-tondi-dhadrien-e6ba3288948f4ee1b3b2dbfb70420e36,
+  mirror https://zenodo.org/records/10308378 (same licence and author). Made into the height map ton_n3_cast.png.
+- Photographs of the eight figures on the arch, looked at, not built in: "ArcoCostDaceN1" to "N4" and "S1" to "S4"
+  (MM, Wikimedia Commons, CC BY-SA 4.0), Commons category "Arch of Constantine - Dacian prisoners".
+
+Looked at, not used:
+- "Statue of a Dacian", Scan the World (Naples, Museo Archeologico Nazionale, inv. 6116/6122, the pileus cap),
+  https://zenodo.org/records/21646435 (duplicate 20243261), CC BY-NC-SA 4.0 on Zenodo, 738,652 triangles, complete.
+  The original page (https://www.myminifactory.com/object/3d-print-85697) refuses automated reading, so its licence
+  is not confirmed: waiting for the user's decision. Raw copy in shared/assets/statues/raw/21646435.
+- "Decebal - The last king of Dacia" (andreidrmb, CC BY 4.0, 296,796 triangles, Zenodo 10365989): a bust from the
+  Braccio Nuovo, head only. Scan the World heads of Dacians at the Hermitage (Zenodo 21679022, 21244084): heads only.
+- Behind a sign-in or not downloadable on Sketchfab: "Capitoline Museum Courtyard" (artfletch, CC BY, 1.5 M, 2026;
+  the two captive barbarian kings beside Roma); "Statua di Dace" (poleis, not downloadable); "Head of Dace ~ Vatican
+  Museums" (valerpaolux, not downloadable); "Corinthian Capital Arch of Constantine" (giorgia.mingotto, CC BY,
+  2.9 M, sign-in); whole-arch models "Arco de Constantino" (rabasf, 4.3 M), "Arch of Constantine" (ADrealtime,
+  845 k), "Arco de Constantino, Roma" (virtualpast3D, 501 k), all not downloadable and of unknown origin;
+  "Arco di Costantino" (FZangaro, CC BY, 79 k) and "Arch of Constantine" (tarit.bs, CC BY, 14 k): low detail.
+- No free scans were found of the Aurelian panels, the Trajanic frieze, the other tondi, the Constantinian frieze
+  or the pedestal reliefs (Sketchfab, Zenodo including the Scan the World and Objaverse mirrors, SMK's 3D files on
+  Wikimedia Commons). SMK's own API did not answer on 2026-12-21.
+
 ## Left out on purpose
 Two complete models made from Google Earth pictures (Sketchfab "rjgarnicap", Zenodo 10345265): the uploader's
 licence probably does not cover Google's images.

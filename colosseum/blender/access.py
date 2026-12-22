@@ -24,7 +24,9 @@ HYPO_D = (-2.35, -0.40)
 HYPO_STEPS = 35
 # the arena floor's opening over it (130 AD): sand rings 41-46 of 46, segments 39-48 of 220 (arena_past)
 HATCH_RING, HATCH_SEG = 41, range(39, 49)
-GALLERY_STAIRS = (9, 29, 49, 69)          # 130 AD: odd bays, between the doorways of their even neighbours (choice)
+# 130 AD: sixteen (Bomgardner 2021: sixteen stairways up to the attic gallery), odd bays between the doorways of their even
+# neighbours, symmetric about both axes (choice)
+GALLERY_STAIRS = (3, 7, 13, 17, 23, 27, 33, 37, 43, 47, 53, 57, 63, 67, 73, 77)
 GALLERY_CUT = -1.50                       # true metres from the bay's middle: the ceiling and the gallery floor open beyond it
 GALLERY_V = (12.40, 13.80)                # the flight's strip in the inner corridor, outer frame
 UPPER_STAIR_BAY = 10                      # ruin: standing, uncovered, even (a doorway in the third storey)
@@ -140,6 +142,67 @@ def podium_stair(bay, top):
         rail(s, [f(side * w, d, h) for d in (2.65, 4.1, 5.6)])
 
 
+# --------------------------------------------------------------------------
+# 130 AD: the ways onto the seats from below (grid.PODIUM_STAIRS, IMA_STAIRS, MEDIA_STAIRS; reference/circulation.md).
+# Bomgardner (2021, after Golvin 1988): the podium from the innermost ring corridor by twelve stairs; the lower part
+# of the first maenianum from the middle ring corridor of the ground floor by sixteen stairs through vomitoria; the
+# walkway at the top of the second maenianum through sixteen vomitoria. The model's stairs follow those counts and
+# corridors; their form (straight flights in the radial passages, a mouth cut through the rows) is our estimate.
+# --------------------------------------------------------------------------
+
+def _steps(m, f, d_from, d_to, z_from, z_to, n, u0, u1, thick=.35, floor=None):
+    """n steps from z_from at d_from to z_to at d_to (either direction in d), u0-u1 true metres across."""
+    run = (d_to - d_from) / n
+    for i in range(n):
+        z = z_from + (z_to - z_from) * (i + 1) / n
+        a, b = sorted((d_from + run * i, d_from + run * (i + 1)))
+        v = (a + b) / 2
+        m.box(f, f.true(u0, v), f.true(u1, v), a, b, max(z_from if floor is None else floor, z - thick), z)
+
+
+def podium_stair_past(bay):
+    """From the radial passage under the first maenianum up through ring 5 and over the innermost ring corridor (which
+    stays passable underneath) onto the podium's back, beside its benches: 22 steps of 0.195 m, 0.30 m treads."""
+    f = inner(bay)
+    m = part("Floors", bay, "Floor", joints=1.0)
+    top = G.PODIUM_Z + .30                        # the podium's step behind its benches (build_colosseum.podium)
+    _steps(m, f, 11.8, 5.2, 0.0, top, 22, -.6, .6, thick=.42, floor=0.0)
+
+
+def ima_stair(bay):
+    """From the middle ring corridor up the radial passage, through a vomitorium's mouth cut through rows 4-7, onto
+    row 3 of the first maenianum: 31 steps of 0.20 m, 0.33 m treads."""
+    f = inner(bay)
+    m = part("Floors", bay, "Floor", joints=1.0)
+    d, z, _, h = G.TIERS[0]
+    row, run = 3, .33
+    end, top = d + (row + 1) * G.ROW_D, z + row * h
+    _steps(m, f, end + 31 * run, end, 0.0, top, 31, -.6, .6, floor=0.0)
+
+
+def media_stair(bay):
+    """In the radial room of the second floor: a flight out from under the first walkway's doorway side up to a
+    landing by the third wall, then a level passage back in, through a mouth cut through rows 0-4 of the third
+    maenianum, onto the walkway at the top of the second maenianum (20.08 m). 42 steps of 0.198 m, 0.286 m treads."""
+    f = inner(bay)
+    m = part("Floors", bay, "Floor", joints=1.0)
+    w = part("Radial", bay, "Stucco", bevel=0.0)
+    z0, z1 = G.FLOORS[1], G.WALKS[1][2]
+    d_foot, d_land, d_back = 23.3, 35.3, 36.4
+    _steps(m, f, d_foot, d_land, z0, z1, 42, -1.45, -.2, floor=z0)
+    for a, b, u0, u1 in ((d_land, d_back, -1.45, 1.45), (G.WALKS[1][1] - .02, d_land, .2, 1.45)):
+        v = (a + b) / 2
+        m.box(f, f.true(u0, v), f.true(u1, v), a, b, z1 - .40, z1)
+    # the wall that carries the passage, from the second floor up to its underside, and a marble parapet on it
+    # along the flight (the parapets of reference/circulation.md)
+    v = (G.WALKS[1][1] + d_back) / 2
+    w.box(f, f.true(-.2, v), f.true(.2, v), G.WALKS[1][1], d_back, z0, z1 - .40)
+    r = part("StairParapet", bay, "Marble", bevel=0.01, joints=False)
+    a, b = G.WALKS[1][1] + .3, d_land
+    r.box(f, f.true(-.09, a), f.true(.09, a), a, b, z1, z1 + .87)
+    r.box(f, f.true(-.13, a), f.true(.13, a), a, b, z1 + .87, z1 + .95)
+
+
 def lamps():
     """130 AD: cressets (torches.add) that light the double flights, mark their doorways in the ground-floor corridor,
     and light the foot of the gallery stairs and the hypogeum. Like the gate passages' torches, our assumption for a day
@@ -170,6 +233,12 @@ def lamps():
         p = Pier(G.at, bay - 1)
         x, y, _ = p(0.0, G.SECOND + G.SECOND_T, 0.0)
         T.add("Gallery_%d_Foot" % bay, "stair", (x, y, G.FLOORS[2]), p.dx, p.dy)
+    # the feet of the stairs onto the seats: on a side wall of the radial passage or room, clear of the flight
+    for group, d, side, name in ((G.PODIUM_STAIRS, 12.3, -1, "Podium"), (G.IMA_STAIRS, 18.6, -1, "Ima"), (G.MEDIA_STAIRS, 22.9, 1, "Media")):
+        for bay in group:
+            p = Pier(G.cavea, (bay - 1) % G.BAYS if side < 0 else bay)
+            x, y, _ = p(.45 * -side, d, 0.0)
+            T.add("%sStair_%d" % (name, bay), "stair", (x, y, G.FLOORS[1] if name == "Media" else 0.0), p.tx * -side, p.ty * -side)
     # the hypogeum: beside the stair on the outer wall of the ring corridor, and along the middle corridor
     for name, x, z in (("HypoStairFoot", 6.2, CELLAR), ("HypoStairMid", 11.0, CELLAR * (1 - (11.0 - HYPO_X[0]) / (HYPO_X[1] - HYPO_X[0])))):
         T.add(name, "stair", (x, edge_y(x, HYPO_D[1] + .25), z), 0.0, -1.0)

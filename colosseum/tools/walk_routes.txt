@@ -1,0 +1,33 @@
+# Walk test targets and routes (ColosseumWalkTests: reach reports each target, route walks the visitor along each
+# route with its own movement). Feet positions in Blender metres. Written by the access round of December 2026
+# (reference/circulation.md); a target counts as reached when the reach flood has a place within 0.75 m.
+# target <past|ruin> <name> x y z
+# route <past|ruin> <name> x y z x y z ...
+target past podium_back 44.35 7.23 4.30
+target past ima_row3_bay6 42.34 16.20 6.22
+target past walk1_bay6 54.53 21.69 13.26
+target past tier1_row4_bay8 52.45 30.47 17.92
+target past walk2_bay4 66.74 17.67 20.08
+target past tier2_row5_bay4 71.69 18.32 23.86
+target past walk3_bay8 61.95 37.82 24.40
+target past gallery_floor_bay9 59.84 43.44 29.40
+target past gallery_top_bay9 65.37 49.70 33.80
+target past hypogeum_floor 0.00 0.00 -6.20
+target past temple_platform_ne -162.74 34.78 7.48
+target past temple_cella_venus -213.37 -0.84 9.72
+target past temple_cella_roma -245.36 -0.29 9.72
+target ruin hypogeum_floor 0.00 0.00 -6.20
+target ruin temple_platform -169.17 9.89 7.48
+target ruin temple_terrace -189.37 -1.26 8.68
+route past podium_vomitorium_bay3 52.70 9.37 0.00 51.44 9.04 0.00 48.43 8.28 2.00 45.52 7.53 4.20 44.35 7.23 4.30 43.73 8.71 4.30
+route past ima_vomitorium_bay6 53.55 21.16 0.00 52.57 20.63 0.00 46.81 17.51 3.85 43.79 15.87 5.90 43.04 15.46 6.22 42.39 16.22 6.22
+route past media_vomitorium_bay4 61.11 14.88 11.75 61.96 15.17 12.10 67.83 17.20 16.40 72.57 18.84 19.90 73.05 19.85 20.08 71.93 20.30 20.08 68.12 18.99 20.08 66.41 18.40 20.08 67.36 16.30 20.08
+route past aisle_tier0_down_bay7 50.55 26.38 13.26 49.31 25.50 13.00 46.33 23.39 11.06 43.36 21.27 8.86 40.38 19.15 6.66 38.07 17.51 4.90 37.07 16.80 4.30
+route past aisle_tier0_up_bay7 37.07 16.80 4.30 38.07 17.51 4.90 43.36 21.27 8.86 49.14 25.39 13.26 50.55 26.38 13.26
+route past row_tier0_bay7 43.40 21.30 8.86 42.82 22.11 8.86 42.01 23.26 8.86
+route past door_walk1_bay6 58.87 24.05 11.75 57.99 23.57 11.90 55.68 22.32 13.26 54.53 21.69 13.26 53.45 23.13 13.26
+route past aisle_tier1_down_bay9 50.36 37.99 20.08 49.41 37.06 20.08 47.31 34.98 17.92 45.78 33.48 16.30 44.94 34.34 16.30
+route past aisle_tier2_up_bay9 50.36 37.99 20.08 51.38 38.99 21.16 53.12 40.71 23.32 54.43 42.00 24.40 55.74 43.28 24.40
+route past temple_corner_stair_ne -152.86 27.60 -0.52 -152.84 29.00 -0.52 -152.72 36.00 3.48 -152.67 38.40 3.48 -152.55 45.40 7.48 -152.53 46.40 7.48 -157.23 46.48 7.48 -157.26 45.18 7.78 -157.41 36.19 8.08 -157.44 34.79 7.48 -162.74 34.78 7.48
+route past temple_cella_venus -163.38 -1.72 7.48 -173.37 -1.54 7.48 -177.37 -1.47 9.72 -184.37 -1.35 9.72 -197.87 -1.11 9.72 -201.37 -1.05 9.72 -209.37 -0.91 9.72
+route ruin temple_east_stair -154.93 35.14 -0.52 -154.99 31.74 -0.42 -155.12 24.14 3.48 -155.17 21.64 3.48 -155.34 11.55 7.48 -155.38 9.65 7.48 -161.18 9.75 7.48 -169.17 9.89 7.48

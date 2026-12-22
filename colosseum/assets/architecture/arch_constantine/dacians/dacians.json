@@ -1,0 +1,74 @@
+{
+ "figures": {
+  "ludovisi_left": {
+   "key": "ludovisi_left",
+   "body": "assets/architecture/arch_constantine/dacians/Dacian_ludovisi_left.fbx",
+   "head": "assets/architecture/arch_constantine/dacians/Dacian_ludovisi_leftHead.fbx",
+   "triangles": 60376,
+   "raw_triangles": 4500226,
+   "non_manifold_edges_left": 506,
+   "islands": 5,
+   "scrap_faces_removed": 162,
+   "head_and_hands_share": 0.102,
+   "height_m": 2.934,
+   "footprint_m": [
+    0.959,
+    0.799
+   ],
+   "base_tilt_deg": 0.09,
+   "title": "Dacian On the Left",
+   "author": "kemcclin",
+   "licence": "CC BY 4.0",
+   "sketchfab": "https://sketchfab.com/3d-models/dacian-on-the-left-8ef08ba64d0e47cf8713c9a32d158ca0",
+   "zenodo": "https://zenodo.org/records/10379781",
+   "statue": "captive Dacian, Casino dell'Aurora (Casino di Villa Boncompagni Ludovisi), Rome, left of the pair"
+  },
+  "ludovisi_right": {
+   "key": "ludovisi_right",
+   "body": "assets/architecture/arch_constantine/dacians/Dacian_ludovisi_right.fbx",
+   "head": "assets/architecture/arch_constantine/dacians/Dacian_ludovisi_rightHead.fbx",
+   "triangles": 60554,
+   "raw_triangles": 4198757,
+   "non_manifold_edges_left": 785,
+   "islands": 14,
+   "scrap_faces_removed": 435,
+   "head_and_hands_share": 0.096,
+   "height_m": 2.934,
+   "footprint_m": [
+    0.952,
+    0.713
+   ],
+   "base_tilt_deg": 0.13,
+   "title": "Dacian on the Right",
+   "author": "kemcclin",
+   "licence": "CC BY 4.0",
+   "sketchfab": "https://sketchfab.com/3d-models/dacian-on-the-right-b614f5b7823042979c5d1d2e30691fff",
+   "zenodo": "https://zenodo.org/records/10241280",
+   "statue": "captive Dacian, Casino dell'Aurora (Casino di Villa Boncompagni Ludovisi), Rome, right of the pair"
+  }
+ },
+ "tondi": {
+  "ton_n3": {
+   "key": "ton_n3",
+   "map": "assets/architecture/arch_constantine/ton_n3_cast.png",
+   "photo_map": "assets/architecture/arch_constantine/ton_n3.png",
+   "pixels": 550,
+   "m_per_px": 0.004,
+   "relief_depth_m": 0.194,
+   "turn_deg": -0.5,
+   "scale_m_per_scan_unit": 0.9061,
+   "shift_scan_units": [
+    0.082,
+    0.204
+   ],
+   "edge_match": 0.296,
+   "title": "Moulage de l'un des tondi d'Hadrien",
+   "author": "Université Paris 1 Panthéon-Sorbonne (Sketchfab: Sorbonne-university-Paris1); model by Constance Thirouard and Emma Legrand",
+   "licence": "CC BY 4.0",
+   "sketchfab": "https://sketchfab.com/3d-models/moulage-de-lun-des-tondi-dhadrien-e6ba3288948f4ee1b3b2dbfb70420e36",
+   "zenodo": "https://zenodo.org/records/10308378",
+   "statue": "plaster cast of a Hadrianic tondo of the arch, Institut d'art et d'archéologie, Paris"
+  }
+ },
+ "units": "metres, z up, figure facing -Y, base on z = 0; height maps white is high"
+}

@@ -16,6 +16,9 @@ Heights: pedestals 0-4.0 m (base course 0-0.3), columns 4.0-13.25 (shafts 4.45-1
 13.25-15.8, attic 15.8-21.0 (field 16.45-20.05, cornice 20.15-20.75). The Constantinian frieze runs at 8.42-9.37,
 the Hadrianic tondi are centred at 10.45 m, the votive band ("VOTIS X / SIC X") at 11.85-12.4.
 
+The eight captive Dacians on the attic are scans (blender/arch_constantine_dacians.py, made by
+blender/arch_constantine_scans.py); tondo n3 is drawn from the height map of a scanned plaster cast (CASTS).
+
 The reliefs are true geometry: a closed solid whose face is a grid displaced by a height map made from a photograph
 of that relief (assets/architecture/arch_constantine, sources in its README). The inscription is the real text in
 lines, cut as sunk letter beds; in the ruin the beds are empty and show the holes that held the bronze letters' pegs,
@@ -29,6 +32,7 @@ import random
 
 import numpy as np
 
+from arch_constantine_dacians import dacian as scanned_dacian
 from kit import TAU, attic_base, mesh
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -48,6 +52,8 @@ FRIEZE = (8.42, 9.37)
 TONDO_Z, TONDO_R = 10.45, 1.10          # relief disc; with its rim 2.35 m across
 VR = V_COL + 0.45                       # front of the entablature's ressaut over each column
 LESENE = 0.65                           # half width of the attic's strips behind the statues
+# tondi with a scanned cast (blender/arch_constantine_scans.py): map, depth and grid cell instead of the photo map's
+CASTS = {"ton_n3": ("ton_n3_cast", .194, .012)}
 
 INSCRIPTION = ["IMP·CAES·FL·CONSTANTINO·MAXIMO·", "P·F·AVGVSTO·S·P·Q·R·", "QVOD INSTINCTV DIVINITATIS MENTIS",
                "MAGNITVDINE CVM EXERCITV SVO", "TAM DE TYRANNO QVAM DE OMNI EIVS", "FACTIONE VNO TEMPORE IVSTIS",
@@ -917,7 +923,8 @@ def build(f, d, state):
             # which tondo is which, in the order a viewer reads them from the left
             names = {"ne": ("ton_n1", "ton_n2"), "nw": ("ton_n3", "ton_n4"), "sw": ("ton_s1", "ton_s2"), "se": ("ton_s3", "ton_s4")}[tag]
             for k, cx in enumerate((x - 1.33, x + 1.33)):
-                relief(reliefs, face, names[k], cx - TONDO_R, cx + TONDO_R, TONDO_Z - TONDO_R, TONDO_Z + TONDO_R, .11, .022,
+                name_, depth, cell = CASTS.get(names[k], (names[k], .11, .022))
+                relief(reliefs, face, name_, cx - TONDO_R, cx + TONDO_R, TONDO_Z - TONDO_R, TONDO_Z + TONDO_R, depth, cell,
                        disc_mask(cx, TONDO_Z, TONDO_R - .01), d0=.035, seed=k)
                 rim(mould, face.at(cx), TONDO_Z, TONDO_R - .03, TONDO_R + .075, .035, .16)
             # votive band: VOTIS X / VOTIS XX on the north, SIC X / SIC XX on the south, X on the left bay
@@ -984,7 +991,7 @@ def build(f, d, state):
     for uc in COLS:
         for s in (-1, 1):
             stand = Face(f, uc, s * V_COL, 0, s)
-            dacian(dacians, heads, lambda a, z, b, st=stand: st(a, 17.4 + z, .05 + b), 1.12, k)
+            scanned_dacian(dacians, heads, lambda a, z, b, st=stand: st(a, 17.4 + z, .05 + b), 1.12, k)
             k += 1
 
     # ---- today: the paving round it and the railing

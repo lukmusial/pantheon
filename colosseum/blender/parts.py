@@ -142,8 +142,14 @@ def under(d):
     return next(z for a, b, z in G.WALKS if a <= d <= b) - .75
 
 
-def flights(bay, steps, walls, **kw):
-    """Double flight from the ground to the second floor: up towards the arena, landing, back up to the corridor."""
+def flights(bay, steps, walls, past=True, **kw):
+    """Double flight from the ground to the second floor: up towards the arena, landing, back up to the corridor.
+
+    The wall between the two flights rises only to the upper flight's treads, step by step (it carries that flight's
+    inner edge); above it a parapet along the upper flight. Past: a marble pluteus with a coping, as the white marble
+    barriers and balustrades found in Rosa's excavations of 1874-75, used as parapets and handrails (colosseo.it,
+    "Barriers and balustrades"); that they stood on these inner stairs is our reading. Ruin: a modern steel handrail,
+    as on the stairs visitors use today."""
     f, end = inner(bay), G.CAVEA_D - G.THIRD_T
     fl, m = part("Floors", bay, steps, joints=1.0), part("Radial", bay, walls, **kw)
     e, rise, n = f.true(f.width(30.0) / 2 - .45, 30.0), G.FLOORS[1] / 2, 29
@@ -155,5 +161,19 @@ def flights(bay, steps, walls, **kw):
         fl.box(f, -e, -.2, a, b, max(0.0, z - .75), z)
         a, b = d0 + run * i, d0 + run * (i + 1) if i < n - 1 else end + .3     # the top step reaches the corridor
         fl.box(f, .2, e, a, b, rise + z - .75, rise + z)
+        m.box(f, -.2, .2, a, min(b, end), 0.0, rise + z)                     # the wall, up to this step's tread
     fl.box(f, -e, e, G.RING4 + .7, d0, rise - .4, rise)
-    m.box(f, -.2, .2, d0, end, 0.0, G.FLOORS[1] - .02)
+    # the parapet: its foot on the line of the upper flight's nosings, 0.95 m high above it
+    def nose(d):
+        return rise + (d - d0) * rise / (n * run)
+    if past:
+        r = part("StairParapet", bay, "Marble", bevel=0.01, joints=False)
+        across(r, f, [(d0, nose(d0) - .2), (end, nose(end) - .2), (end, nose(end) + .87), (d0, nose(d0) + .87)], -.09, .09)
+        across(r, f, [(d0, nose(d0) + .87), (end, nose(end) + .87), (end, nose(end) + .95), (d0, nose(d0) + .95)], -.13, .13)
+    else:
+        r = part("StairRail", bay, "Steel", joints=False)
+        ds = [d0 + .15 + (end - .3 - d0) * k / 6 for k in range(7)]
+        for d in ds:
+            r.box(f, -.025, .025, d - .025, d + .025, nose(d) - .05, nose(d) + 1.0)
+        for h in (.5, 1.0):
+            r.tube([f(0.0, d, nose(d) + h) for d in (ds[0], ds[-1])], .022, 6)

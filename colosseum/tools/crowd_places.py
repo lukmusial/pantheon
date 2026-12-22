@@ -182,6 +182,33 @@ def check_support(s, tier, fore, empty):
     return fore, empty | dropped, drop, dropped, report
 
 
+def over_slots(s, tier):
+    """Places over the mouths of the vomitoria cut through the rows (grid.slots: blender/access.py's stairs onto the
+    seats): the rows they cut, and the row behind, whose feet would rest on a cut row. True where a place must stay
+    empty."""
+    x, y = s[:, 0].astype(np.float64) / 100.0, -s[:, 1].astype(np.float64) / 100.0
+    out = np.zeros(len(s), bool)
+    for bay in range(G.BAYS):
+        t0, t1 = G.span(bay)
+        for k, r0, r1, u0, u1 in G.slots(bay):
+            d0, _, _, _ = G.TIERS[k]
+            a, b = d0 + r0 * G.ROW_D, d0 + (r1 + 2) * G.ROW_D        # the seats' pivots sit 0.30 m behind the row's front
+            quad = []
+            for d, u in ((a, u0 - .35), (a, u1 + .35), (b, u1 + .35), (b, u0 - .35)):
+                p, q = np.array(G.cavea(t0, d)[:2]), np.array(G.cavea(t1, d)[:2])
+                w = np.linalg.norm(q - p)
+                quad.append(p + (q - p) * (u / w + .5))
+            inside = tier == k
+            e0, e1 = quad[1] - quad[0], quad[2] - quad[1]
+            turn = np.sign(e0[0] * e1[1] - e0[1] * e1[0])
+            for i in range(4):
+                e = quad[(i + 1) % 4] - quad[i]
+                c = e[0] * (y - quad[i][1]) - e[1] * (x - quad[i][0])
+                inside &= c * turn >= 0
+            out |= inside
+    return out
+
+
 def main(share, write=True):
     """Works out the places with `share` of them empty by the noise (and those that hold no figure); returns the
     share left empty at the stairs besides, so that a second pass can ask for that much less."""
@@ -270,6 +297,9 @@ def main(share, write=True):
     if not write:
         return np.mean(empty & ~was)
     fore, empty, drop, _, report = check_support(s, tier, fore, empty)      # again with the shifts: none may hang over an edge
+    slot = over_slots(s, tier)
+    empty |= slot
+    print("over the vomitoria's mouths: %d places left empty" % int(slot.sum()))
     out = np.stack((along * 100.0, fore * 100.0, turn, empty.astype(np.float64), drop), 1).astype(np.float32)
     out.tofile(os.environ.get("CROWD_PLACES_OUT", os.path.join(DATA, "crowd_places.bin")))
     print(stairs)

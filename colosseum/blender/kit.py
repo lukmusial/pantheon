@@ -18,6 +18,14 @@ from mathutils import noise
 import grid as G
 
 OBJECTS = {}
+# Bevelled parts people step up and down: their nosings, bevelled at 45 degrees, are just too steep for the visitor's
+# movement (walkable up to 44.8 degrees), which lands on the bevel when it steps up and refuses the step (walk test
+# "route", December 2026). Each gets a twin without the bevel, "<name>_Flat", that Unreal uses as its collision
+# (ue/scripts/build_scene.py: the mesh's complex collision mesh); the bevel stays where it is seen.
+FLAT_COLLISION = ("Aisles", "Cavea", "Podium", "GalleryStone", "Steps", "Kerb", "NewSeats", "VenusRomaCrepis", "VenusRomaPlatform",
+                  "VenusRomaPorticoFloor", "VenusRomaRuinPlatform", "VenusRomaPathEdge",
+                  "Balteus", "CaveaWall", "Second", "Third", "Doorway", "TerraceWall")    # the walls with sills stepped over
+FLATS = []
 INSTANCES = {}          # mesh name: [[x, y, z, yaw in degrees, scale], ...]
 TAU = 2 * math.pi
 
@@ -278,6 +286,8 @@ def build_object(m, rng):
         for v in island:
             for loop in v.link_loops:
                 loop[col] = c
+    if m.bevel and not m.rough and m.name.split("_")[0] in FLAT_COLLISION:
+        _flat_twin(m, bm)
     if m.bevel:
         edges = [e for e in bm.edges if e.is_manifold and e.calc_face_angle(0.0) > math.radians(35)]
         if edges:
@@ -323,11 +333,28 @@ def build_object(m, rng):
     return obj
 
 
+def _flat_twin(m, bm):
+    """The collision twin of a bevelled part: the same solids, unbevelled and unroughened, no UVs."""
+    flat = bm.copy()
+    bmesh.ops.dissolve_degenerate(flat, dist=0.0005, edges=flat.edges[:])
+    bmesh.ops.triangulate(flat, faces=flat.faces[:], quad_method="BEAUTY", ngon_method="BEAUTY")
+    flat.loops.layers.uv.new("UVMap")
+    data = bpy.data.meshes.new(m.name + "_Flat")
+    flat.to_mesh(data)
+    flat.free()
+    obj = bpy.data.objects.new(m.name + "_Flat", data)
+    bpy.context.scene.collection.objects.link(obj)
+    obj["material"] = m.material
+    obj["collision_for"] = m.name
+    FLATS.append(obj)
+
+
 def finish():
     rng = random.Random(80)
     built = [build_object(m, rng) for _, m in sorted(OBJECTS.items()) if m.f]
     print("turned right side out:", TURNED)
-    return built
+    print("flat collision twins:", len(FLATS))
+    return built + FLATS
 
 
 def export(objects, folder, state, only=None):
@@ -336,8 +363,11 @@ def export(objects, folder, state, only=None):
     entries = []
     for obj in objects:
         file = "%s_%s.fbx" % (state.capitalize(), obj.name)
+        base = obj.get("collision_for")
         entries.append({"name": file[:-4], "file": file, "part": obj.name, "material": obj["material"], "triangles": len(obj.data.polygons),
-                        "shared": OBJECTS[obj.name].shared})
+                        "shared": OBJECTS[base or obj.name].shared})
+        if base:
+            entries[-1]["collision_for"] = base
         if only and not obj.name.startswith(only):
             continue
         bpy.ops.object.select_all(action="DESELECT")
@@ -347,5 +377,5 @@ def export(objects, folder, state, only=None):
                                  apply_scale_options="FBX_SCALE_UNITS", add_leaf_bones=False, bake_anim=False)
     with open(os.path.join(folder, "manifest.json"), "w") as fh:
         json.dump({"units": "metres, Blender axes", "state": state, "objects": entries, "instances": INSTANCES}, fh, indent=1)
-    drawn = sum(e["triangles"] * (len(INSTANCES.get(e["part"], [])) if e["shared"] else 1) for e in entries)
+    drawn = sum(e["triangles"] * (len(INSTANCES.get(e["part"], [])) if e["shared"] else 1) for e in entries if "collision_for" not in e)
     print("exported %d objects, %d triangles stored, %d drawn with copies" % (len(entries), sum(e["triangles"] for e in entries), drawn))
