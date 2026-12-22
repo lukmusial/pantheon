@@ -1,0 +1,161 @@
+--- sw.js
++++ sw.js
+@@ -650,6 +650,10 @@
+   // only if it has not 20 s after the boot containers are in does the worker release the untagged ones itself (a tier's late files
+   // wait for the page's ready release, or a re-post, when the tier the RHI runs is known)
+   // (after the picked tier's start files too: they are not start-up data above, and the first frame may still need them)
++  // (local page patch, shared/web/page_patches/sw.js.late-from-ranges.patch: the worker's own release is gone. At 20 Mbit/s the
++  // Pantheon's start takes 40 s, and the timer's whole-file loads shared the link with the start (15 MB before READY). Until
++  // the page's ready release, the engine's reads of the late containers are ranges, which are stored and used by the load after)
++  if (NO_TIMER_RELEASE) return void (await heldRelease);
+   setTimeout(async () => {
+     if (released.has(map) || stoppedPages.has(clientId)) return;
+     const tier = tierPicked.get(map);
+@@ -679,6 +683,8 @@
+ // what has arrived (else a range from the network, as before). By default those reads are network ranges and the whole file
+ // loads at the release, so the bytes read early cross the link twice
+ const EARLY_LATE_FILL = new URL(self.location.href).searchParams.get('late') === 'early';
++// (local page patch: sw.js?late=timer brings back the worker's own release 20 s after the boot containers)
++const NO_TIMER_RELEASE = new URL(self.location.href).searchParams.get('late') !== 'timer';
+ const lowPriority = new Set();   // url?v=sha1 of the late containers whose load a read started early
+ // sw.js?waves=1 (the page's <meta name="ue-sw-waves" content="1">): the start-up containers load in waves instead of all at once.
+ // Wave 0 (with the containers' tails): the small files the engine reads first, the .pak and .utoc indexes and any container of
+@@ -996,6 +1002,12 @@
+ async function fetchWhole(key, entry, url, load = loads.get(key)) {
+   const stoppable = (init) => (load && load.abort ? { ...init, signal: load.abort.signal } : init);
+   if (!entry.parts && entry.body) return fetchPieces(key, entry, url);
++  // (a late container's ranges read before the release crossed the link twice: shared/web/page_patches) its stored ranges
++  // are used, and only the rest is fetched (stitchedLate)
++  if (isLate(entry) && !entry.parts && entry.size > 0) {
++    const stitched = await stitchedLate(key, entry, url, load).catch(() => null);
++    if (stitched) return stitched;
++  }
+   // (the game's module through the HTTP cache, so the browser keeps its copy from this one download: viaHttpCache)
+   const mode = viaHttpCache(url, entry) ? 'force-cache' : 'no-store';
+   if (!entry.parts) return fetch(key, stoppable(lowPriority.has(key) ? { cache: mode, priority: 'low' } : { cache: mode }));
+@@ -1023,6 +1035,88 @@
+   return new Response(stream, { status: 200 });
+ }
+ 
++
++// Local page patch (shared/web/page_patches/sw.js.late-from-ranges.patch, 2026-12-22): until the release, the engine's reads of
++// a late container go to the network as ranges, and each answer is stored (<key>&bytes=a-b, rangeNetwork). The whole-file load
++// after the release then fetched the whole container again: on the Pantheon, 42 of pakchunk1's 44 MB came twice (179 MB on the
++// wire for 108 MB of content). Now the load is stitched, in file order: a stretch held in a stored range comes from the cache,
++// and the rest is fetched by range, STITCH_CHUNK at a time. Each next step looks at the stored ranges again, and at the ranges
++// still on their way (inflightRanges), so a range the engine reads from the network while the load runs (RANGE_NET: the mips
++// the game streams after ready, 15 MB of pakchunk2 twice) is not fetched twice either. The read rules see one stream from
++// byte 0, as for any whole-file load, and the stored copy's sha1 check is the same. A stored range shorter than
++// STITCH_MIN_KEEP is fetched over (fewer requests). A container the list gives a .br size loads its .br whole instead when
++// the stored ranges hold less than half of it (a range answer is identity bytes). sw.js?stitch=0 turns this off
++const STITCH = new URL(self.location.href).searchParams.get('stitch') !== '0';
++const STITCH_MIN_KEEP = 128 * 1024;
++const STITCH_CHUNK = 4 * 1024 * 1024;
++async function stitchedLate(key, entry, url, load) {
++  if (!STITCH) return null;
++  const cache = await openCache();
++  const live = await rangesOf(cache, key);   // (rangeNetwork adds to this list as its answers are stored)
++  const size = entry.size;
++  const usable = () => live.filter(([a, z]) => a >= 0 && z >= a && a < size && z - a + 1 >= STITCH_MIN_KEEP);
++  const heldAtStart = usable().reduce((n, [a, z]) => n + Math.min(z, size - 1) - a + 1, 0);
++  if (entry.br > 0 && heldAtStart * 2 < entry.br) return null;
++  const name = url.split('/').pop();
++  const tally = { cached: 0, cachedPieces: 0, net: 0, requests: 0, waits: 0 };
++  post({ type: 'log', text: `SW LATE_STITCH ${name}: ${usable().length} stored ranges hold up to ${heldAtStart} of ${size} bytes` });
++  let p = 0;
++  let reader = null;
++  let readerEnd = -1;
++  return new Response(new ReadableStream({
++    async pull(controller) {
++      for (;;) {
++        if (reader) {
++          const { done, value } = await reader.read();
++          if (!done) { tally.net += value.byteLength; p += value.byteLength; controller.enqueue(value); return; }
++          reader = null;
++          if (p !== readerEnd + 1) throw new Error(`${name}: a range answer ended at ${p}, not ${readerEnd + 1}`);
++          continue;
++        }
++        if (p >= size) {
++          post({ type: 'log', text: `SW LATE_STITCH ${name} done: ${tally.cached} bytes from ${tally.cachedPieces} stored ranges, ` +
++            `${tally.net} by ${tally.requests} range requests, ${tally.waits} waits for a read's range` });
++          controller.close();
++          return;
++        }
++        const ranges = usable();
++        let best = null;
++        for (const r of ranges) if (r[0] <= p && r[1] >= p && (!best || r[1] > best[1])) best = r;
++        if (best) {
++          const z = Math.min(best[1], size - 1, p + 2 * STITCH_CHUNK - 1);
++          const piece = await cache.match(key + '&bytes=' + best[0] + '-' + best[1]).catch(() => null);
++          const bytes = piece ? new Uint8Array(await (await piece.blob()).slice(p - best[0], z + 1 - best[0]).arrayBuffer()) : null;
++          if (bytes && bytes.byteLength === z - p + 1) {
++            tally.cached += bytes.byteLength; tally.cachedPieces++;
++            p = z + 1;
++            controller.enqueue(bytes);
++            return;
++          }
++          // (a stored range that is gone or short: its bytes are fetched)
++          const at = live.indexOf(best);
++          if (at >= 0) live.splice(at, 1);
++          continue;
++        }
++        // a range the engine's read is fetching now: its answer is stored, then used
++        const flying = [...(inflightRanges.get(key) || [])].filter((f) => f.z - f.a + 1 >= STITCH_MIN_KEEP);
++        const over = flying.find((f) => f.a <= p && f.z >= p);
++        if (over) { tally.waits++; await over.done; continue; }
++        let e = Math.min(size - 1, p + STITCH_CHUNK - 1);
++        for (const r of ranges) if (r[0] > p && r[0] - 1 < e) e = r[0] - 1;
++        for (const f of flying) if (f.a > p && f.a - 1 < e) e = f.a - 1;
++        const response = await fetch(key, signalled(key, { cache: 'no-store', headers: { Range: 'bytes=' + p + '-' + e } }));
++        const got = response.status === 206 ? /^bytes (\d+)-(\d+)\//.exec(response.headers.get('Content-Range') || '') : null;
++        if (!got || Number(got[1]) !== p || Number(got[2]) !== e || !response.body) {
++          throw new Error(`${name}: range ${p}-${e} answered ${response.status} ${response.headers.get('Content-Range') || ''}`);
++        }
++        tally.requests++;
++        reader = response.body.getReader();
++        readerEnd = e;
++      }
++    },
++    cancel(reason) { if (reader) return reader.cancel(reason); return undefined; },
++  }), { status: 200, headers: headers(typeOf(url), { 'Content-Length': String(size) }) });
++}
+ 
+ // A container staged as pieces (wasm-cache.json "head", "body", "tail") is its head, body and tail in a row; the head and tail
+ // are the ones the prefetch loaded ahead of the data. Like them, the body answers no read until its size and sha1 match the list:
+@@ -1457,6 +1551,7 @@
+ // (a warm boot still read pakchunk1's mount ranges from the network) a range read of a file that is not in
+ // the cache yet is stored as <key>&bytes=a-b, and a later range inside a stored one is answered from it
+ const storedRanges = new Map();   // key -> promise of [[a, b], ...]
++const inflightRanges = new Map();   // key -> Set of {a, z, done}: late ranges on their way to the cache (local page patch)
+ function rangesOf(cache, key) {
+   if (!storedRanges.has(key)) {
+     storedRanges.set(key, indexStore().then((index) => (index ? index.ranges.get(key) || index.ranges.set(key, []).get(key)
+@@ -1557,7 +1652,16 @@
+         'Content-Range': 'bytes ' + first + '-' + last + '/' + entry.size, 'Content-Length': String(last - first + 1) }) });
+     }
+   }
+-  const response = await toNetwork(key, range);
++  // (local page patch, sw.js.late-from-ranges.patch: a late container's range on its way, which its stitched load waits for)
++  let flight = null;
++  if (isLate(entry) && store()) {
++    let landed = null;
++    flight = { a: first, z: last, done: new Promise((resolve) => { landed = resolve; }) };
++    flight.land = () => { const list = inflightRanges.get(key); if (list) list.delete(flight); landed(); };
++    (inflightRanges.get(key) || inflightRanges.set(key, new Set()).get(key)).add(flight);
++  }
++  let response;
++  try { response = await toNetwork(key, range); } catch (e) { if (flight) flight.land(); throw e; }
+   const got = response.status === 206 ? /^bytes (\d+)-(\d+)\//.exec(response.headers.get('Content-Range') || '') : null;
+   if (got && isLate(entry) && store()) {   // only the late containers: a boot file is stored whole by its fill
+     const a = Number(got[1]);
+@@ -1565,8 +1669,8 @@
+     response.clone().blob()
+       .then((body) => { if (!store()) throw new Error('stopped: not stored (stopLoads)'); return cache.put(key + '&bytes=' + a + '-' + z, new Response(body)); })
+       .then(async () => { if (!store()) { await cache.delete(key + '&bytes=' + a + '-' + z); throw new Error('stopped: not stored (stopLoads)'); } })
+-      .then(() => rangesOf(cache, key)).then((list) => list.push([a, z])).catch(() => {});
+-  }
++      .then(() => rangesOf(cache, key)).then((list) => list.push([a, z])).catch(() => {}).finally(() => { if (flight) flight.land(); });
++  } else if (flight) flight.land();
+   return response;
+ }
+ const deleting = new Map();   // url?v=sha1 -> its deletion under way (a load's settled waits for it)

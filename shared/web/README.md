@@ -105,6 +105,16 @@ patch does not apply either way, the package stops: an engine update changed tha
   level and ready-hold covers. It leaves Tab alone on the click-to-start cover and on the error and end cards, where
   Tab moves between the page's own buttons. The engine file as it was before the fix is kept in
   `~/dev/monuments-work/load31/wasm-play.js.engine-orig`.
+- `sw.js.late-from-ranges.patch` (2026-12-22): the late containers (pakchunk1 and up) no longer cross the link twice.
+  Before READY the engine reads them as byte ranges, which the service worker stores; after READY the page loaded
+  each one whole again (on the Pantheon 42 of pakchunk1's 44 MB twice, and the mips the game streams after READY,
+  about 15 MB of pakchunk2, twice as well). Now that load is stitched in file order: the stored ranges come from the
+  cache, ranges still on their way are waited for, and only the rest is fetched, by range, 4 MiB at a time. The
+  stored copy is checked against the list's sha1 as before. The worker's own release of the late containers 20 s
+  after the boot download is gone too (at 20 Mbit/s the Pantheon's start takes about 36 s, and those loads took
+  link from the start); they now load only at the page's ready release. A worker registered as `sw.js?stitch=0` or
+  `sw.js?late=timer` (a test knob; the page sets neither) behaves as the engine's does. Measured on the Pantheon's Shipping stage (load32): wire bytes
+  in all 179 -> 125 MB at 50 Mbit/s; before READY at 20 Mbit/s 82 -> 67 MB, READY 40.0 -> 36.1 s.
 
 ### Serve by hand
 
