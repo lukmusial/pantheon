@@ -110,7 +110,13 @@ private:
 	int32 Frames = 0;
 	double FrameSum = 0.0;
 	double GpuSum = 0.0;
+	double GameSum = 0.0;     // the game thread's and the render thread's busy time (ms, GGameThreadTime, GRenderThreadTime)
+	double RenderSum = 0.0;
 	bool bShot = false;
+	bool bProfile = false;     // -ColosseumBenchProfile: a ProfileGPU table per view in the log
+	bool bProfiled = false;
+	float EarlyShot = 0.f;      // -ColosseumBenchEarly=<s>: a shot <s> s into each view as well
+	bool bEarlyShot = false;
 	int32 SwitchShot = 0;
 	bool bSaveSwitch = false;   // saving every frame slows the switch, so timing runs leave it off
 	FString Report;

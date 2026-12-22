@@ -152,6 +152,18 @@ def make_system(dp, CELLS, PPC, SDFMULT, SMOOTH, RATE):
     sset(sp, PS, "SphereLocation", "Non Uniform Scale", "v", {"x": THICK, "y": (WIDTH - 10) / 100.0, "z": 0.06})
     T["h"] = "/Script/NiagaraEditor.NiagaraExt_StackInputData_HlslExpression"
     sset(sp, PS, "SetVariables_9467D3964304D77DD887728C19B28EE9", "Particles.Velocity", "h", {"hlslExpression": VEL})
+    # the water that has passed the pool's surface is killed (fount31, 2026-12-21): it leaves the grid through the open
+    # floor, and the template kills nothing outside the grid, so a live fall went on simulating all the water it had
+    # ever spilled (1.4 million particles after 50 s, the GPU time growing with it). 10 cm under the grid's floor, which
+    # is 12 cm under the pool's surface (Z0), where the opaque pool hides it.
+    v, e = call("AddModule", {"moduleLocationRef": {"system": {"refPath": sp}, "emitterName": EM, "scriptName": "ParticleUpdateScript",
+                                                   "moduleName": "Grid3D_FLIP_IntegrateParticleVelocity"},
+                              "moduleAsset": {"refPath": "/Niagara/Modules/Update/Lifetime/KillParticles.KillParticles"}})
+    try:
+        kill = json.loads(v)["returnValue"]["moduleName"]
+        sset(sp, "ParticleUpdateScript", kill, "Kill Particles", "h", {"hlslExpression": "Particles.Position.z < Engine.Owner.Position.z - 10.0"})
+    except Exception as ex:
+        w("kill module FAIL %s %s %s" % (ex, str(v)[:200], str(e)[:200]))
     # surface renderer (index 1, the generated mesh) gets the water material
     v, e = call("GetRendererData", {"rendererRef": {"system": {"refPath": sp}, "emitterName": EM, "rendererIndex": 1}})
     try:

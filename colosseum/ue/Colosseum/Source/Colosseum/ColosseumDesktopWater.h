@@ -85,6 +85,16 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Colosseum|Live", meta = (ClampMin = "0"))
 	int32 MaxLive = 0;
 
+	// the live fall simulates only while its wedge is on screen: once the wedge's fall (a box round it, ViewMargin cm larger)
+	// has been out of the camera's view for this long, the live system is paused where it is and goes on from there when
+	// the wedge comes back into view; a wedge that is not live starts only when in view (-FountainSeen=0: by distance and
+	// side only, the old way). The side test (the drum's horizon, WantLive) already leaves out the wedges behind the drum.
+	UPROPERTY(EditAnywhere, Category = "Colosseum|Live", meta = (ClampMin = "0"))
+	float UnseenPause = 0.25f;
+
+	UPROPERTY(EditAnywhere, Category = "Colosseum|Live", meta = (ClampMin = "0"))
+	float ViewMargin = 60.f;
+
 	// other live systems to compare (-FountainSystem=<1..n> picks one in place of LiveSystem; cooked with this actor)
 	UPROPERTY(EditAnywhere, Category = "Colosseum|Live")
 	TArray<TObjectPtr<class UNiagaraSystem>> LiveVariants;
@@ -105,6 +115,8 @@ private:
 	bool WantLive(const FVector& Eye, double* Facing = nullptr) const;
 	bool Selected(const FVector& Eye, double Facing) const;
 	void StopLive(const TCHAR* Why);
+	bool InView(const class APlayerCameraManager* Camera) const;
+	void PauseLive(bool bPause);
 	void UpdateCacheTick();
 	static bool LogStatus(float DeltaSeconds);
 	void SetHold(float Value);
@@ -127,6 +139,9 @@ private:
 	bool bLevelShown = true;
 	bool bCacheTicking = true;
 	bool bFreeze = true;
+	bool bSeenGate = true;      // -FountainSeen=0: the live falls run whether or not they are on screen (the old way)
+	bool bLivePaused = false;
+	double LastInView = -1.0e9;
 	float FarHz = 0.f;          // -FountainFarHz=<hz>: beyond the live band the cache advances only this often (0: every frame)
 	float CacheInterval = 0.f;
 	float CacheCheck = 0.f;

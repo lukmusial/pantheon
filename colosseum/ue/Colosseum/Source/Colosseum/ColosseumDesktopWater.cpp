@@ -14,6 +14,8 @@
 #include "HAL/IConsoleManager.h"
 #include "Containers/Ticker.h"
 #include "Engine/Level.h"
+#include "ConvexVolume.h"
+#include "Kismet/GameplayStatics.h"
 #include "UObject/UObjectIterator.h"
 #if WITH_EDITOR
 #include "Interfaces/ITargetPlatform.h"
@@ -173,6 +175,9 @@ void AColosseumDesktopWater::BeginPlay()
 	FParse::Value(FCommandLine::Get(), TEXT("FountainFreeze="), Switch);
 	bFreeze = Switch != 0;
 	FParse::Value(FCommandLine::Get(), TEXT("FountainFarHz="), FarHz);
+	Switch = 1;
+	FParse::Value(FCommandLine::Get(), TEXT("FountainSeen="), Switch);
+	bSeenGate = Switch != 0;
 	// -FountainBaked=0: no baked cache and no live fall; the masked sheets draw in full (the web's and the old Mac form)
 	Switch = 1;
 	if (FParse::Value(FCommandLine::Get(), TEXT("FountainBaked="), Switch) && Switch == 0)
@@ -228,7 +233,10 @@ void AColosseumDesktopWater::UpdateCacheTick()
 			Cache->SetComponentTickInterval(Interval);
 		}
 	}
-	const bool bSeen = !bFreeze || Cache->WasRecentlyRendered(0.3f);
+	// while the live fall is fully shown the cache is still drawn (with Hold 0, so that the wedge's visibility can be
+	// read from it) but nothing of it shows: it need not decode either (-FountainSeen=0: it decodes, the old way)
+	const bool bHidden = bSeenGate && Live && LiveState == ELive::On && Hold <= 0.f;
+	const bool bSeen = (!bFreeze || Cache->WasRecentlyRendered(0.3f)) && !bHidden;
 	if (bSeen != bCacheTicking)
 	{
 		bCacheTicking = bSeen;
@@ -240,7 +248,7 @@ bool AColosseumDesktopWater::LogStatus(float)
 {
 	// -FountainLog, every 2 s: what of the fountain runs (wedges ticking, live falls active, Niagara components active
 	// anywhere, caches decoding), to check that nothing runs while the past is hidden
-	int32 Wedges = 0, Shown = 0, Ticking = 0, LiveOn = 0, Caches = 0;
+	int32 Wedges = 0, Shown = 0, Ticking = 0, LiveOn = 0, Paused = 0, Caches = 0;
 	for (const TWeakObjectPtr<AColosseumDesktopWater>& W : GWedges)
 	{
 		if (!W.IsValid()) continue;
@@ -248,6 +256,7 @@ bool AColosseumDesktopWater::LogStatus(float)
 		Shown += W->GetLevel() && W->GetLevel()->bIsVisible;
 		Ticking += W->IsActorTickEnabled();
 		LiveOn += W->Live && W->Live->IsActive();
+		Paused += W->Live && W->Live->IsActive() && W->bLivePaused;
 		const UGeometryCacheComponent* Cache = W->GetGeometryCacheComponent();
 		Caches += Cache && Cache->IsRegistered() && Cache->IsComponentTickEnabled() && Cache->IsPlaying();
 	}
@@ -256,8 +265,8 @@ bool AColosseumDesktopWater::LogStatus(float)
 	{
 		Niagara += It->IsRegistered() && It->IsActive() && !It->HasAnyFlags(RF_ClassDefaultObject);
 	}
-	AppendLog(FString::Printf(TEXT("%.2f status wedges %d shown %d ticking %d live %d niagara_active %d caches_playing %d\n"),
-		FPlatformTime::Seconds() - GLogStart, Wedges, Shown, Ticking, LiveOn, Niagara, Caches));
+	AppendLog(FString::Printf(TEXT("%.2f status wedges %d shown %d ticking %d live %d niagara_active %d caches_playing %d paused %d\n"),
+		FPlatformTime::Seconds() - GLogStart, Wedges, Shown, Ticking, LiveOn, Niagara, Caches, Paused));
 	return true;
 }
 
@@ -268,6 +277,7 @@ void AColosseumDesktopWater::StopLive(const TCHAR* Why)
 		Live->DeactivateImmediate();
 		Note(Why);
 	}
+	PauseLive(false);
 	LiveState = ELive::Off;
 	SetHold(1.f);
 }
@@ -374,6 +384,27 @@ void AColosseumDesktopWater::SetHold(float Value)
 	}
 }
 
+bool AColosseumDesktopWater::InView(const APlayerCameraManager* Camera) const
+{
+	// the wedge's fall in the camera's view frustum (last frame's camera; the frustum test is exact on the game thread,
+	// where a render time read back from the renderer lags by frames and flickers at low frame rates). The box in the
+	// wedge's space: along the drip edge, from just inside the drum's face out past where the water lands, pool to lip
+	FMatrix View, Projection, ViewProjection;
+	UGameplayStatics::GetViewProjectionMatrix(Camera->GetCameraCacheView(), View, Projection, ViewProjection);
+	FConvexVolume Frustum;
+	GetViewFrustumBounds(Frustum, ViewProjection, false);
+	const FBox Box = FBox(FVector(-130.0, -120.0, -30.0), FVector(130.0, 170.0, 460.0)).TransformBy(GetActorTransform());
+	return Frustum.IntersectBox(Box.GetCenter(), Box.GetExtent() + FVector(ViewMargin));
+}
+
+void AColosseumDesktopWater::PauseLive(bool bPause)
+{
+	if (!Live || bPause == bLivePaused) return;
+	bLivePaused = bPause;
+	Live->SetPaused(bPause);
+	Note(bPause ? TEXT("paused (not seen)") : TEXT("resumed"));
+}
+
 void AColosseumDesktopWater::UpdateLive(float DeltaSeconds)
 {
 	const APlayerController* PC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr;
@@ -382,16 +413,29 @@ void AColosseumDesktopWater::UpdateLive(float DeltaSeconds)
 	{
 		// stopped from outside (the level hidden by the switch to today unregisters it): start over, the cache drawn
 		LiveState = ELive::Off;
+		PauseLive(false);
 		SetHold(1.f);
 		Note(TEXT("stopped outside"));
 	}
 	const FVector Eye = PC->PlayerCameraManager->GetCameraLocation();
 	double Facing = 0.0;
 	const bool bWant = WantLive(Eye, &Facing) && Selected(Eye, Facing);
+	// what is not on screen costs nothing: a live fall out of sight is paused (it keeps its water and goes on from there
+	// when seen again, so the view comes back to a full fall), and a wedge starts its live fall only when seen
+	const double Now = GetWorld()->GetTimeSeconds();
+	if (!bSeenGate || InView(PC->PlayerCameraManager))
+	{
+		LastInView = Now;
+	}
+	const bool bSeen = Now - LastInView <= UnseenPause;
+	if (LiveState != ELive::Off)
+	{
+		PauseLive(!bSeen);
+	}
 	switch (LiveState)
 	{
 	case ELive::Off:
-		if (bWant)
+		if (bWant && bSeen)
 		{
 			Live->Activate(true);
 			LiveState = ELive::Filling;
@@ -403,10 +447,11 @@ void AColosseumDesktopWater::UpdateLive(float DeltaSeconds)
 		if (!bWant)
 		{
 			Live->DeactivateImmediate();
+			PauseLive(false);
 			LiveState = ELive::Off;
 			Note(TEXT("off (not full)"));
 		}
-		else if ((LiveClock += DeltaSeconds) >= FillTime)
+		else if (bSeen && (LiveClock += DeltaSeconds) >= FillTime)
 		{
 			LiveState = ELive::On;
 			Note(TEXT("full"));
@@ -416,6 +461,7 @@ void AColosseumDesktopWater::UpdateLive(float DeltaSeconds)
 		if (!bWant)
 		{
 			LiveState = ELive::Leaving;
+			CacheCheck = 1.f;   // the cache shows again as the hold rises: let it play from the next frame
 			Note(TEXT("leave"));
 		}
 		break;
@@ -428,6 +474,7 @@ void AColosseumDesktopWater::UpdateLive(float DeltaSeconds)
 		else if (Hold >= 1.f)
 		{
 			Live->DeactivateImmediate();
+			PauseLive(false);
 			LiveState = ELive::Off;
 			Note(TEXT("off"));
 		}

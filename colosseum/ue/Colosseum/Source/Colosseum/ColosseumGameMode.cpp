@@ -13,6 +13,7 @@
 #include "Components/CapsuleComponent.h"
 #include "Components/InputComponent.h"
 #include "EngineUtils.h"
+#include "Engine/Engine.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/DefaultPawn.h"
 #include "GameFramework/GameUserSettings.h"
@@ -25,6 +26,7 @@
 #include "Misc/Paths.h"
 #include "RHI.h"
 #include "RHIStats.h"
+#include "RenderTimer.h"
 #include "UnrealClient.h"
 
 namespace
@@ -199,6 +201,8 @@ void AColosseumGameMode::BeginPlay()
 	}
 	SetCVar(TEXT("r.VSync"), 0.0f);
 	SetCVar(TEXT("t.MaxFPS"), 0.0f);
+	bProfile = FParse::Param(FCommandLine::Get(), TEXT("ColosseumBenchProfile"));
+	FParse::Value(FCommandLine::Get(), TEXT("ColosseumBenchEarly="), EarlyShot);
 	FString ViewFile;
 	if (FParse::Value(FCommandLine::Get(), TEXT("ColosseumViews="), ViewFile))
 	{
@@ -218,7 +222,7 @@ void AColosseumGameMode::BeginPlay()
 				Steps.Add(Step);
 			}
 		}
-		Report = TEXT("view,state,ghosts,quality,fps,frame_ms,gpu_ms\n");
+		Report = TEXT("view,state,ghosts,quality,fps,frame_ms,gpu_ms,game_ms,render_ms\n");
 		return;
 	}
 	const TTuple<const TCHAR*, FVector, FVector> Views[] = {
@@ -245,7 +249,7 @@ void AColosseumGameMode::BeginPlay()
 		bSaveSwitch = true;
 		Steps.RemoveAll([](const FStep& S) { return !S.bSwitch; });
 	}
-	Report = TEXT("view,state,ghosts,quality,fps,frame_ms,gpu_ms\n");
+	Report = TEXT("view,state,ghosts,quality,fps,frame_ms,gpu_ms,game_ms,render_ms\n");
 }
 
 void AColosseumGameMode::SetQuality(int32 Quality) const
@@ -597,6 +601,13 @@ void AColosseumGameMode::TickBench(float DeltaSeconds)
 		StepTime += DeltaSeconds;
 		const FString Tag = FString::Printf(TEXT("%s_%s%s%s"), *S.Name, S.bPast ? TEXT("past") : TEXT("ruin"), S.bGhosts ? TEXT("_ghosts") : TEXT(""),
 			S.Quality < 3 ? *FString::Printf(TEXT("_q%d"), S.Quality) : TEXT(""));
+		// -ColosseumBenchEarly=<s>: one more shot of each view <s> seconds after it was taken up (<Tag>_early), to see the
+		// first frames after a turn (the fountain's paused live falls going on)
+		if (EarlyShot > 0.f && !bEarlyShot && StepTime >= EarlyShot)
+		{
+			bEarlyShot = true;
+			Shoot(Tag + TEXT("_early"));
+		}
 		if (StepTime < WarmSeconds)
 		{
 			return;
@@ -618,17 +629,29 @@ void AColosseumGameMode::TickBench(float DeltaSeconds)
 		}
 		else if (StepTime < WarmSeconds + MeasureSeconds)
 		{
+			// -ColosseumBenchProfile: one GPU profile per view, halfway through its measuring (the pass table goes to the log;
+			// the profiled frames slow the means, so take the timings from a run without it)
+			if (bProfile && !bProfiled && StepTime > WarmSeconds + 0.5f * MeasureSeconds)
+			{
+				bProfiled = true;
+				UE_LOG(LogTemp, Display, TEXT("UE_RUN PROFILE %s"), *Tag);
+				GEngine->Exec(GetWorld(), TEXT("ProfileGPU"));
+				return;
+			}
 			++Frames;
 			FrameSum += DeltaSeconds;
 			GpuSum += FPlatformTime::ToMilliseconds(RHIGetGPUFrameCycles(0));
+			GameSum += FPlatformTime::ToMilliseconds(GGameThreadTime);
+			RenderSum += FPlatformTime::ToMilliseconds(GRenderThreadTime);
 			return;
 		}
 		else if (!bShot)
 		{
 			bShot = true;
-			Report += FString::Printf(TEXT("%s,%s,%d,%d,%.1f,%.2f,%.2f\n"), *S.Name, S.bPast ? TEXT("past") : TEXT("ruin"), S.bGhosts, S.Quality, Frames / FrameSum,
-				1000.0 * FrameSum / Frames, GpuSum / Frames);
-			UE_LOG(LogTemp, Display, TEXT("UE_RUN VIEW %s fps=%.1f frame_ms=%.2f gpu_ms=%.2f"), *Tag, Frames / FrameSum, 1000.0 * FrameSum / Frames, GpuSum / Frames);
+			Report += FString::Printf(TEXT("%s,%s,%d,%d,%.1f,%.2f,%.2f,%.2f,%.2f\n"), *S.Name, S.bPast ? TEXT("past") : TEXT("ruin"), S.bGhosts, S.Quality, Frames / FrameSum,
+				1000.0 * FrameSum / Frames, GpuSum / Frames, GameSum / Frames, RenderSum / Frames);
+			UE_LOG(LogTemp, Display, TEXT("UE_RUN VIEW %s fps=%.1f frame_ms=%.2f gpu_ms=%.2f game_ms=%.2f render_ms=%.2f"), *Tag, Frames / FrameSum, 1000.0 * FrameSum / Frames,
+				GpuSum / Frames, GameSum / Frames, RenderSum / Frames);
 			Shoot(Tag);
 			return;
 		}
@@ -649,8 +672,10 @@ void AColosseumGameMode::TickBench(float DeltaSeconds)
 	}
 	StepTime = 0.0f;
 	Frames = 0;
-	FrameSum = GpuSum = 0.0;
+	FrameSum = GpuSum = GameSum = RenderSum = 0.0;
 	bShot = false;
+	bProfiled = false;
+	bEarlyShot = false;
 	SwitchShot = 0;
 	Time->SetPast(Steps[StepIndex].bPast);
 	Time->SetGhosts(Steps[StepIndex].bGhosts);

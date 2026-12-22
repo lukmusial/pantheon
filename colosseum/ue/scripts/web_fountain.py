@@ -94,6 +94,14 @@ def material():
     ml.mel.set_material_instance_parent(mi, parent)
     if parent.get_path_name().startswith(LIQUID_MAT):
         ml.mel.set_material_instance_scalar_parameter_value(mi, "Hold", 1.0)
+    else:
+        # fount31: on the drum's shaded side the glass took the stone's colour through its 5 % face-on opacity and
+        # 0.02 sheen: from the rim (c_rim) the falls could not be told from the drum behind them, where the Mac's
+        # live falls stand out pale. The mobile renderer has no Lumen reflections to light them there; a little
+        # more body and sky sheen face-on brings them back without frosting the sunlit side (c_drum).
+        for name, default in (("OpacityFace", "0.25"), ("SheenFace", "0.18")):
+            ml.mel.set_material_instance_scalar_parameter_value(
+                mi, name, float(os.environ.get("FOUNTAIN_WEB_" + name.upper(), default)))
     # by path and always: a new parent does not mark the instance dirty, so save_loaded_asset kept the old one on disk
     assets.save_asset(MAT, only_if_is_dirty=False)
     return mi
@@ -160,11 +168,14 @@ def place(actors):
             c.set_editor_property(p, v)
         a.tags = ["FountainWater"]
     hidden = 0
-    if HIDE_MASKED:
-        for a in actors.get_all_level_actors():
-            for c in a.get_components_by_class(unreal.StaticMeshComponent):
-                m = c.get_editor_property("static_mesh")
-                if m and m.get_path_name().split(".")[0] == FALL:
+    for a in actors.get_all_level_actors():
+        for c in a.get_components_by_class(unreal.StaticMeshComponent):
+            m = c.get_editor_property("static_mesh")
+            if m and m.get_path_name().split(".")[0] == FALL:
+                # fount31: no shadows from the masked falls, film and spouts, as on the Mac (fountain.prepare keeps
+                # them out of the ray-traced scene). The browser's shadow map drew them: dark bars on the sunlit cone.
+                c.set_editor_property("cast_shadow", False)
+                if HIDE_MASKED:
                     c.set_default_custom_primitive_data_float(0, 1.0)
                     hidden += 1
     unreal.log_warning("[colosseum] web fountain: %d still wedges round %.0f %.0f at %.0f cm, %d masked fall components"

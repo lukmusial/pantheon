@@ -1256,6 +1256,25 @@ def drop_mac_only(web_map):
     return n
 
 
+# Velarium masts and ropes throw no shadow on the web (fount31, 2026-12-22). The Mac's sun is ray traced with a 1 degree
+# source: a 30-40 cm mast's umbra ends within about 20 m and a rope's within a metre or two, so on the cavea, the piazza
+# and the fountain they cast almost nothing. The browser's shadow map is hard-edged and drew them as sharp black bars
+# (the Meta Sudans cone, 62-66 m from the nearest mast and rope). Only the attic top beside a mast loses a real shadow.
+NO_SHADOW_PARTS = ("_Mast", "_Ropes")
+
+
+def no_far_shadows(web_map):
+    n = 0
+    for a in actors_sub.get_all_level_actors():
+        for c in a.get_components_by_class(unreal.StaticMeshComponent):
+            m = c.get_editor_property("static_mesh")
+            if m and m.get_name().endswith(NO_SHADOW_PARTS) and c.get_editor_property("cast_shadow"):
+                c.set_editor_property("cast_shadow", False)
+                n += 1
+    log("%s: %d mast and rope components cast no shadow" % (web_map, n))
+    return n
+
+
 # ---------------------------------------------------------------- incremental rebuild
 # A web copy is rebuilt only when something it is made from changed: the Mac mesh's package files (geometry, material
 # slots, build settings), the distance, component transforms and collision switch web_mesh gets, whether KEEP or
@@ -1559,6 +1578,7 @@ def convert(state):
     world = unreal.EditorLoadingAndSavingUtils.load_map(web_map)
     log("%s: %d components given back their Mac collision switch" % (web_map, restore_collision(switches)))
     log("%s: %d actors with Mac-only fountain content left out" % (web_map, drop_mac_only(web_map)))
+    no_far_shadows(web_map)
     if state == "Past" and os.environ.get("COLOSSEUM_WEB_FOUNTAIN", "1") == "1":
         import sys
         sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
