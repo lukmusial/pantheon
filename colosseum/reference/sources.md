@@ -223,8 +223,16 @@ Built in (files in assets/architecture/arch_constantine, README there; raw scans
   the Casino dell'Aurora (Villa Boncompagni Ludovisi), Rome. https://sketchfab.com/3d-models/dacian-on-the-left-8ef08ba64d0e47cf8713c9a32d158ca0,
   https://sketchfab.com/3d-models/dacian-on-the-right-b614f5b7823042979c5d1d2e30691fff; downloaded from the Objaverse
   mirrors https://zenodo.org/records/10379781 and https://zenodo.org/records/10241280 (same licence, author and
-  triangle count, 4,500,226 and 4,198,757, checked against the Sketchfab pages on 2026-12-21). Used for all eight
-  figures on the attic, plain and mirrored, cut to 60,000 triangles each.
+  triangle count, 4,500,226 and 4,198,757, checked against the Sketchfab pages on 2026-12-21). Used for the four
+  bareheaded figures at the ends of the attic (S1, S4, N1, N4), plain and mirrored, cut to 60,000 triangles each.
+- "Statue of a Dacian", Scan the World, CC BY-NC-SA 4.0: a captive Dacian wearing the pileus (Naples, Museo
+  Archeologico Nazionale). https://zenodo.org/records/21646435 (Zenodo's copy, duplicate 20243261, 738,652 triangles;
+  licence CC BY-NC-SA 4.0 in the record's metadata; raw copy in shared/assets/statues/raw/21646435), original page
+  https://www.myminifactory.com/object/3d-print-85697 (MyMiniFactory object 85697, which refuses automated reading,
+  so the licence there was not machine-checked). The user approved its use on 2026-12-22.
+  Used for the four capped figures beside the inscription (S2, S3, N2, N3), plain and mirrored, cut to 60,000
+  triangles. The adapted files (dacians/Dacian_naples.fbx, dacians/Dacian_naplesHead.fbx) and the arch exports
+  containing them are shared under the same licence, CC BY-NC-SA 4.0.
 - "Moulage de l'un des tondi d'Hadrien", Université Paris 1 Panthéon-Sorbonne (Sketchfab "Sorbonne-university-Paris1";
   model by Constance Thirouard and Emma Legrand), CC BY 4.0: the plaster cast of tondo n3 at the Institut d'art et
   d'archéologie, Paris. https://sketchfab.com/3d-models/moulage-de-lun-des-tondi-dhadrien-e6ba3288948f4ee1b3b2dbfb70420e36,
@@ -233,10 +241,6 @@ Built in (files in assets/architecture/arch_constantine, README there; raw scans
   (MM, Wikimedia Commons, CC BY-SA 4.0), Commons category "Arch of Constantine - Dacian prisoners".
 
 Looked at, not used:
-- "Statue of a Dacian", Scan the World (Naples, Museo Archeologico Nazionale, inv. 6116/6122, the pileus cap),
-  https://zenodo.org/records/21646435 (duplicate 20243261), CC BY-NC-SA 4.0 on Zenodo, 738,652 triangles, complete.
-  The original page (https://www.myminifactory.com/object/3d-print-85697) refuses automated reading, so its licence
-  is not confirmed: waiting for the user's decision. Raw copy in shared/assets/statues/raw/21646435.
 - "Decebal - The last king of Dacia" (andreidrmb, CC BY 4.0, 296,796 triangles, Zenodo 10365989): a bust from the
   Braccio Nuovo, head only. Scan the World heads of Dacians at the Hermitage (Zenodo 21679022, 21244084): heads only.
 - Behind a sign-in or not downloadable on Sketchfab: "Capitoline Museum Courtyard" (artfletch, CC BY, 1.5 M, 2026;

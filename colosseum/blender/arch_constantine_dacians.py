@@ -21,16 +21,19 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 DIR = os.path.join(HERE, "..", "assets", "architecture", "arch_constantine", "dacians")
 
 # k: (scan, mirrored, turn in degrees about his own axis, positive to his left). k = 2 * column + (0 south, 1 north),
-# columns west to east. Each face gets both scans, plain and mirrored; the arch is symmetric about its middle.
+# columns west to east. The photographs of the arch (MM, Wikimedia Commons, ArcoCostDaceN1-N4 and S1-S4) number the
+# figures left to right as seen: S1-S4 are k = 0, 2, 4, 6 and N1-N4 are k = 7, 5, 3, 1. The four beside the inscription
+# (S2, S3, N2, N3) wear the Dacian cap and take the capped Naples scan, plain on the viewer's left of the inscription and
+# mirrored on the right; the bareheaded ones at the ends take the two Ludovisi scans.
 SLOTS = {
-    0: ("ludovisi_left", False, 4.0),       # south face, west end
-    2: ("ludovisi_right", True, -3.0),
-    4: ("ludovisi_left", True, 2.0),
-    6: ("ludovisi_right", False, -4.0),     # south face, east end
-    1: ("ludovisi_left", True, -3.0),       # north face, west end
-    3: ("ludovisi_right", False, 4.0),
-    5: ("ludovisi_left", False, -2.0),
-    7: ("ludovisi_right", True, 3.0),       # north face, east end
+    0: ("ludovisi_left", False, 4.0),       # south face, west end (S1)
+    2: ("naples", False, -3.0),             # S2
+    4: ("naples", True, 2.0),               # S3
+    6: ("ludovisi_right", False, -4.0),     # south face, east end (S4)
+    1: ("ludovisi_left", True, -3.0),       # north face, west end (N4)
+    3: ("naples", True, 4.0),               # N3
+    5: ("naples", False, -2.0),             # N2
+    7: ("ludovisi_right", True, 3.0),       # north face, east end (N1)
 }
 _CACHE = {}
 

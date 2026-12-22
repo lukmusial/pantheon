@@ -7,9 +7,9 @@ Reads the raw scans from shared/assets/statues/raw/<Zenodo record>/model.glb (no
 TONDI) and writes into assets/architecture/arch_constantine:
 
 - dacians/Dacian_<key>.fbx and dacians/Dacian_<key>Head.fbx: one standing captive in metres, z up, facing -Y, his
-  base on z = 0 and centred on x = y = 0, at the height of the arch's figures (FIGURE). "Head" holds the head and the
-  crossed hands, which on the arch are Pietro Bracci's restorations of 1732 in white marble; the rest is pavonazzetto.
-  Exported with the FBX settings of the arch's parts (kit.export). dacians/dacians.json lists the files, triangles and
+  base on z = 0 and centred on x = y = 0, at the height of the arch's figures (FIGURE, or the scan's own "height"). "Head"
+  holds the head and the hands, which on the arch are Pietro Bracci's restorations of 1732 in white marble; the rest is
+  pavonazzetto. Exported with the FBX settings of the arch's parts (kit.export). dacians/dacians.json lists the files, triangles and
   sources; blender/arch_constantine_dacians.py puts them on the plinths.
 - ton_<name>_cast.png for each scanned tondo: a height map of the cast (white is high) like the photo map ton_<name>.png
   beside it, turned and mirrored to match it, at 4 mm a pixel; arch_constantine.relief() reads it by name.
@@ -37,9 +37,12 @@ OUT = os.path.join(ROOT, "assets", "architecture", "arch_constantine")
 FIGURE = 2.62 * 1.12
 TRIS = 60_000               # a figure: the attic is 17.4 m up, seen from 10 m or more (1 px is about 1 cm there)
 
-# the head: above neck * FIGURE within neck_r of a point `beard` forward of the head's axis (neck and beard), and above
-# chin * FIGURE within head_r of the axis;
-# hands: (z0, z1) as fractions of FIGURE, half width in metres, depth behind the most forward point in metres
+# height: the figure's height in metres with its base (FIGURE unless given; a capped figure stands taller, so that its
+# shoulders are at the height of the others');
+# the head: above neck * height within neck_r of a point `beard` forward of the head's axis (neck and beard), and above
+# chin * height within head_r of the axis;
+# hands: (z0, z1) as fractions of the height, half width in metres, depth behind the most forward point in metres, and
+# optionally the box's offset across from the head's axis in metres; or a list of such boxes, one a hand
 SCANS = {
     "ludovisi_left": {
         "record": "10379781", "title": "Dacian On the Left", "author": "kemcclin", "licence": "CC BY 4.0",
@@ -54,6 +57,16 @@ SCANS = {
         "zenodo": "https://zenodo.org/records/10241280",
         "statue": "captive Dacian, Casino dell'Aurora (Casino di Villa Boncompagni Ludovisi), Rome, right of the pair",
         "neck": 0.825, "neck_r": 0.12, "beard": 0.06, "chin": 0.855, "head_r": 0.2, "hands": (0.56, 0.645, 0.18, 0.12),
+    },
+    "naples": {
+        "record": "21646435", "title": "Statue of a Dacian", "author": "Scan the World", "licence": "CC BY-NC-SA 4.0",
+        "myminifactory": "https://www.myminifactory.com/object/3d-print-85697",
+        "zenodo": "https://zenodo.org/records/21646435",
+        "statue": "captive Dacian wearing the pileus, Naples (Scan the World)",
+        "height": 3.08,
+        "neck": 0.775, "neck_r": 0.12, "beard": 0.06, "chin": 0.815, "head_r": 0.21,
+        # two hands apart: one raised to the cloak at his right shoulder (viewer's left), the other at his waist
+        "hands": [(0.705, 0.79, 0.07, 0.10, -0.18), (0.505, 0.60, 0.085, 0.09, 0.19)],
     },
 }
 TONDI = {
@@ -143,10 +156,10 @@ def clean(obj, keep=0.002):
     return len(islands), len(small)
 
 
-def settle(obj):
-    """Scale to FIGURE, base on z = 0, the base's footprint centred on the axis."""
+def settle(obj, height=FIGURE):
+    """Scale to `height`, base on z = 0, the base's footprint centred on the axis."""
     co = points(obj)
-    obj.data.transform(Matrix.Scale(FIGURE / (co[:, 2].max() - co[:, 2].min()), 4))
+    obj.data.transform(Matrix.Scale(height / (co[:, 2].max() - co[:, 2].min()), 4))
     co = points(obj)
     low = co[co[:, 2] < co[:, 2].min() + 0.15]
     c = (low.min(0) + low.max(0)) / 2
@@ -210,19 +223,24 @@ def decimate(obj, most):
 
 
 def split_head(obj, cfg):
-    """Move the head (above the neck, near the head's axis) and the crossed hands into a second object."""
+    """Move the head (above the neck, near the head's axis) and the hands into a second object."""
+    H = cfg.get("height", FIGURE)
     co = points(obj)
-    ax = co[co[:, 2] > 0.9 * FIGURE][:, :2].mean(0)
-    z0, z1, hw, hd = cfg["hands"]
-    front = co[(co[:, 2] > z0 * FIGURE) & (co[:, 2] < z1 * FIGURE) & (np.abs(co[:, 0] - ax[0]) < hw)]
-    hy = front[:, 1].min()                                          # the most forward point there (the front is -Y)
+    ax = co[co[:, 2] > 0.9 * H][:, :2].mean(0)
     cen = np.empty(len(obj.data.polygons) * 3)
     obj.data.polygons.foreach_get("center", cen)
     cen = cen.reshape(-1, 3)
     r = np.hypot(cen[:, 0] - ax[0], cen[:, 1] - ax[1])
     rb = np.hypot(cen[:, 0] - ax[0], cen[:, 1] - ax[1] + cfg["beard"])          # the beard hangs forward of the head's axis
-    head = ((cen[:, 2] > cfg["neck"] * FIGURE) & (rb < cfg["neck_r"])) | ((cen[:, 2] > cfg["chin"] * FIGURE) & (r < cfg["head_r"]))
-    hands = (cen[:, 2] > z0 * FIGURE) & (cen[:, 2] < z1 * FIGURE) & (np.abs(cen[:, 0] - ax[0]) < hw) & (cen[:, 1] < hy + hd)
+    head = ((cen[:, 2] > cfg["neck"] * H) & (rb < cfg["neck_r"])) | ((cen[:, 2] > cfg["chin"] * H) & (r < cfg["head_r"]))
+    boxes = cfg["hands"] if isinstance(cfg["hands"], list) else [cfg["hands"]]
+    hands = np.zeros(len(cen), bool)
+    for box in boxes:
+        z0, z1, hw, hd = box[:4]
+        hx = ax[0] + (box[4] if len(box) > 4 else 0.0)
+        front = co[(co[:, 2] > z0 * H) & (co[:, 2] < z1 * H) & (np.abs(co[:, 0] - hx) < hw)]
+        hy = front[:, 1].min()                                      # the most forward point there (the front is -Y)
+        hands |= (cen[:, 2] > z0 * H) & (cen[:, 2] < z1 * H) & (np.abs(cen[:, 0] - hx) < hw) & (cen[:, 1] < hy + hd)
     sel = head | hands
     active(obj)
     bpy.ops.object.mode_set(mode="EDIT")
@@ -247,7 +265,7 @@ def export(obj, name):
     return os.path.relpath(path, ROOT)
 
 
-def picture(objs, path):
+def picture(objs, path, height=FIGURE):
     scene = bpy.context.scene
     scene.render.engine = "BLENDER_WORKBENCH"
     scene.display.shading.light = "STUDIO"
@@ -264,7 +282,7 @@ def picture(objs, path):
         o.data.materials.append(m)
     cd = bpy.data.cameras.new("c")
     cd.type = "ORTHO"
-    cd.ortho_scale = FIGURE * 1.1
+    cd.ortho_scale = height * 1.1
     cam = bpy.data.objects.new("c", cd)
     scene.collection.objects.link(cam)
     scene.camera = cam
@@ -272,7 +290,7 @@ def picture(objs, path):
     for k, (ang, el) in enumerate(((0, 0), (35, -30), (180, 0))):
         a, e = math.radians(ang), math.radians(el)
         d = Vector((-math.sin(a) * math.cos(e), math.cos(a) * math.cos(e), -math.sin(e)))   # camera -> figure
-        cam.location = Vector((0, 0, FIGURE / 2)) - d * 20
+        cam.location = Vector((0, 0, height / 2)) - d * 20
         cam.rotation_euler = d.to_track_quat("-Z", "Y").to_euler()
         f = path.replace(".png", "_%d.png" % k)
         scene.render.filepath = f
@@ -284,9 +302,10 @@ def picture(objs, path):
 def figure(key, cfg, check):
     obj = load(os.path.join(RAW, cfg["record"], "model.glb"))
     raw = tris(obj)
-    settle(obj)
+    height = cfg.get("height", FIGURE)
+    settle(obj, height)
     islands, scraps = clean(obj)
-    settle(obj)
+    settle(obj, height)
     decimate(obj, TRIS)
     holes = close(obj)
     if obj.data.has_custom_normals:
@@ -297,13 +316,13 @@ def figure(key, cfg, check):
     co = points(obj)
     entry = {"key": key, "body": export(obj, "Dacian_" + key), "head": export(head, "Dacian_%sHead" % key),
              "triangles": tris(obj) + tris(head), "raw_triangles": raw, "non_manifold_edges_left": holes, "islands": islands, "scrap_faces_removed": scraps,
-             "head_and_hands_share": round(share, 3), "height_m": round(FIGURE, 3),
+             "head_and_hands_share": round(share, 3), "height_m": round(height, 3),
              "footprint_m": [round(float(np.ptp(co[:, 0])), 3), round(float(np.ptp(co[:, 1])), 3)],
              "base_tilt_deg": round(tilt(obj), 2)}
-    entry.update({k: cfg[k] for k in ("title", "author", "licence", "sketchfab", "zenodo", "statue")})
+    entry.update({k: cfg[k] for k in ("title", "author", "licence", "sketchfab", "myminifactory", "zenodo", "statue") if k in cfg})
     if check:
         os.makedirs(check, exist_ok=True)
-        picture([(obj, (0.62, 0.56, 0.6, 1)), (head, (0.97, 0.97, 0.95, 1))], os.path.join(check, "dacian_%s.png" % key))
+        picture([(obj, (0.62, 0.56, 0.6, 1)), (head, (0.97, 0.97, 0.95, 1))], os.path.join(check, "dacian_%s.png" % key), height)
     print("REPORT", json.dumps(entry))
     return entry
 

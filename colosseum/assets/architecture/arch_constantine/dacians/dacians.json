@@ -45,6 +45,29 @@
    "sketchfab": "https://sketchfab.com/3d-models/dacian-on-the-right-b614f5b7823042979c5d1d2e30691fff",
    "zenodo": "https://zenodo.org/records/10241280",
    "statue": "captive Dacian, Casino dell'Aurora (Casino di Villa Boncompagni Ludovisi), Rome, right of the pair"
+  },
+  "naples": {
+   "key": "naples",
+   "body": "assets/architecture/arch_constantine/dacians/Dacian_naples.fbx",
+   "head": "assets/architecture/arch_constantine/dacians/Dacian_naplesHead.fbx",
+   "triangles": 60761,
+   "raw_triangles": 738652,
+   "non_manifold_edges_left": 458,
+   "islands": 1,
+   "scrap_faces_removed": 0,
+   "head_and_hands_share": 0.174,
+   "height_m": 3.08,
+   "footprint_m": [
+    0.983,
+    0.768
+   ],
+   "base_tilt_deg": 0.04,
+   "title": "Statue of a Dacian",
+   "author": "Scan the World",
+   "licence": "CC BY-NC-SA 4.0",
+   "myminifactory": "https://www.myminifactory.com/object/3d-print-85697",
+   "zenodo": "https://zenodo.org/records/21646435",
+   "statue": "captive Dacian wearing the pileus, Naples (Scan the World)"
   }
  },
  "tondi": {
