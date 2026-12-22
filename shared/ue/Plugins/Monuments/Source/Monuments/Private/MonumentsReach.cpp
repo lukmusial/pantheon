@@ -30,14 +30,17 @@ namespace Monuments
 			const FVector Across(Target.X, Target.Y, C.Z);
 			FVector Stand;
 			float FloorZ = 0.0f;
-			if (Probe.Clear(C, Across))
+			const bool bClear = Probe.Clear(C, Across);
+			if (bClear)
 			{
 				if (Probe.FloorBelow(Across, MaxDrop + 2.0f, Stand, &FloorZ))
 				{
 					Out = FVector(Target.X, Target.Y, FloorZ);
 					return true;
 				}
-				return No(TEXT("across clear, no floor (ledge or steep)"));
+				// no floor from just above the feet: on a stair the feet can be a few cm below the next tread (the
+				// capsule perched on a riser's edge sinks below its top), so the sweep starts inside that tread. Try the
+				// step-up below before giving up (it only finds floor within StepUp, so a real ledge still stops here)
 			}
 			// blocked: step up onto it, as the character movement does: as far up as the ceiling lets it, at most StepUp
 			FVector Up = C + FVector(0.0, 0.0, StepUp);
@@ -56,7 +59,7 @@ namespace Monuments
 			const float Lifted = Up.Z - C.Z;
 			if (Lifted <= 1.0f)
 			{
-				return No(TEXT("blocked, no room to step up"));
+				return No(bClear ? TEXT("across clear, no floor (ledge or steep)") : TEXT("blocked, no room to step up"));
 			}
 			// under a low or sloping ceiling the full lift can be blocked across where a smaller one (just over the
 			// step) passes: try a few
@@ -79,9 +82,9 @@ namespace Monuments
 			}
 			if (!bAcross)
 			{
-				return No(*FString::Printf(TEXT("blocked, and blocked %.0f cm up"), Lifted));
+				return No(bClear ? TEXT("across clear, no floor (ledge or steep)") : *FString::Printf(TEXT("blocked, and blocked %.0f cm up"), Lifted));
 			}
-			return No(TEXT("stepped up and across, no floor within the step"));
+			return No(bClear ? TEXT("across clear, no floor (ledge or steep)") : TEXT("stepped up and across, no floor within the step"));
 		}
 	}
 

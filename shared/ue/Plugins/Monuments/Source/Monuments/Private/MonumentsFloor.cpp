@@ -49,7 +49,9 @@ namespace Monuments
 			}
 			FHitResult Ray;
 			const FVector Foot = Hit.Location - FVector(0.0, 0.0, HalfHeight - 2.0);
-			if (!World->LineTraceSingleByChannel(Ray, Foot, Foot - FVector(0.0, 0.0, 30.0), ECC_Pawn, Params) || Ray.ImpactNormal.Z < WalkableZ)
+			// as deep as the character movement still perches on an edge (its step-up height, 45 cm): with 30 cm the
+			// flood stopped on the 29 cm risers of the ruined Temple of Venus and Roma's east stair, which the visitor walks
+			if (!World->LineTraceSingleByChannel(Ray, Foot, Foot - FVector(0.0, 0.0, 47.0), ECC_Pawn, Params) || Ray.ImpactNormal.Z < WalkableZ)
 			{
 				return false;
 			}
