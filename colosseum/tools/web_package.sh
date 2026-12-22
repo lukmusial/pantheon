@@ -15,6 +15,14 @@
 # - the shared map is the web's copy too (/Game/Web/Maps/Colosseum: procedural clouds on a sky dome in place of the Mac's
 #   volumetric clouds, ue/scripts/clouds_options.py "web"); the web starts there (Platforms/Wasm/Config/WasmEngine.ini),
 #   and the cooker is told the same default maps, or it cooks the Mac's shared map and its cloud textures as well.
+# The build is chunked (Platforms/Wasm/Config/WasmGame.ini): WasmPakFileRules.ini puts the project's packages in later
+# chunks ([ColosseumWebLateLevel] the maps and their content, [ColosseumWebLateMips] the streamed mips), which the page loads
+# after the game is ready, reading only what the start needs as ranges before (progressive loading, load33).
+# Engine plugins the web content does not use are left out of the browser program: Colosseum.uproject lists them with
+# "PlatformDenyList": ["Wasm"] (the Mac editor and app keep them; the list comes from an asset-registry scan of every
+# cooked web package, load33, as the Pantheon's). The cooker still mounts their content, so the ones with a Content folder
+# are named to it as never-cook folders (a list made here from the .uproject at every run), or it would cook their packages
+# against classes the browser program no longer has. A plugin the web content comes to need must come off the list.
 # Takes the Colosseum content lock while cooking (queued through shared/tools/fifo_lock.sh); the site is <output folder>/Wasm.
 set -uo pipefail
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
@@ -35,6 +43,21 @@ if [ -n "${WEB_LOCK:-}" ] && [ -z "${WEB_PACKAGE_IN_LOCK:-}" ]; then
     WEB_PACKAGE_IN_LOCK=1 exec "$ROOT/shared/tools/fifo_lock.sh" "$L" bash "$0" "$OUT" "$CONFIG" "$@"
 fi
 unset WEB_LOCK
+# the never-cook list for the plugins left out of the browser program (see above)
+NEVERCOOK=$(mktemp -t colosseum_web_nevercook)
+trap 'rm -f "$NEVERCOOK"' EXIT
+/usr/bin/python3 -I - "$ROOT/colosseum/ue/Colosseum/Colosseum.uproject" "$NEVERCOOK" "${UE_ROOT:-/Users/Shared/Epic Games/UE_5.9}" <<'PY' || exit 1
+import glob, json, os, sys
+project, out, ue = sys.argv[1:4]
+denied = [p['Name'] for p in json.load(open(project))['Plugins'] if 'Wasm' in p.get('PlatformDenyList', [])]
+found = {}
+for root in (ue + '/Engine/Plugins', ue + '/Engine/Platforms', os.path.dirname(project) + '/Plugins'):
+    for f in glob.glob(root + '/**/*.uplugin', recursive=True):
+        found.setdefault(os.path.basename(f)[:-8], os.path.dirname(f))
+with open(out, 'w') as f:
+    f.write('# plugins denied for Wasm in Colosseum.uproject, with content (colosseum/tools/web_package.sh)\n')
+    f.writelines('/%s\n' % n for n in denied if n in found and os.path.isdir(found[n] + '/Content'))
+PY
 # (-NEVERCOOKDIR, not an -ini:Game override of DirectoriesToNeverCook: an -ini:Game override of the packaging settings
 # made the cooker drop the project's MapsToCook, and the stage came out without the maps)
 # Textures are encoded with Oodle Texture RDO for the web only (lambda 20; 30 in round 11d softened the ruin wall; the Wasm profile lowers normal maps and
@@ -53,6 +76,7 @@ unset WEB_LOCK
 # The Past map refers to the grooms, which the 5.9 cooker reports as missing content, an error by default; for the web
 # cook it is a warning (CookContentMissingSeverity) and the references are empty in the web build.
 export WEB_COOKER_ARGS="-ini:Engine:[/Script/Engine.PhysicsSettings]:DefaultShapeComplexity=CTF_UseSimpleAsComplex \
+-NeverCookListFile=$NEVERCOOK \
 -NEVERCOOKDIR=/MetaHumanCoreTech+/MetaHumanCharacter/Lookdev_UHM/Eye+/MetaHumanCharacter/Lookdev_UHM/Teeth+/MetaHumanCharacter/Optional/Grooms+/Game/Emperor/Grooms+/Game/Guards/Grooms+/InterchangeAssets/Utilities \
 -ini:Editor:[CookSettings]:CookContentMissingSeverity=Warning \
 -ini:Engine:[/Script/Engine.TextureEncodingProjectSettings]:bFinalUsesRDO=${COLOSSEUM_WEB_RDO:-True} \
@@ -63,5 +87,5 @@ export WEB_COOKER_ARGS="-ini:Engine:[/Script/Engine.PhysicsSettings]:DefaultShap
 -ini:Engine:[/Script/EngineSettings.GameMapsSettings]:GameDefaultMap=/Game/Web/Maps/Colosseum.Colosseum \
 -ini:Engine:[/Script/EngineSettings.GameMapsSettings]:EditorStartupMap=/Game/Web/Maps/Colosseum.Colosseum \
 ${COLOSSEUM_WEB_COOKER_ARGS:-}"
-exec "$ROOT/shared/web/package.sh" "$ROOT/colosseum/ue/Colosseum/Colosseum.uproject" "$OUT" "$CONFIG" -nocompileeditor \
+"$ROOT/shared/web/package.sh" "$ROOT/colosseum/ue/Colosseum/Colosseum.uproject" "$OUT" "$CONFIG" -nocompileeditor \
     -map=/Game/Web/Maps/Colosseum+/Game/Web/Maps/Past+/Game/Web/Maps/Ruin "$@"

@@ -115,6 +115,15 @@ patch does not apply either way, the package stops: an engine update changed tha
   link from the start); they now load only at the page's ready release. A worker registered as `sw.js?stitch=0` or
   `sw.js?late=timer` (a test knob; the page sets neither) behaves as the engine's does. Measured on the Pantheon's Shipping stage (load32): wire bytes
   in all 179 -> 125 MB at 50 Mbit/s; before READY at 20 Mbit/s 82 -> 67 MB, READY 40.0 -> 36.1 s.
+  The same patch (load33, 2026-12-22) also answers a late container's read before READY from the ranges already read
+  or on their way when they cover part of it, and fetches only the stretches no one has: neighbouring packages share
+  compressed blocks (the Colosseum packs 256 KB blocks), and each read used to fetch its whole range, so the shared blocks
+  crossed the link more than once (the Colosseum's level container: 104 MB of range answers for 81 MB). The answers are
+  kept in the worker's memory until the whole file is stored (their Cache Storage writes queue behind the start's fills).
+  The stitched load after READY lists each stretch it fetches the same way, so an engine read that falls in one (the
+  Colosseum's ruin loads after READY, while its container is being stitched) waits for it instead of fetching it again.
+  `sw.js?once=0` turns this part off. Measured on the Colosseum's Shipping stage: READY at 50 Mbit/s 33.1 -> 25.8 s,
+  at 20 Mbit/s 73.8 -> 57.8 s; wire bytes in all 188 -> 160 MB at 50 Mbit/s (134 MB of content and a 23.5 MB program).
 
 ### Serve by hand
 

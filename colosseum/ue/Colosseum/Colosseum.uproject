@@ -61,6 +61,762 @@
 			"PlatformAllowList": [
 				"Mac"
 			]
+		},
+		{
+			"Name": "AIAssistant",
+			"Enabled": true,
+			"PlatformDenyList": [
+				"Wasm"
+			]
+		},
+		{
+			"Name": "AIModuleToolset",
+			"Enabled": true,
+			"PlatformDenyList": [
+				"Wasm"
+			]
+		},
+		{
+			"Name": "ActorLayerUtilities",
+			"Enabled": true,
+			"PlatformDenyList": [
+				"Wasm"
+			]
+		},
+		{
+			"Name": "ActorSequence",
+			"Enabled": true,
+			"PlatformDenyList": [
+				"Wasm"
+			]
+		},
+		{
+			"Name": "AgentPluginToolset",
+			"Enabled": true,
+			"PlatformDenyList": [
+				"Wasm"
+			]
+		},
+		{
+			"Name": "AlembicImporter",
+			"Enabled": true,
+			"PlatformDenyList": [
+				"Wasm"
+			]
+		},
+		{
+			"Name": "AllToolsets",
+			"Enabled": true,
+			"PlatformDenyList": [
+				"Wasm"
+			]
+		},
+		{
+			"Name": "AndroidPermission",
+			"Enabled": true,
+			"PlatformDenyList": [
+				"Wasm"
+			]
+		},
+		{
+			"Name": "AnimBlueprintToolset",
+			"Enabled": true,
+			"PlatformDenyList": [
+				"Wasm"
+			]
+		},
+		{
+			"Name": "AnimationAssistantToolset",
+			"Enabled": true,
+			"PlatformDenyList": [
+				"Wasm"
+			]
+		},
+		{
+			"Name": "AnimationSharing",
+			"Enabled": true,
+			"PlatformDenyList": [
+				"Wasm"
+			]
+		},
+		{
+			"Name": "AnimatorKit",
+			"Enabled": true,
+			"PlatformDenyList": [
+				"Wasm"
+			]
+		},
+		{
+			"Name": "ArchVisCharacter",
+			"Enabled": true,
+			"PlatformDenyList": [
+				"Wasm"
+			]
+		},
+		{
+			"Name": "AssetTags",
+			"Enabled": true,
+			"PlatformDenyList": [
+				"Wasm"
+			]
+		},
+		{
+			"Name": "AudioInsights",
+			"Enabled": true,
+			"PlatformDenyList": [
+				"Wasm"
+			]
+		},
+		{
+			"Name": "AudioModulationInsights",
+			"Enabled": true,
+			"PlatformDenyList": [
+				"Wasm"
+			]
+		},
+		{
+			"Name": "AudioWidgets",
+			"Enabled": true,
+			"PlatformDenyList": [
+				"Wasm"
+			]
+		},
+		{
+			"Name": "AutomationTestToolset",
+			"Enabled": true,
+			"PlatformDenyList": [
+				"Wasm"
+			]
+		},
+		{
+			"Name": "BlendStack",
+			"Enabled": true,
+			"PlatformDenyList": [
+				"Wasm"
+			]
+		},
+		{
+			"Name": "BlueprintToolsets",
+			"Enabled": true,
+			"PlatformDenyList": [
+				"Wasm"
+			]
+		},
+		{
+			"Name": "Bridge",
+			"Enabled": true,
+			"PlatformDenyList": [
+				"Wasm"
+			]
+		},
+		{
+			"Name": "CableComponent",
+			"Enabled": true,
+			"PlatformDenyList": [
+				"Wasm"
+			]
+		},
+		{
+			"Name": "CameraShakePreviewer",
+			"Enabled": true,
+			"PlatformDenyList": [
+				"Wasm"
+			]
+		},
+		{
+			"Name": "Cascade",
+			"Enabled": true,
+			"PlatformDenyList": [
+				"Wasm"
+			]
+		},
+		{
+			"Name": "ChaosClothAssetToolset",
+			"Enabled": true,
+			"PlatformDenyList": [
+				"Wasm"
+			]
+		},
+		{
+			"Name": "ChaosEditor",
+			"Enabled": true,
+			"PlatformDenyList": [
+				"Wasm"
+			]
+		},
+		{
+			"Name": "ChaosNiagara",
+			"Enabled": true,
+			"PlatformDenyList": [
+				"Wasm"
+			]
+		},
+		{
+			"Name": "ChaosVD",
+			"Enabled": true,
+			"PlatformDenyList": [
+				"Wasm"
+			]
+		},
+		{
+			"Name": "CharacterAI",
+			"Enabled": true,
+			"PlatformDenyList": [
+				"Wasm"
+			]
+		},
+		{
+			"Name": "CheatsToolset",
+			"Enabled": true,
+			"PlatformDenyList": [
+				"Wasm"
+			]
+		},
+		{
+			"Name": "CommonConversation",
+			"Enabled": true,
+			"PlatformDenyList": [
+				"Wasm"
+			]
+		},
+		{
+			"Name": "CommonUI",
+			"Enabled": true,
+			"PlatformDenyList": [
+				"Wasm"
+			]
+		},
+		{
+			"Name": "CommonUIToolset",
+			"Enabled": true,
+			"PlatformDenyList": [
+				"Wasm"
+			]
+		},
+		{
+			"Name": "CompositeCore",
+			"Enabled": true,
+			"PlatformDenyList": [
+				"Wasm"
+			]
+		},
+		{
+			"Name": "ConcertSharedSlate",
+			"Enabled": true,
+			"PlatformDenyList": [
+				"Wasm"
+			]
+		},
+		{
+			"Name": "ConfigSettingsToolset",
+			"Enabled": true,
+			"PlatformDenyList": [
+				"Wasm"
+			]
+		},
+		{
+			"Name": "ConsoleVariables",
+			"Enabled": true,
+			"PlatformDenyList": [
+				"Wasm"
+			]
+		},
+		{
+			"Name": "ControlRigModules",
+			"Enabled": true,
+			"PlatformDenyList": [
+				"Wasm"
+			]
+		},
+		{
+			"Name": "ControlRigPhysics",
+			"Enabled": true,
+			"PlatformDenyList": [
+				"Wasm"
+			]
+		},
+		{
+			"Name": "ControlRigSpline",
+			"Enabled": true,
+			"PlatformDenyList": [
+				"Wasm"
+			]
+		},
+		{
+			"Name": "ConversationToolset",
+			"Enabled": true,
+			"PlatformDenyList": [
+				"Wasm"
+			]
+		},
+		{
+			"Name": "CustomMeshComponent",
+			"Enabled": true,
+			"PlatformDenyList": [
+				"Wasm"
+			]
+		},
+		{
+			"Name": "DataRegistry",
+			"Enabled": true,
+			"PlatformDenyList": [
+				"Wasm"
+			]
+		},
+		{
+			"Name": "DataRegistryToolset",
+			"Enabled": true,
+			"PlatformDenyList": [
+				"Wasm"
+			]
+		},
+		{
+			"Name": "DataflowAgent",
+			"Enabled": true,
+			"PlatformDenyList": [
+				"Wasm"
+			]
+		},
+		{
+			"Name": "DatasmithContent",
+			"Enabled": true,
+			"PlatformDenyList": [
+				"Wasm"
+			]
+		},
+		{
+			"Name": "EditorToolset",
+			"Enabled": true,
+			"PlatformDenyList": [
+				"Wasm"
+			]
+		},
+		{
+			"Name": "EngineCameras",
+			"Enabled": true,
+			"PlatformDenyList": [
+				"Wasm"
+			]
+		},
+		{
+			"Name": "FacialAnimation",
+			"Enabled": true,
+			"PlatformDenyList": [
+				"Wasm"
+			]
+		},
+		{
+			"Name": "FileSystemToolset",
+			"Enabled": true,
+			"PlatformDenyList": [
+				"Wasm"
+			]
+		},
+		{
+			"Name": "GASToolsets",
+			"Enabled": true,
+			"PlatformDenyList": [
+				"Wasm"
+			]
+		},
+		{
+			"Name": "GLTFExporter",
+			"Enabled": true,
+			"PlatformDenyList": [
+				"Wasm"
+			]
+		},
+		{
+			"Name": "GameFeatures",
+			"Enabled": true,
+			"PlatformDenyList": [
+				"Wasm"
+			]
+		},
+		{
+			"Name": "GameFeaturesToolset",
+			"Enabled": true,
+			"PlatformDenyList": [
+				"Wasm"
+			]
+		},
+		{
+			"Name": "GameplayAbilities",
+			"Enabled": true,
+			"PlatformDenyList": [
+				"Wasm"
+			]
+		},
+		{
+			"Name": "GameplayStateTree",
+			"Enabled": true,
+			"PlatformDenyList": [
+				"Wasm"
+			]
+		},
+		{
+			"Name": "GameplayTagsToolset",
+			"Enabled": true,
+			"PlatformDenyList": [
+				"Wasm"
+			]
+		},
+		{
+			"Name": "InputToolset",
+			"Enabled": true,
+			"PlatformDenyList": [
+				"Wasm"
+			]
+		},
+		{
+			"Name": "InterchangeAxfAssets",
+			"Enabled": true,
+			"PlatformDenyList": [
+				"Wasm"
+			]
+		},
+		{
+			"Name": "LiveCodingToolset",
+			"Enabled": true,
+			"PlatformDenyList": [
+				"Wasm"
+			]
+		},
+		{
+			"Name": "LocalizableMessage",
+			"Enabled": true,
+			"PlatformDenyList": [
+				"Wasm"
+			]
+		},
+		{
+			"Name": "LocationServicesBPLibrary",
+			"Enabled": true,
+			"PlatformDenyList": [
+				"Wasm"
+			]
+		},
+		{
+			"Name": "LoreSourceControl",
+			"Enabled": true,
+			"PlatformDenyList": [
+				"Wasm"
+			]
+		},
+		{
+			"Name": "MCPClientToolset",
+			"Enabled": true,
+			"PlatformDenyList": [
+				"Wasm"
+			]
+		},
+		{
+			"Name": "MVVMToolset",
+			"Enabled": true,
+			"PlatformDenyList": [
+				"Wasm"
+			]
+		},
+		{
+			"Name": "MediaPlate",
+			"Enabled": true,
+			"PlatformDenyList": [
+				"Wasm"
+			]
+		},
+		{
+			"Name": "MediaToolset",
+			"Enabled": true,
+			"PlatformDenyList": [
+				"Wasm"
+			]
+		},
+		{
+			"Name": "MeshPainting",
+			"Enabled": true,
+			"PlatformDenyList": [
+				"Wasm"
+			]
+		},
+		{
+			"Name": "MetaSoundToolset",
+			"Enabled": true,
+			"PlatformDenyList": [
+				"Wasm"
+			]
+		},
+		{
+			"Name": "Metasound",
+			"Enabled": true,
+			"PlatformDenyList": [
+				"Wasm"
+			]
+		},
+		{
+			"Name": "MobilePatchingUtils",
+			"Enabled": true,
+			"PlatformDenyList": [
+				"Wasm"
+			]
+		},
+		{
+			"Name": "ModelContextProtocol",
+			"Enabled": true,
+			"PlatformDenyList": [
+				"Wasm"
+			]
+		},
+		{
+			"Name": "ModelViewViewModel",
+			"Enabled": true,
+			"PlatformDenyList": [
+				"Wasm"
+			]
+		},
+		{
+			"Name": "ModularGameplay",
+			"Enabled": true,
+			"PlatformDenyList": [
+				"Wasm"
+			]
+		},
+		{
+			"Name": "MovieRenderPipeline",
+			"Enabled": true,
+			"PlatformDenyList": [
+				"Wasm"
+			]
+		},
+		{
+			"Name": "MovieRenderPipelineToolset",
+			"Enabled": true,
+			"PlatformDenyList": [
+				"Wasm"
+			]
+		},
+		{
+			"Name": "MutableAgentSkills",
+			"Enabled": true,
+			"PlatformDenyList": [
+				"Wasm"
+			]
+		},
+		{
+			"Name": "NavMeshToolset",
+			"Enabled": true,
+			"PlatformDenyList": [
+				"Wasm"
+			]
+		},
+		{
+			"Name": "NiagaraSimCaching",
+			"Enabled": true,
+			"PlatformDenyList": [
+				"Wasm"
+			]
+		},
+		{
+			"Name": "NiagaraToolsets",
+			"Enabled": true,
+			"PlatformDenyList": [
+				"Wasm"
+			]
+		},
+		{
+			"Name": "OnlineBase",
+			"Enabled": true,
+			"PlatformDenyList": [
+				"Wasm"
+			]
+		},
+		{
+			"Name": "OnlineServices",
+			"Enabled": true,
+			"PlatformDenyList": [
+				"Wasm"
+			]
+		},
+		{
+			"Name": "OnlineSubsystem",
+			"Enabled": true,
+			"PlatformDenyList": [
+				"Wasm"
+			]
+		},
+		{
+			"Name": "OnlineSubsystemNull",
+			"Enabled": true,
+			"PlatformDenyList": [
+				"Wasm"
+			]
+		},
+		{
+			"Name": "OnlineSubsystemUtils",
+			"Enabled": true,
+			"PlatformDenyList": [
+				"Wasm"
+			]
+		},
+		{
+			"Name": "PCG",
+			"Enabled": true,
+			"PlatformDenyList": [
+				"Wasm"
+			]
+		},
+		{
+			"Name": "PCGToolset",
+			"Enabled": true,
+			"PlatformDenyList": [
+				"Wasm"
+			]
+		},
+		{
+			"Name": "Paper2D",
+			"Enabled": true,
+			"PlatformDenyList": [
+				"Wasm"
+			]
+		},
+		{
+			"Name": "PerfToolset",
+			"Enabled": true,
+			"PlatformDenyList": [
+				"Wasm"
+			]
+		},
+		{
+			"Name": "PhysicsToolsets",
+			"Enabled": true,
+			"PlatformDenyList": [
+				"Wasm"
+			]
+		},
+		{
+			"Name": "PluginToolset",
+			"Enabled": true,
+			"PlatformDenyList": [
+				"Wasm"
+			]
+		},
+		{
+			"Name": "ResonanceAudio",
+			"Enabled": true,
+			"PlatformDenyList": [
+				"Wasm"
+			]
+		},
+		{
+			"Name": "RewindDebuggerToolset",
+			"Enabled": true,
+			"PlatformDenyList": [
+				"Wasm"
+			]
+		},
+		{
+			"Name": "SceneCaptureToolset",
+			"Enabled": true,
+			"PlatformDenyList": [
+				"Wasm"
+			]
+		},
+		{
+			"Name": "SignificanceManager",
+			"Enabled": true,
+			"PlatformDenyList": [
+				"Wasm"
+			]
+		},
+		{
+			"Name": "SlateDebugger",
+			"Enabled": true,
+			"PlatformDenyList": [
+				"Wasm"
+			]
+		},
+		{
+			"Name": "SlateInspectorToolset",
+			"Enabled": true,
+			"PlatformDenyList": [
+				"Wasm"
+			]
+		},
+		{
+			"Name": "SoundFields",
+			"Enabled": true,
+			"PlatformDenyList": [
+				"Wasm"
+			]
+		},
+		{
+			"Name": "StateTreeToolset",
+			"Enabled": true,
+			"PlatformDenyList": [
+				"Wasm"
+			]
+		},
+		{
+			"Name": "TextureGraphToolset",
+			"Enabled": true,
+			"PlatformDenyList": [
+				"Wasm"
+			]
+		},
+		{
+			"Name": "UVEditor",
+			"Enabled": true,
+			"PlatformDenyList": [
+				"Wasm"
+			]
+		},
+		{
+			"Name": "WaveTable",
+			"Enabled": true,
+			"PlatformDenyList": [
+				"Wasm"
+			]
+		},
+		{
+			"Name": "WidgetExecutor",
+			"Enabled": true,
+			"PlatformDenyList": [
+				"Wasm"
+			]
+		},
+		{
+			"Name": "WidgetFinder",
+			"Enabled": true,
+			"PlatformDenyList": [
+				"Wasm"
+			]
+		},
+		{
+			"Name": "WidgetHelper",
+			"Enabled": true,
+			"PlatformDenyList": [
+				"Wasm"
+			]
+		},
+		{
+			"Name": "WidgetStaticAnalysisToolset",
+			"Enabled": true,
+			"PlatformDenyList": [
+				"Wasm"
+			]
+		},
+		{
+			"Name": "WorldConditions",
+			"Enabled": true,
+			"PlatformDenyList": [
+				"Wasm"
+			]
+		},
+		{
+			"Name": "WorldConditionsToolset",
+			"Enabled": true,
+			"PlatformDenyList": [
+				"Wasm"
+			]
 		}
 	],
 	"TargetPlatforms": [

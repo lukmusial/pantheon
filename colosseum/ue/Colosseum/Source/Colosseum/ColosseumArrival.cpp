@@ -186,14 +186,15 @@ void AColosseumArrival::Tick(float DeltaSeconds)
 	if (!bSettled)
 	{
 		// the passage's floor is in the past's level, streamed in after the visitor is placed: until it is there
-		// (and half a second more for its collision) the visitor waits at the start instead of falling through
+		// (and half a second more for its collision) the visitor waits at the start instead of falling through (only for
+		// the shown state: the web loads the other one after the page's ready, AColosseumTime)
 		APlayerController* PC = GetWorld()->GetFirstPlayerController();
 		ACharacter* Visitor = PC ? Cast<ACharacter>(PC->GetPawn()) : nullptr;
 		if (!Visitor)
 		{
 			return;
 		}
-		ReadyFor = Time->IsReady() ? ReadyFor + DeltaSeconds : 0.0f;
+		ReadyFor = Time->IsShownReady() ? ReadyFor + DeltaSeconds : 0.0f;
 		if (ReadyFor < 0.5f)
 		{
 			Visitor->GetCharacterMovement()->SetMovementMode(MOVE_None);

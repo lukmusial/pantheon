@@ -2,6 +2,8 @@
 // On Switch(): the finished picture of one frame is copied; a post-process material shows that copy over
 // the new picture; behind it the levels swap and Lumen settles; then the copy dissolves outwards from the
 // visitor, by the distance of what stands behind it in the new picture.
+// The browser version loads the state not shown at the start (the ruin, today) only after the page's ready, so the
+// visitor walks sooner: a switch asked for before it is there waits for it (IsSwitchWaiting, shown on the status line).
 
 #pragma once
 
@@ -26,7 +28,8 @@ public:
 
 	virtual void Tick(float DeltaSeconds) override;
 
-	/** Start a switch; ignored while one is running. */
+	/** Start a switch; ignored while one is running. While the other state is still loading (web), the switch waits
+	 * for it; a second press calls it off. */
 	void Switch();
 	/** At once, without the dissolve (start-up, tests). */
 	void SetPast(bool bInPast);
@@ -38,7 +41,12 @@ public:
 	bool IsPast() const { return bPast; }
 	bool HasGhosts() const { return bGhosts; }
 	bool IsSwitching() const { return Stage != EStage::Idle; }
+	/** Both states loaded, the shown one visible and colliding, the other hidden. */
 	bool IsReady() const;
+	/** The shown state is loaded, visible and collides (the other may still be loading: web). */
+	bool IsShownReady() const;
+	/** A switch was asked for and waits for the other state to load (web). */
+	bool IsSwitchWaiting() const { return bSwitchWaiting; }
 
 	/** The state changed (SetPast, or a switch's swap). */
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnState, bool /*bPast*/);
@@ -59,12 +67,18 @@ private:
 	enum class EStage : uint8 { Idle, Copy, Swap, Settle, Wave };
 
 	void ApplyVisibility();
+	ULevelStreamingDynamic* LoadState(bool bPastState);
+#if !UE_BUILD_SHIPPING
+	void ApplyLookSamples();
+#endif
 	void SetInputLocked(bool bLocked) const;
 
 	UPROPERTY()
 	TObjectPtr<ULevelStreamingDynamic> PastLevel;
 	UPROPERTY()
 	TObjectPtr<ULevelStreamingDynamic> RuinLevel;
+	TWeakObjectPtr<class AColosseumWebCollision> PastCollision;
+	TWeakObjectPtr<class AColosseumWebCollision> RuinCollision;
 	UPROPERTY()
 	TObjectPtr<AColosseumCrowd> Crowd;
 	UPROPERTY()
@@ -85,4 +99,7 @@ private:
 	float LongestFrame = 0.0f;
 	bool bPast = false;
 	bool bGhosts = false;
+	bool bWebMaps = false;
+	bool bRuinLater = false;       // web: the ruin's level is loaded after the page's ready (or once it is shown)
+	bool bSwitchWaiting = false;
 };

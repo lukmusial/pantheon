@@ -57,16 +57,16 @@ AColosseumWebCollision::AColosseumWebCollision()
 	PrimaryActorTick.bTickEvenWhenPaused = true;
 }
 
-void AColosseumWebCollision::Start(UWorld* World, const TArray<ULevelStreaming*>& InLevels)
+AColosseumWebCollision* AColosseumWebCollision::Start(UWorld* World, const TArray<ULevelStreaming*>& InLevels)
 {
 	if (!World)
 	{
-		return;
+		return nullptr;
 	}
 	AColosseumWebCollision* B = World->SpawnActor<AColosseumWebCollision>();
 	if (!B)
 	{
-		return;
+		return nullptr;
 	}
 	for (ULevelStreaming* L : InLevels)
 	{
@@ -76,6 +76,7 @@ void AColosseumWebCollision::Start(UWorld* World, const TArray<ULevelStreaming*>
 	{
 		B->bDone = true;
 	}
+	return B;
 }
 
 bool AColosseumWebCollision::IsDone(const UWorld* World)

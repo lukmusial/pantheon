@@ -2,6 +2,9 @@
 #include "ColosseumWebCollision.h"
 
 #include "Camera/PlayerCameraManager.h"
+#include "Components/SkyLightComponent.h"
+#include "Engine/SkyLight.h"
+#include "EngineUtils.h"
 #include "ColosseumArena.h"
 #include "ColosseumCrowd.h"
 #include "Components/PostProcessComponent.h"
@@ -20,6 +23,9 @@
 #include "ScreenPass.h"
 #include "TextureResource.h"
 #include "UnrealClient.h"
+#if PLATFORM_WASM
+#include "WasmPageBridge.h"
+#endif
 
 /** Copies the tonemapped picture of the next rendered frame into a render target, once per request. */
 class FFrameCopy : public FSceneViewExtensionBase
@@ -73,31 +79,41 @@ AColosseumTime::AColosseumTime()
 	RootComponent = Post;
 }
 
+ULevelStreamingDynamic* AColosseumTime::LoadState(bool bPastState)
+{
+	const TCHAR* Map = bPastState ? (bWebMaps ? TEXT("/Game/Web/Maps/Past") : TEXT("/Game/Maps/Past"))
+		: (bWebMaps ? TEXT("/Game/Web/Maps/Ruin") : TEXT("/Game/Maps/Ruin"));
+	ULevelStreamingDynamic::FLoadLevelInstanceParams Params(GetWorld(), Map, FTransform::Identity);
+	Params.bInitiallyVisible = false;
+	bool bOk = false;
+	ULevelStreamingDynamic* Level = ULevelStreamingDynamic::LoadLevelInstance(Params, bOk);
+	UE_CLOG(!bOk, LogTemp, Error, TEXT("Colosseum: cannot load %s"), Map);
+	if (Level && bWebMaps)
+	{
+		// their architecture collision ships as compact mesh data and is cooked now (ColosseumWebCollision.h)
+		(bPastState ? PastCollision : RuinCollision) = AColosseumWebCollision::Start(GetWorld(), {Level});
+	}
+	return Level;
+}
+
 void AColosseumTime::BeginPlay()
 {
 	Super::BeginPlay();
-	auto Load = [this](const TCHAR* Map)
-	{
-		ULevelStreamingDynamic::FLoadLevelInstanceParams Params(GetWorld(), Map, FTransform::Identity);
-		Params.bInitiallyVisible = false;
-		bool bOk = false;
-		ULevelStreamingDynamic* Level = ULevelStreamingDynamic::LoadLevelInstance(Params, bOk);
-		UE_CLOG(!bOk, LogTemp, Error, TEXT("Colosseum: cannot load %s"), Map);
-		return Level;
-	};
 #if PLATFORM_WASM
 	// The browser version's copies, with lighter architecture (ue/scripts/web_arch.py)
-	const bool bWebMaps = true;
+	bWebMaps = true;
+	// The ruin (today) loads after the page's ready, or at once when it is the state shown (Tick): the page's ready waits
+	// for every package loading, so with both states at the start the visitor waited for the ruin too (load33).
+	// -ColosseumRuinAtStart: both at the start, as before (comparisons)
+	bRuinLater = !FParse::Param(FCommandLine::Get(), TEXT("ColosseumRuinAtStart"));
 #else
 	// -ColosseumWebMaps: the browser's copies on the Mac too, only to walk-test their collision (never in the Mac app)
-	const bool bWebMaps = FParse::Param(FCommandLine::Get(), TEXT("ColosseumWebMaps"));
+	bWebMaps = FParse::Param(FCommandLine::Get(), TEXT("ColosseumWebMaps"));
 #endif
-	PastLevel = Load(bWebMaps ? TEXT("/Game/Web/Maps/Past") : TEXT("/Game/Maps/Past"));
-	RuinLevel = Load(bWebMaps ? TEXT("/Game/Web/Maps/Ruin") : TEXT("/Game/Maps/Ruin"));
-	if (bWebMaps)
+	PastLevel = LoadState(true);
+	if (!bRuinLater)
 	{
-		// their architecture collision ships as compact mesh data and is cooked now (ColosseumWebCollision.h)
-		AColosseumWebCollision::Start(GetWorld(), {PastLevel.Get(), RuinLevel.Get()});
+		RuinLevel = LoadState(false);
 	}
 	Crowd = GetWorld()->SpawnActor<AColosseumCrowd>();
 	Arena = GetWorld()->SpawnActor<AColosseumArena>();
@@ -117,13 +133,93 @@ void AColosseumTime::BeginPlay()
 	}
 	Copier = FSceneViewExtensions::NewExtension<FFrameCopy>();
 	ApplyVisibility();
+#if !UE_BUILD_SHIPPING
+	ApplyLookSamples();
+#endif
 }
+
+#if !UE_BUILD_SHIPPING
+void AColosseumTime::ApplyLookSamples()
+{
+	// Look samples only (load33: shaded interiors on the web; no Lumen there, so the sky light alone lights them):
+	// -ColosseumSkyScale=<x> scales the sky light, -ColosseumSkyTint=r,g,b tints it, -ColosseumSkyLower=r,g,b gives it a
+	// solid lower hemisphere of that colour, -ColosseumAO=<intensity>,<radius cm>[,<power>] overrides the ambient occlusion
+	const TCHAR* Cmd = FCommandLine::Get();
+	auto Vec = [Cmd](const TCHAR* Key, FLinearColor& Out)
+	{
+		FString V;
+		if (!FParse::Value(Cmd, Key, V, false))
+		{
+			return false;
+		}
+		TArray<FString> P;
+		V.ParseIntoArray(P, TEXT(","));
+		Out = FLinearColor(P.IsValidIndex(0) ? FCString::Atof(*P[0]) : 1.f, P.IsValidIndex(1) ? FCString::Atof(*P[1]) : 1.f,
+			P.IsValidIndex(2) ? FCString::Atof(*P[2]) : 1.f, 1.f);
+		return true;
+	};
+	float Scale = 1.f;
+	const bool bScale = FParse::Value(Cmd, TEXT("ColosseumSkyScale="), Scale);
+	FLinearColor Tint, Lower, AO;
+	const bool bTint = Vec(TEXT("ColosseumSkyTint="), Tint);
+	const bool bLower = Vec(TEXT("ColosseumSkyLower="), Lower);
+	if (bScale || bTint || bLower)
+	{
+		for (TActorIterator<ASkyLight> It(GetWorld()); It; ++It)
+		{
+			USkyLightComponent* Sky = It->GetLightComponent();
+			if (!Sky)
+			{
+				continue;
+			}
+			if (bScale)
+			{
+				Sky->SetIntensity(Sky->Intensity * Scale);
+			}
+			if (bTint)
+			{
+				Sky->SetLightColor(Tint);
+			}
+			if (bLower)
+			{
+				Sky->bLowerHemisphereIsBlack = true;
+				Sky->SetLowerHemisphereColor(Lower);
+				Sky->RecaptureSky();
+			}
+			UE_LOG(LogTemp, Display, TEXT("Colosseum look sample: sky light %s intensity %.3f colour %s lower %s"), *It->GetName(),
+				Sky->Intensity, *Sky->GetLightColor().ToString(), bLower ? *Lower.ToString() : TEXT("-"));
+		}
+	}
+	if (Vec(TEXT("ColosseumAO="), AO) && Post)
+	{
+		Post->Settings.bOverride_AmbientOcclusionIntensity = true;
+		Post->Settings.AmbientOcclusionIntensity = AO.R;
+		Post->Settings.bOverride_AmbientOcclusionRadius = true;
+		Post->Settings.AmbientOcclusionRadius = AO.G;
+		if (AO.B != 1.f)
+		{
+			Post->Settings.bOverride_AmbientOcclusionPower = true;
+			Post->Settings.AmbientOcclusionPower = AO.B;
+		}
+		UE_LOG(LogTemp, Display, TEXT("Colosseum look sample: ambient occlusion %.2f radius %.0f power %.2f"), AO.R, AO.G, AO.B);
+	}
+}
+#endif
 
 void AColosseumTime::EndPlay(const EEndPlayReason::Type Reason)
 {
 	FlushRenderingCommands();
 	Copier.Reset();
 	Super::EndPlay(Reason);
+}
+
+bool AColosseumTime::IsShownReady() const
+{
+	const ULevelStreamingDynamic* Level = bPast ? PastLevel : RuinLevel;
+	const ULevelStreamingDynamic* Other = bPast ? RuinLevel : PastLevel;
+	const AColosseumWebCollision* Collision = (bPast ? PastCollision : RuinCollision).Get();
+	return Level && Level->IsLevelLoaded() && Level->IsLevelVisible() && (!Other || !Other->IsLevelVisible())
+		&& (!Collision || Collision->IsFinished());
 }
 
 bool AColosseumTime::IsReady() const
@@ -136,9 +232,12 @@ bool AColosseumTime::IsReady() const
 
 void AColosseumTime::ApplyVisibility()
 {
-	if (PastLevel && RuinLevel)
+	if (PastLevel && (RuinLevel || bRuinLater))
 	{
 		PastLevel->SetShouldBeVisible(bPast);
+	}
+	if (RuinLevel && PastLevel)
+	{
 		RuinLevel->SetShouldBeVisible(!bPast);
 	}
 	if (Crowd)
@@ -179,6 +278,14 @@ void AColosseumTime::SetInputLocked(bool bLocked) const
 
 void AColosseumTime::Switch()
 {
+	if (Stage == EStage::Idle && bRuinLater && (!IsReady() || PrewarmFrames > 0))
+	{
+		// web: the other state is still loading; the switch follows once it is there (Tick), a second press calls it off
+		bSwitchWaiting = !bSwitchWaiting;
+		UE_LOG(LogTemp, Display, TEXT("Colosseum: switch %s"), bSwitchWaiting ? TEXT("waits for the other state") : TEXT("called off"));
+		return;
+	}
+	bSwitchWaiting = false;
 	if (Stage != EStage::Idle || PrewarmFrames > 0 || !IsReady())
 	{
 		return;
@@ -204,6 +311,26 @@ void AColosseumTime::Switch()
 void AColosseumTime::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	if (bRuinLater && !RuinLevel)
+	{
+#if PLATFORM_WASM
+		const bool bPageReady = FWasmPageBridge::IsReady();
+#else
+		const bool bPageReady = true;
+#endif
+		// after the page's ready, or at once when the ruin is the state wanted (a fixture's start, a test's switch)
+		if (bPageReady || !bPast)
+		{
+			RuinLevel = LoadState(false);
+			UE_LOG(LogTemp, Display, TEXT("Colosseum: the ruin's level loads now (%s)"), bPast ? TEXT("after the page's ready") : TEXT("shown"));
+			ApplyVisibility();
+		}
+	}
+	if (bSwitchWaiting && Stage == EStage::Idle && PrewarmFrames == 0 && IsReady())
+	{
+		UE_LOG(LogTemp, Display, TEXT("Colosseum: the other state is there, the switch follows"));
+		Switch();
+	}
 	if (PrewarmFrames > 0 && IsReady() && --PrewarmFrames == 0 && Dissolve)
 	{
 		Post->Settings.WeightedBlendables.Array[0].Weight = 0.0f;

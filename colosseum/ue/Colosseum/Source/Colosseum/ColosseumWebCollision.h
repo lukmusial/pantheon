@@ -44,10 +44,13 @@ class COLOSSEUM_API AColosseumWebCollision : public AActor
 	GENERATED_BODY()
 public:
 	AColosseumWebCollision();
-	// Spawns the builder for these (web) levels, when coll.bin exists
-	static void Start(UWorld* World, const TArray<ULevelStreaming*>& InLevels);
+	// Spawns the builder for these (web) levels, when coll.bin exists (the builder; null without a world). A level loaded
+	// later (the web's other state, AColosseumTime) gets a builder of its own
+	static AColosseumWebCollision* Start(UWorld* World, const TArray<ULevelStreaming*>& InLevels);
 	// True when no builder runs in World or it has finished
 	static bool IsDone(const UWorld* World);
+	// This builder has finished (or had no coll.bin)
+	bool IsFinished() const { return bDone; }
 
 	virtual void Tick(float DeltaSeconds) override;
 

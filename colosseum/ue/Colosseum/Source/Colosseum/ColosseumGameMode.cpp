@@ -115,7 +115,17 @@ void AColosseumGameMode::StartWalk()
 		if (AMonumentsHUD* Hud = Cast<AMonumentsHUD>(PC->MyHUD))
 		{
 			TWeakObjectPtr<AColosseumTime> WeakTime(Time);
-			Hud->StatusExtra = [WeakTime]() { return WeakTime.IsValid() && !WeakTime->IsPast() ? FString(TEXT("today")) : FString(TEXT("c. 130 AD")); };
+			// (web: a switch asked for while the other state still loads waits for it, AColosseumTime)
+			Hud->StatusExtra = [WeakTime]()
+			{
+				const bool bToday = WeakTime.IsValid() && !WeakTime->IsPast();
+				FString S = bToday ? FString(TEXT("today")) : FString(TEXT("c. 130 AD"));
+				if (WeakTime.IsValid() && WeakTime->IsSwitchWaiting())
+				{
+					S += bToday ? TEXT(" (loading c. 130 AD...)") : TEXT(" (loading today...)");
+				}
+				return S;
+			};
 		}
 	}
 	if (AColosseumArrival::Wanted())

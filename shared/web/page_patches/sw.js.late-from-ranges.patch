@@ -33,11 +33,12 @@
    // (the game's module through the HTTP cache, so the browser keeps its copy from this one download: viaHttpCache)
    const mode = viaHttpCache(url, entry) ? 'force-cache' : 'no-store';
    if (!entry.parts) return fetch(key, stoppable(lowPriority.has(key) ? { cache: mode, priority: 'low' } : { cache: mode }));
-@@ -1023,6 +1035,88 @@
+@@ -1022,7 +1034,117 @@
+   });
    return new Response(stream, { status: 200 });
  }
- 
 +
+ 
 +// Local page patch (shared/web/page_patches/sw.js.late-from-ranges.patch, 2026-12-22): until the release, the engine's reads of
 +// a late container go to the network as ranges, and each answer is stored (<key>&bytes=a-b, rangeNetwork). The whole-file load
 +// after the release then fetched the whole container again: on the Pantheon, 42 of pakchunk1's 44 MB came twice (179 MB on the
@@ -65,14 +66,38 @@
 +  let p = 0;
 +  let reader = null;
 +  let readerEnd = -1;
++  // (load33) each stretch this load fetches is listed as a range on its way, and its bytes are kept (heldRanges) once in, so
++  // an engine read of it meanwhile (the ruin's level, loading after ready) waits for it instead of fetching it again
++  let own = null;
++  const ownDone = () => {
++    if (!own) return;
++    const done = own; own = null;
++    if (done.parts) (heldRanges.get(key) || heldRanges.set(key, []).get(key)).push({ a: done.a, z: done.z, body: new Blob(done.parts) });
++    done.land();
++  };
++  const ownStart = (a, z) => {
++    let landed = null;
++    let bodied = null;
++    own = { a, z, parts: [], done: new Promise((resolve) => { landed = resolve; }), body: new Promise((resolve) => { bodied = resolve; }) };
++    const flight = own;
++    flight.bodied = bodied;
++    flight.land = () => { const list = inflightRanges.get(key); if (list) list.delete(flight); bodied(); landed(); };
++    (inflightRanges.get(key) || inflightRanges.set(key, new Set()).get(key)).add(flight);
++  };
 +  return new Response(new ReadableStream({
 +    async pull(controller) {
 +      for (;;) {
 +        if (reader) {
 +          const { done, value } = await reader.read();
-+          if (!done) { tally.net += value.byteLength; p += value.byteLength; controller.enqueue(value); return; }
++          if (!done) {
++            tally.net += value.byteLength; p += value.byteLength;
++            if (own && own.parts) own.parts.push(value.slice());
++            controller.enqueue(value);
++            return;
++          }
 +          reader = null;
-+          if (p !== readerEnd + 1) throw new Error(`${name}: a range answer ended at ${p}, not ${readerEnd + 1}`);
++          if (p !== readerEnd + 1) { if (own) { own.parts = null; ownDone(); } throw new Error(`${name}: a range answer ended at ${p}, not ${readerEnd + 1}`); }
++          ownDone();
 +          continue;
 +        }
 +        if (p >= size) {
@@ -106,9 +131,13 @@
 +        let e = Math.min(size - 1, p + STITCH_CHUNK - 1);
 +        for (const r of ranges) if (r[0] > p && r[0] - 1 < e) e = r[0] - 1;
 +        for (const f of flying) if (f.a > p && f.a - 1 < e) e = f.a - 1;
-+        const response = await fetch(key, signalled(key, { cache: 'no-store', headers: { Range: 'bytes=' + p + '-' + e } }));
++        ownStart(p, e);
++        let response;
++        try { response = await fetch(key, signalled(key, { cache: 'no-store', headers: { Range: 'bytes=' + p + '-' + e } })); }
++        catch (error) { own.parts = null; ownDone(); throw error; }
 +        const got = response.status === 206 ? /^bytes (\d+)-(\d+)\//.exec(response.headers.get('Content-Range') || '') : null;
 +        if (!got || Number(got[1]) !== p || Number(got[2]) !== e || !response.body) {
++          own.parts = null; ownDone();
 +          throw new Error(`${name}: range ${p}-${e} answered ${response.status} ${response.headers.get('Content-Range') || ''}`);
 +        }
 +        tally.requests++;
@@ -116,31 +145,49 @@
 +        readerEnd = e;
 +      }
 +    },
-+    cancel(reason) { if (reader) return reader.cancel(reason); return undefined; },
++    cancel(reason) { if (own) { own.parts = null; ownDone(); } if (reader) return reader.cancel(reason); return undefined; },
 +  }), { status: 200, headers: headers(typeOf(url), { 'Content-Length': String(size) }) });
 +}
  
  // A container staged as pieces (wasm-cache.json "head", "body", "tail") is its head, body and tail in a row; the head and tail
  // are the ones the prefetch loaded ahead of the data. Like them, the body answers no read until its size and sha1 match the list:
-@@ -1457,6 +1551,7 @@
+@@ -1457,6 +1579,8 @@
  // (a warm boot still read pakchunk1's mount ranges from the network) a range read of a file that is not in
  // the cache yet is stored as <key>&bytes=a-b, and a later range inside a stored one is answered from it
  const storedRanges = new Map();   // key -> promise of [[a, b], ...]
 +const inflightRanges = new Map();   // key -> Set of {a, z, done}: late ranges on their way to the cache (local page patch)
++const heldRanges = new Map();   // key -> [{a, z, body}]: late ranges' answers in memory until the whole file is stored (load33)
  function rangesOf(cache, key) {
    if (!storedRanges.has(key)) {
      storedRanges.set(key, indexStore().then((index) => (index ? index.ranges.get(key) || index.ranges.set(key, []).get(key)
-@@ -1557,7 +1652,16 @@
+@@ -1499,6 +1623,7 @@
+ function indexStored(key, stored) {
+   indexStore().then((index) => {
+     if (!index) return;
++    heldRanges.delete(key);   // (local page patch, load33: the whole file is stored, reads go to it)
+     if (stored) { index.stored.add(key); return; }
+     index.stored.delete(key);
+     index.pieces.delete(key);
+@@ -1557,18 +1682,95 @@
          'Content-Range': 'bytes ' + first + '-' + last + '/' + entry.size, 'Content-Length': String(last - first + 1) }) });
      }
    }
 -  const response = await toNetwork(key, range);
-+  // (local page patch, sw.js.late-from-ranges.patch: a late container's range on its way, which its stitched load waits for)
++  // (local page patch, load33: a late container's read that stored ranges or ranges on their way already cover in part is
++  // answered from them, and only the rest is fetched: rangesOnce)
++  if (RANGES_ONCE && isLate(entry) && store()) {
++    const once = await rangesOnce(cache, key, url, first, last, entry, store).catch(() => null);
++    if (once) return once;
++  }
++  // (local page patch, sw.js.late-from-ranges.patch: a late container's range on its way, which its stitched load waits for;
++  // body: its answer is in memory, heldRanges, load33)
 +  let flight = null;
 +  if (isLate(entry) && store()) {
 +    let landed = null;
-+    flight = { a: first, z: last, done: new Promise((resolve) => { landed = resolve; }) };
-+    flight.land = () => { const list = inflightRanges.get(key); if (list) list.delete(flight); landed(); };
++    let bodied = null;
++    flight = { a: first, z: last, done: new Promise((resolve) => { landed = resolve; }), body: new Promise((resolve) => { bodied = resolve; }) };
++    flight.bodied = bodied;
++    flight.land = () => { const list = inflightRanges.get(key); if (list) list.delete(flight); bodied(); landed(); };
 +    (inflightRanges.get(key) || inflightRanges.set(key, new Set()).get(key)).add(flight);
 +  }
 +  let response;
@@ -148,8 +195,12 @@
    const got = response.status === 206 ? /^bytes (\d+)-(\d+)\//.exec(response.headers.get('Content-Range') || '') : null;
    if (got && isLate(entry) && store()) {   // only the late containers: a boot file is stored whole by its fill
      const a = Number(got[1]);
-@@ -1565,8 +1669,8 @@
-     response.clone().blob()
+     const z = Number(got[2]);
+-    response.clone().blob()
++    const answer = response.clone().blob();
++    answer.then((body) => { if (store()) (heldRanges.get(key) || heldRanges.set(key, []).get(key)).push({ a, z, body }); })
++      .catch(() => {}).finally(() => { if (flight) flight.bodied(); });
++    answer
        .then((body) => { if (!store()) throw new Error('stopped: not stored (stopLoads)'); return cache.put(key + '&bytes=' + a + '-' + z, new Response(body)); })
        .then(async () => { if (!store()) { await cache.delete(key + '&bytes=' + a + '-' + z); throw new Error('stopped: not stored (stopLoads)'); } })
 -      .then(() => rangesOf(cache, key)).then((list) => list.push([a, z])).catch(() => {});
@@ -157,5 +208,63 @@
 +      .then(() => rangesOf(cache, key)).then((list) => list.push([a, z])).catch(() => {}).finally(() => { if (flight) flight.land(); });
 +  } else if (flight) flight.land();
    return response;
++}
++// Local page patch (shared/web/page_patches/sw.js.late-from-ranges.patch, load33, 2026-12-22): before the release, the engine's
++// reads of a late container overlap: neighbouring packages share compressed blocks (the Colosseum packs 256 KB blocks), and
++// each read went to the network whole, so the shared blocks crossed the link more than once (the Colosseum's level container:
++// 104 MB of range answers for 81 MB). A read that ranges already answered or on their way cover in part (at least
++// RANGES_ONCE_MIN bytes) now fetches only the stretches no one holds or fetches (each one a range like any other), waits for
++// the answers it shares (in memory, heldRanges, not their Cache Storage writes, which queue behind the start's fills), and is
++// answered from those pieces. sw.js?once=0 turns this off
++const RANGES_ONCE = new URL(self.location.href).searchParams.get('once') !== '0';
++const RANGES_ONCE_MIN = 16 * 1024;
++async function rangesOnce(cache, key, url, first, last, entry, store) {
++  const live = await rangesOf(cache, key);
++  const flying = () => [...(inflightRanges.get(key) || [])];
++  const held = () => heldRanges.get(key) || [];
++  const cover = [...held(), ...live.map(([a, z]) => ({ a, z })), ...flying()].filter((r) => r.z >= first && r.a <= last).sort((x, y) => x.a - y.a);
++  // the stretches of first..last nothing answered or on its way covers
++  const gaps = [];
++  let p = first;
++  for (const r of cover) {
++    if (r.a > p) gaps.push([p, Math.min(r.a - 1, last)]);
++    p = Math.max(p, r.z + 1);
++    if (p > last) break;
++  }
++  if (p <= last) gaps.push([p, last]);
++  const missing = gaps.reduce((n, [a, z]) => n + z - a + 1, 0);
++  if (last - first + 1 - missing < RANGES_ONCE_MIN) return null;
++  const shared = flying().filter((f) => f.z >= first && f.a <= last);
++  // the gaps by the usual path (each one listed as on its way, kept and stored); their bodies are read here, not kept
++  await Promise.all(gaps.map(([a, z]) => rangeNetwork(cache, key, url, 'bytes=' + a + '-' + z, entry, store)
++    .then((response) => response.arrayBuffer())));
++  // (and the gaps' own answers: in memory once their flight's body is in)
++  await Promise.all([...new Set([...shared, ...flying().filter((f) => f.z >= first && f.a <= last)])].map((f) => f.body));
++  // answered from the pieces in order: held in memory, else stored
++  const parts = [];
++  let at = first;
++  while (at <= last) {
++    let best = null;
++    for (const r of held()) if (r.a <= at && r.z >= at && (!best || r.z > best.z)) best = r;
++    if (!best) {
++      for (const [a, z] of live) if (a <= at && z >= at && (!best || z > best.z)) best = { a, z };
++      if (!best) return null;   // a piece failed: the read goes to the network whole
++      const stored = await cache.match(key + '&bytes=' + best.a + '-' + best.z);
++      if (!stored) return null;
++      best = { a: best.a, z: best.z, body: await stored.blob() };
++    }
++    const z = Math.min(best.z, last);
++    parts.push(best.body.slice(at - best.a, z + 1 - best.a));
++    at = z + 1;
++  }
++  const body = new Blob(parts);
++  if (body.size !== last - first + 1) return null;
++  post({ type: 'log', text: 'SW RANGE_ONCE ' + url.split('/').pop() + ' bytes=' + first + '-' + last + ': ' + (last - first + 1 - missing) +
++    ' bytes answered or on their way, ' + missing + ' fetched in ' + gaps.length + ' requests' });
++  return new Response(body, { status: 206, headers: headers(typeOf(url), {
++    'Content-Range': 'bytes ' + first + '-' + last + '/' + entry.size, 'Content-Length': String(last - first + 1) }) });
  }
++
  const deleting = new Map();   // url?v=sha1 -> its deletion under way (a load's settled waits for it)
+ function deleteCached(cache, key) {
+   indexStored(key, false);
