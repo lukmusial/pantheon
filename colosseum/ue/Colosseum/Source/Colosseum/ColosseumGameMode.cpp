@@ -18,6 +18,9 @@
 #include "GameFramework/DefaultPawn.h"
 #include "GameFramework/GameUserSettings.h"
 #include "Camera/PlayerCameraManager.h"
+#include "Components/MeshComponent.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "UObject/UObjectIterator.h"
 #include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/CommandLine.h"
@@ -176,20 +179,43 @@ void AColosseumGameMode::BeginPlay()
 			PC->InputComponent->BindKey(QualityKeys[q], IE_Pressed, this, q == 0 ? &AColosseumGameMode::QualityLow : q == 1 ? &AColosseumGameMode::QualityMid : &AColosseumGameMode::QualityHigh);
 		}
 	}
+#if !UE_BUILD_SHIPPING
+	{
+		// look samples of the browser fountain's glass (rimvid35): -ColosseumGlass=<opacity face>,<sheen face>
+		FString Glass;
+		TArray<FString> P;
+		if (FParse::Value(FCommandLine::Get(), TEXT("ColosseumGlass="), Glass, false) && Glass.ParseIntoArray(P, TEXT(",")) == 2)
+		{
+			GlassFace = FVector2f(FCString::Atof(*P[0]), FCString::Atof(*P[1]));
+		}
+	}
+#endif
 	FString FilmFile;
 	if (FParse::Value(FCommandLine::Get(), TEXT("ColosseumFilm="), FilmFile) && LoadFilm(FilmFile))
 	{
-		SetCVar(TEXT("r.VSync"), 0.0f);
-		SetCVar(TEXT("t.MaxFPS"), 0.0f);
+#if !UE_BUILD_SHIPPING
+		// -ColosseumFilmRealTime: the path flown live on the game's clock, as a player would see it (a browser page
+		// recorded as video): no saved frames, no sound recording, and the game's own resolution and frame pacing
+		bFilmRealTime = FParse::Param(FCommandLine::Get(), TEXT("ColosseumFilmRealTime"));
+#endif
 		float Percent = 100.0f;   // the film is drawn at full resolution
-		FParse::Value(FCommandLine::Get(), TEXT("ColosseumFilmPercent="), Percent);
-		SetCVar(TEXT("r.ScreenPercentage"), Percent);
-		// occlusion is tested against the frame before, so whatever a fast camera uncovers (the cavea through
-		// the gate, a wedge of the crowd past a pier) would be missing for a frame; the film is not drawn live
-		SetCVar(TEXT("r.AllowOcclusionQueries"), 0.0f);
+		if (!bFilmRealTime)
+		{
+			SetCVar(TEXT("r.VSync"), 0.0f);
+			SetCVar(TEXT("t.MaxFPS"), 0.0f);
+			// occlusion is tested against the frame before, so whatever a fast camera uncovers (the cavea through
+			// the gate, a wedge of the crowd past a pier) would be missing for a frame; the film is not drawn live
+			SetCVar(TEXT("r.AllowOcclusionQueries"), 0.0f);
+		}
+		if (FParse::Value(FCommandLine::Get(), TEXT("ColosseumFilmPercent="), Percent) || !bFilmRealTime)
+		{
+			SetCVar(TEXT("r.ScreenPercentage"), Percent);
+		}
 		Time->SetPast(true);
 		Time->SetGhosts(true);
-		SetQuality(3);
+		int32 Quality = 3;   // -ColosseumFilmQuality=<1-3>: the crowd's
+		FParse::Value(FCommandLine::Get(), TEXT("ColosseumFilmQuality="), Quality);
+		SetQuality(FMath::Clamp(Quality, 1, 3));
 		return;
 	}
 	if (!FParse::Value(FCommandLine::Get(), TEXT("ColosseumBench="), BenchDir))
@@ -300,6 +326,7 @@ void AColosseumGameMode::Shoot(const FString& Name) const
 void AColosseumGameMode::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	TickGlassSample(DeltaSeconds);
 	if (bTrace)
 	{
 		TickTrace(DeltaSeconds);
@@ -310,8 +337,51 @@ void AColosseumGameMode::Tick(float DeltaSeconds)
 	}
 	else if (Film.Num() > 0)
 	{
-		TickFilm();
+		TickFilm(DeltaSeconds);
 	}
+}
+
+void AColosseumGameMode::TickGlassSample(float DeltaSeconds)
+{
+#if !UE_BUILD_SHIPPING
+	// -ColosseumGlass: every mesh drawn with the web fountain's glass instance gets one dynamic instance of it with the
+	// two face-on parameters set (web_fountain.py material(): OpacityFace, SheenFace). Checked once a second, as the
+	// state levels stream in after the start; the shipped instance is unchanged.
+	if (GlassFace.X < 0.0f || (GlassCheck -= DeltaSeconds) > 0.0f)
+	{
+		return;
+	}
+	GlassCheck = 1.0f;
+	int32 Swapped = 0;
+	for (TObjectIterator<UMeshComponent> It; It; ++It)
+	{
+		UMeshComponent* Mesh = *It;
+		if (!IsValid(Mesh) || Mesh->GetWorld() != GetWorld() || !Mesh->IsRegistered())
+		{
+			continue;
+		}
+		for (int32 i = 0; i < Mesh->GetNumMaterials(); ++i)
+		{
+			UMaterialInterface* M = Mesh->GetMaterial(i);
+			if (!M || M == GlassSample || M->GetFName() != FName(TEXT("MI_WebFallsLiquid")))
+			{
+				continue;
+			}
+			if (!GlassSample)
+			{
+				GlassSample = UMaterialInstanceDynamic::Create(M, this);
+				GlassSample->SetScalarParameterValue(TEXT("OpacityFace"), GlassFace.X);
+				GlassSample->SetScalarParameterValue(TEXT("SheenFace"), GlassFace.Y);
+			}
+			Mesh->SetMaterial(i, GlassSample);
+			++Swapped;
+		}
+	}
+	if (Swapped > 0)
+	{
+		UE_LOG(LogTemp, Display, TEXT("Colosseum look sample: glass OpacityFace %.3f SheenFace %.3f on %d more slots"), GlassFace.X, GlassFace.Y, Swapped);
+	}
+#endif
 }
 
 void AColosseumGameMode::TickTrace(float DeltaSeconds)
@@ -463,13 +533,27 @@ void AColosseumGameMode::FilmEvent(const FString& What)
 	UE_LOG(LogTemp, Display, TEXT("ColosseumFilm: %s"), *What);
 }
 
-void AColosseumGameMode::TickFilm()
+void AColosseumGameMode::TickFilm(float DeltaSeconds)
 {
 	if (FilmTick < 0 && !Time->IsReady())
 	{
 		return;   // the levels are still loading
 	}
 	++FilmTick;
+	if (bFilmRealTime)
+	{
+		// the clock runs from the first ready frame; the frame number follows it (the warm-up, the cue sheet)
+		const float Before = FilmClock;
+		FilmClock = FilmClock < 0.0f ? 0.0f : FilmClock + DeltaSeconds;
+		FilmTick = FMath::FloorToInt(FilmClock * FilmFps);
+		if (FilmClock * FilmFps >= FilmWarmFrames && (Before < 0.0f || Before * FilmFps < FilmWarmFrames))
+		{
+			UE_LOG(LogTemp, Display, TEXT("ColosseumFilm: the move starts"));
+#if PLATFORM_WASM
+			Shoot(TEXT("film_start"));   // a page shot: lines the page's video up with the film's time
+#endif
+		}
+	}
 	const int32 Frame = FilmTick - FilmWarmFrames;
 	const float T = FMath::Max(Frame, 0) / FilmFps;
 	AColosseumFigure::SetClockAll(GetWorld(), T);
@@ -584,12 +668,12 @@ void AColosseumGameMode::TickFilm()
 			Arena ? Arena->GetHits() : 0, Step.Eye.X, Step.Eye.Y, Step.Eye.Z, FMath::RadiansToDegrees(FMath::Atan2(View.Y, View.X)),
 			C.X / 100.0, -C.Y / 100.0, *Others, *Fired);
 	}
-	if (Sound && !bFilmRecording && Frame >= 0 && T >= FilmStart)
+	if (Sound && !bFilmRealTime && !bFilmRecording && Frame >= 0 && T >= FilmStart)
 	{
 		// from the first saved frame: this tick's audio is rendered after it (-DeterministicAudio, ue/film.sh)
 		bFilmRecording = Sound->StartRecording();
 	}
-	if (Frame >= 0 && Frame % FilmStep == 0 && T >= FilmStart)
+	if (!bFilmRealTime && Frame >= 0 && Frame % FilmStep == 0 && T >= FilmStart)
 	{
 		FScreenshotRequest::RequestScreenshot(FilmDir / FString::Printf(TEXT("frame.%05d.png"), Frame), false, false);
 	}

@@ -98,8 +98,9 @@ def material():
         # fount31: on the drum's shaded side the glass took the stone's colour through its 5 % face-on opacity and
         # 0.02 sheen: from the rim (c_rim) the falls could not be told from the drum behind them, where the Mac's
         # live falls stand out pale. The mobile renderer has no Lumen reflections to light them there; a little
-        # more body and sky sheen face-on brings them back without frosting the sunlit side (c_drum).
-        for name, default in (("OpacityFace", "0.25"), ("SheenFace", "0.18")):
+        # more body and sky sheen face-on brings them back without frosting the sunlit side (c_drum). The user chose
+        # 0.12 / 0.07 from sample videos (rimvid35, 2026-12-22): faint from the rim, but the sunlit drum keeps its stone.
+        for name, default in (("OpacityFace", "0.12"), ("SheenFace", "0.07")):
             ml.mel.set_material_instance_scalar_parameter_value(
                 mi, name, float(os.environ.get("FOUNTAIN_WEB_" + name.upper(), default)))
     # by path and always: a new parent does not mark the instance dirty, so save_loaded_asset kept the old one on disk

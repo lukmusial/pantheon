@@ -5,6 +5,9 @@
 // -ColosseumBench=<folder>: measures fixed viewpoints with and without ghosts, films two switches, quits.
 // -ColosseumFilm=<file>: flies a scripted camera path, saves every frame and a cue sheet for the sound, quits
 // (see LoadFilm).
+// Look samples (Development builds only): -ColosseumGlass=<opacity face>,<sheen face> draws the browser fountain's
+// glass falls (MI_WebFallsLiquid) with those two parameters through one dynamic instance; -ColosseumFilmRealTime flies
+// the film on the game's own clock and saves no frames (the browser page is recorded as video instead).
 
 #pragma once
 
@@ -63,7 +66,7 @@ private:
 		float Roll = 0.0f;  // degrees, optional ninth column
 	};
 	bool LoadFilm(const FString& File);
-	void TickFilm();
+	void TickFilm(float DeltaSeconds);
 	void FilmEvent(const FString& What);
 	TArray<FFilmKey> Film;
 	TArray<TPair<float, FString>> FilmEvents;   // sorted by time
@@ -86,6 +89,14 @@ private:
 	float FilmFps = 30.0f;
 	float FilmStart = 0.0f;   // seconds of the film to begin at (a test of a later part)
 	float FilmEnd = -1.0f;
+	bool bFilmRealTime = false;   // -ColosseumFilmRealTime (not in Shipping): the film's clock is the game's
+	float FilmClock = -1.0f;      // seconds since the levels were ready, with bFilmRealTime (-1: not yet)
+	/** -ColosseumGlass (not in Shipping): the one dynamic instance the web fountain's falls draw with. */
+	UPROPERTY()
+	TObjectPtr<class UMaterialInstanceDynamic> GlassSample;
+	FVector2f GlassFace = FVector2f(-1.0f);
+	float GlassCheck = 0.0f;
+	void TickGlassSample(float DeltaSeconds);
 	FString Cues;
 
 	UPROPERTY()
