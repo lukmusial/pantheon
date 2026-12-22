@@ -19,8 +19,11 @@ namespace
 	{
 		const FName P = AColosseumVisitor::Past, R = AColosseumVisitor::Ruin;
 		return {
-			// the start: on the sand, towards the emperor's box side; today on the modern deck at the east end
-			{TEXT("Arena"), FVector(-20.0, -4.0, 1.7), FVector(30.0, 12.0, 14.0), P},
+			// the start: on the sand at the east end, looking west past the emperor's box; today on the modern deck at the
+			// east end. The full view tour (and a player who presses T here) sees today from the first one: at its old
+			// place (-20, -4) the switch dropped the visitor into a closed cell of the cellars facing a brick wall; from
+			// (20, -4) it lands on the deck's west edge with the arena and the cellars in front
+			{TEXT("Arena"), FVector(20.0, -4.0, 1.7), FVector(-30.0, -16.0, 10.0), P},
 			{TEXT("Arena"), FVector(26.0, 4.0, 1.7), FVector(-30.0, 0.0, 9.0), R},
 			{TEXT("Outer corridor"), FVector(10.0, 72.3, 1.7), FVector(-12.0, 72.0, 3.0), P},
 			{TEXT("Outer corridor"), FVector(10.0, 72.3, 1.7), FVector(-12.0, 72.0, 3.0), R},

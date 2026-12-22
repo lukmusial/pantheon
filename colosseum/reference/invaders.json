@@ -1,5 +1,5 @@
 {
- "note": "The twenty hidden tile mosaics of the walk-through. Blender metres (Z up, arena floor 0): the mosaic's centre on its wall, the wall's outward normal, the picture's up, a place to stand (feet) from which it is found, whether that needs flying, a hint, and what it is fixed to. The game puts them up at run time (AMonumentsInvaders, shared/ue/Plugins/Monuments); meshes: shared/blender/invaders.py; ue/build.sh invaders imports them and copies this file to Content/Data. Placed with the walk tests' probe (-ColosseumProbe=).",
+ "note": "The twenty hidden tile mosaics of the walk-through. Blender metres (Z up, arena floor 0): the mosaic's centre on its wall, the wall's outward normal, the picture's up, a place to stand (feet) from which it is found, whether that needs flying, a hint, and what it is fixed to. The game puts them up at run time (AMonumentsInvaders, shared/ue/Plugins/Monuments); meshes: shared/blender/invaders.py; ue/build.sh invaders imports them and copies this file to Content/Data. Placed with the walk tests' probe (-ColosseumProbe=). Each lies flat on its surface: every tile of its design within 0.5 cm of the wall or floor, measured with rays on the exported meshes (2026-12-22). Floor ones (normal up) are found looking down at them.",
  "slot": "ColosseumInvaders",
  "mesh_path": "/Game/Invaders/",
  "radius": 5.0,
@@ -9,14 +9,14 @@
    "design": "amphora",
    "state": "past",
    "position": [
-    -51.053,
-    -56.909,
+    -50.9478,
+    -56.9667,
     24.994
    ],
    "normal": [
-    -0.4821,
-    -0.8761,
-    0.0
+    -0.4823,
+    -0.876,
+    0.0002
    ],
    "up": [
     0,
@@ -37,42 +37,42 @@
    "design": "delphinus",
    "state": "past",
    "position": [
-    -44.888,
-    -15.171,
-    1.642
+    -118.162,
+    -55.6432,
+    0.0601
    ],
    "normal": [
-    0.898,
-    0.44,
-    0.0
+    -0.0102,
+    -0.0048,
+    0.9999
    ],
    "up": [
-    0,
-    0,
-    1
-   ],
-   "from": [
-    -42.051,
-    -14.923,
+    -0.905,
+    -0.426,
     0.0
    ],
+   "from": [
+    -116.912,
+    -55.01,
+    -0.42
+   ],
    "fly": false,
-   "hint": "In 130 AD: in the narrow ring passage just behind the arena wall, west",
-   "on": "Past_Radial_22"
+   "hint": "In 130 AD: on the rim of the Meta Sudans fountain's basin, on the side towards the amphitheatre, underfoot",
+   "on": "Past_MetaSudansBasin"
   },
   {
    "name": "Eagle",
    "design": "aquila",
    "state": "past",
    "position": [
-    -30.85,
-    73.562,
+    -30.8499,
+    73.5617,
     1.654
    ],
    "normal": [
-    -0.3,
-    0.9539,
-    0.0
+    -0.2997,
+    0.954,
+    -0.0
    ],
    "up": [
     0,
@@ -93,13 +93,13 @@
    "design": "laurel",
    "state": "past",
    "position": [
-    -16.378,
-    -73.977,
-    13.885
+    -200.0686,
+    6.5,
+    11.35
    ],
    "normal": [
-    0.119,
-    0.9929,
+    0.9998,
+    -0.0175,
     0.0
    ],
    "up": [
@@ -108,26 +108,26 @@
     1
    ],
    "from": [
-    -12.904,
-    -72.128,
-    11.75
+    -198.0,
+    7.0,
+    9.72
    ],
    "fly": false,
-   "hint": "In 130 AD: the second-floor corridor by the emperor's south entrance, on the inside of the outer wall",
-   "on": "Past_Outer_29"
+   "hint": "In 130 AD: on the Temple of Venus and Roma, beside the east door of the cella, at eye level",
+   "on": "Past_VenusRomaCella"
   },
   {
    "name": "Mask",
    "design": "persona",
    "state": "past",
    "position": [
-    -47.426,
-    32.012,
+    -47.4262,
+    32.0122,
     7.386
    ],
    "normal": [
-    -0.6309,
-    0.7759,
+    -0.6306,
+    0.7761,
     0.0
    ],
    "up": [
@@ -149,14 +149,14 @@
    "design": "murmillo",
    "state": "past",
    "position": [
-    34.144,
-    -64.77,
+    34.2932,
+    -64.7121,
     2.284
    ],
    "normal": [
-    0.36,
+    0.3599,
     -0.933,
-    0.0
+    -0.0002
    ],
    "up": [
     0,
@@ -177,14 +177,14 @@
    "design": "retiarius",
    "state": "past",
    "position": [
-    29.394,
-    33.721,
+    29.3943,
+    33.7208,
     0.845
    ],
    "normal": [
-    -0.8468,
-    0.5319,
-    0.0
+    -0.847,
+    0.5315,
+    -0.0
    ],
    "up": [
     0,
@@ -205,13 +205,13 @@
    "design": "lupa",
    "state": "past",
    "position": [
-    -138.311,
-    30.0,
-    0.977
+    -138.5105,
+    30.0035,
+    0.617
    ],
    "normal": [
-    -0.9999,
-    0.017,
+    -0.9998,
+    0.0175,
     0.0
    ],
    "up": [
@@ -233,14 +233,14 @@
    "design": "scutum",
    "state": "past",
    "position": [
-    -63.903,
-    -9.634,
+    -63.9029,
+    -9.6343,
     13.271
    ],
    "normal": [
-    -0.2071,
-    0.9783,
-    0.0
+    -0.2069,
+    0.9784,
+    -0.0
    ],
    "up": [
     0,
@@ -261,13 +261,13 @@
    "design": "fax",
    "state": "past",
    "position": [
-    -52.611,
-    48.051,
-    13.886
+    -121.4143,
+    32.5,
+    2.15
    ],
    "normal": [
-    -0.6029,
-    0.7978,
+    0.9998,
+    -0.0174,
     0.0
    ],
    "up": [
@@ -276,27 +276,27 @@
     1
    ],
    "from": [
-    -56.273,
-    48.234,
-    11.75
+    -118.0,
+    32.5,
+    -0.48
    ],
    "fly": false,
-   "hint": "In 130 AD: the second-floor ring corridor, north-west, high on the inner wall",
-   "on": "Past_Third_15"
+   "hint": "In 130 AD: on the base of the Colossus, the side towards the amphitheatre, under the inscription",
+   "on": "Past_ColossusBase"
   },
   {
    "name": "Bat",
    "design": "bat",
    "state": "ruin",
    "position": [
-    -30.0,
-    -12.681,
-    -4.043
+    -29.9852,
+    -12.6612,
+    -4.0421
    ],
    "normal": [
-    0.5391,
-    0.8422,
-    0.0
+    0.598,
+    0.8008,
+    0.0346
    ],
    "up": [
     0,
@@ -317,14 +317,14 @@
    "design": "cattus",
    "state": "ruin",
    "position": [
-    37.244,
-    -29.663,
-    0.683
+    -221.4718,
+    -10.0018,
+    9.4695
    ],
    "normal": [
-    0.7539,
-    0.6569,
-    0.0
+    0.9988,
+    -0.0471,
+    -0.0141
    ],
    "up": [
     0,
@@ -332,27 +332,27 @@
     1
    ],
    "from": [
-    38.45,
-    -28.904,
-    0.0
+    -219.6,
+    -10.0,
+    9.13
    ],
    "fly": false,
-   "hint": "Today: low on a wall of a passage under the old seats, south-east, at a cat's height",
-   "on": "Ruin_Fins_34"
+   "hint": "Today: on the Temple of Venus and Roma, on a standing wall of the cella, at a cat's height above a ledge",
+   "on": "Ruin_VenusRomaRuinCoreFace"
   },
   {
    "name": "Crab",
    "design": "crab",
    "state": "ruin",
    "position": [
-    61.245,
-    49.795,
+    61.1172,
+    49.8912,
     0.519
    ],
    "normal": [
-    0.6029,
-    0.7978,
-    0.0
+    0.6033,
+    0.7975,
+    0.0001
    ],
    "up": [
     0,
@@ -373,13 +373,13 @@
    "design": "gelato",
    "state": "ruin",
    "position": [
-    41.136,
-    68.574,
+    41.1358,
+    68.5741,
     1.244
    ],
    "normal": [
     -0.9253,
-    0.3791,
+    0.3792,
     0.0
    ],
    "up": [
@@ -401,14 +401,14 @@
    "design": "lion",
    "state": "ruin",
    "position": [
-    -12.0,
-    1.998,
+    -11.96,
+    1.9997,
     -4.736
    ],
    "normal": [
-    0.0382,
-    -0.9993,
-    0.0
+    0.0703,
+    -0.9971,
+    -0.0282
    ],
    "up": [
     0,
@@ -429,28 +429,28 @@
    "design": "octopus",
    "state": "ruin",
    "position": [
-    -50.59,
-    -38.827,
-    12.711
+    -125.6,
+    -59.1,
+    -0.2162
    ],
    "normal": [
-    0.7897,
-    -0.6135,
-    0.0
+    0.0,
+    0.0,
+    1.0
    ],
    "up": [
-    0,
-    0,
-    1
+    -0.905,
+    -0.426,
+    0.0
    ],
    "from": [
-    -48.942,
-    -40.071,
-    11.75
+    -124.33,
+    -58.5,
+    -0.216
    ],
    "fly": false,
-   "hint": "Today: up on the terrace over the second floor, south-west, on a stub of wall",
-   "on": "Ruin_Fins_24"
+   "hint": "Today: underfoot in the middle of the Meta Sudans' outline in the paving",
+   "on": "Ruin_MetaSudansTrace"
   },
   {
    "name": "Owl",
@@ -458,13 +458,13 @@
    "state": "ruin",
    "position": [
     0.0,
-    77.85,
+    77.8496,
     44.19
    ],
    "normal": [
-    0.0,
+    -0.0,
     1.0,
-    0.0
+    -0.0
    ],
    "up": [
     0,
@@ -485,14 +485,14 @@
    "design": "columba",
    "state": "ruin",
    "position": [
-    -118.935,
-    -98.591,
-    1.02
+    -118.493,
+    -96.598,
+    0.9
    ],
    "normal": [
-    0.2979,
-    -0.9546,
-    0.0
+    0.0966,
+    -0.9953,
+    -0.0025
    ],
    "up": [
     0,
@@ -500,27 +500,27 @@
     1
    ],
    "from": [
-    -118.648,
-    -101.319,
+    -118.439,
+    -101.322,
     -0.396
    ],
    "fly": false,
-   "hint": "Today: on the Arch of Constantine, low on a column's pedestal, the side away from the amphitheatre",
-   "on": "Ruin_ArchConstantineMouldings"
+   "hint": "Today: on the Arch of Constantine, low on its south front beside a column's pedestal; look through the railing",
+   "on": "Ruin_ArchConstantine"
   },
   {
    "name": "Snake",
    "design": "serpens",
    "state": "ruin",
    "position": [
-    -20.284,
-    61.788,
+    -20.2841,
+    61.7883,
     13.396
    ],
    "normal": [
-    -0.179,
-    0.9839,
-    0.0
+    -0.1793,
+    0.9838,
+    -0.0
    ],
    "up": [
     0,
@@ -541,28 +541,28 @@
    "design": "sol",
    "state": "ruin",
    "position": [
-    -92.48,
-    16.901,
-    1.42
+    -125.35,
+    32.56,
+    -0.17
    ],
    "normal": [
-    -0.9891,
-    0.147,
-    0.0
+    -0.0,
+    0.0,
+    1.0
    ],
    "up": [
-    0,
-    0,
-    1
+    -1.0,
+    0.0,
+    0.0
    ],
    "from": [
-    -96.158,
-    17.876,
-    -0.5
+    -124.1,
+    32.56,
+    -0.475
    ],
    "fly": false,
-   "hint": "Today: outside the west end of the standing outer wall, on a half-column of the ground-floor arcade",
-   "on": "Ruin_Parts"
+   "hint": "Today: underfoot on the kerb round the site of the Colossus, which became a statue of the Sun, on the east side",
+   "on": "Ruin_ColossusMark"
   }
  ]
 }

@@ -75,11 +75,54 @@ def _add(m, part, P, mirrored, turn):
     m.solid([P(a, h, -b) for a, b, h in zip(x, y, z)], faces)
 
 
+def _split_scraps(part, share=0.02):
+    """(the body without its small loose pieces, those pieces). The head cut (arch_constantine_scans.split_head) leaves
+    a few bits of the hair at the back and side of the head on the body: drawn in the body's pavonazzetto they showed
+    as purple slivers beside the white head, so they go to the head. Pieces of one vertex draw nothing and are dropped."""
+    v, faces = part
+    parent = list(range(len(v)))
+
+    def find(i):
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    for f in faces:
+        r = find(f[0])
+        for i in f[1:]:
+            q = find(i)
+            if q != r:
+                parent[q] = r
+    size = {}
+    for f in faces:
+        r = find(f[0])
+        size[r] = size.get(r, 0) + 1
+    big = share * len(faces)
+    keep = [f for f in faces if size[find(f[0])] >= big]
+    bits = [f for f in faces if size[find(f[0])] < big]
+    return _compact(v, keep), _compact(v, bits)
+
+
+def _compact(v, faces):
+    used = sorted({i for f in faces for i in f})
+    remap = {i: k for k, i in enumerate(used)}
+    return v[used] if used else v[:0], [tuple(remap[i] for i in f) for f in faces]
+
+
+def _join(a, b):
+    va, fa = a
+    vb, fb = b
+    n = len(va)
+    return np.concatenate([va, vb]) if len(vb) else va, list(fa) + [tuple(n + i for i in f) for f in fb]
+
+
 def dacian(body, head, P, scale=1.0, seed=0):
     key, mirrored, turn = SLOTS[seed % 8]
     b, h = _read("Dacian_" + key), _read("Dacian_%sHead" % key)
     if b is None or h is None:
         import arch_constantine
         return arch_constantine.dacian(body, head, P, scale, seed)
+    b, scraps = _split_scraps(b)
     _add(body, b, P, mirrored, turn)
-    _add(head, h, P, mirrored, turn)
+    _add(head, _join(h, scraps), P, mirrored, turn)

@@ -82,8 +82,8 @@ TOUCH_Z = int(os.environ.get("COLOSSEUM_WEB_TOUCH_Z", "3"))
 # broken wall top onto the crust 5.5 m below, while a coarse copy of that wall top held the web capsule). The column under
 # each standing viewpoint's eye (Blender metres, as in ColosseumVisitor.cpp MakeViewpoints) joins the touch region, from
 # SWITCH_DOWN cm below the eye to 1 m above it, in both states.
-SWITCH_EYES = ((-20.0, -4.0, 1.7), (26.0, 4.0, 1.7), (10.0, 72.3, 1.7), (17.5, 64.0, 1.6), (-14.0, -44.0, 16.0),
-               (-12.0, -47.5, 13.25), (8.0, -61.0, 32.6), (-9.0, -6.5, 1.7), (-20.0, 0.0, -4.5), (35.0, 104.0, 1.7),
+SWITCH_EYES = ((20.0, -4.0, 1.7), (26.0, 4.0, 1.7), (10.0, 72.3, 1.7), (17.5, 64.0, 1.6), (-14.0, -44.0, 16.0),
+               (-12.0, -47.5, 13.25), (8.6, -67.6, 32.6), (-9.0, -6.5, 1.7), (-20.0, 0.0, -4.5), (35.0, 104.0, 1.7),
                (-108.0, -45.0, 1.1), (-108.0, -70.0, 1.1))
 SWITCH_DOWN = float(os.environ.get("COLOSSEUM_WEB_SWITCH_DOWN", "1200"))
 # inside the touch region only what the walking capsule's floor, step-up and side tests meet stays exact (COLOSSEUM_WEB_BAND=1):
@@ -662,9 +662,18 @@ def exact_of(src):
     return dm
 
 
+def coll_src(src):
+    """The mesh whose triangles are src's collision on the Mac: its complex collision mesh when build_scene.py gave it one
+    (the unbevelled twin <part>_Flat of a part people step on, blender/kit.py FLAT_COLLISION), else src itself. The web
+    collision is made from it, so the browser walks the same seats, stairs and kerbs as the Mac."""
+    c = src.get_editor_property("complex_collision_mesh")
+    return c if c is not None else src
+
+
 def data_clone(src):
-    """A verbatim web copy of src that draws the same and collides with src's own triangles shipped in coll.bin."""
-    exact = exact_of(src)
+    """A verbatim web copy of src that draws the same and collides with src's collision triangles (coll_src) shipped
+    in coll.bin."""
+    exact = exact_of(coll_src(src))
     dest = "/Game/Web" + src.get_path_name().split(".")[0][len("/Game"):]
     if exact is None:
         return None
@@ -687,11 +696,47 @@ def write_blob():
             os.remove(COLL_BIN)
         return
     os.makedirs(os.path.dirname(COLL_BIN), exist_ok=True)
-    with open(COLL_BIN, "wb") as f:
-        f.write((b"CWC2" if COLL_PAR else b"CWC1") + struct.pack("<If", len(BLOB), COLL_GRID))
-        for k in sorted(BLOB):
-            f.write(BLOB[k])
-    log("coll.bin: %d meshes, %d bytes" % (len(BLOB), os.path.getsize(COLL_BIN)))
+    # a run of some maps (COLOSSEUM_WEB_MAPS) keeps the records of the others' copies from the file as it was
+    kept = {k: v for k, v in blob_records(COLL_BIN).items() if k not in BLOB and record_map(k) not in MAPS}
+    records = dict(BLOB, **kept)
+    with open(COLL_BIN + ".tmp", "wb") as f:
+        f.write((b"CWC2" if COLL_PAR else b"CWC1") + struct.pack("<If", len(records), COLL_GRID))
+        for k in sorted(records):
+            f.write(records[k])
+    os.replace(COLL_BIN + ".tmp", COLL_BIN)
+    log("coll.bin: %d meshes (%d of this run, %d kept of %s), %d bytes" % (
+        len(records), len(BLOB), len(kept), ", ".join(sorted({record_map(k) for k in kept})) or "no other map",
+        os.path.getsize(COLL_BIN)))
+
+
+def record_map(path):
+    """The map a coll.bin record's web copy belongs to: /Game/Web/Architecture/<Past|Ruin>/... (build_scene.py imports
+    each state's meshes under /Game/Architecture/<State>)."""
+    parts = path.split("/")
+    return parts[4] if len(parts) > 4 and parts[3] == "Architecture" else None
+
+
+def blob_records(path):
+    """path -> record bytes of an existing coll.bin (coll_record's layout); {} when there is none or it was written with
+    another format or lattice (then the other maps' records cannot be kept: run both maps)."""
+    if not os.path.exists(path):
+        return {}
+    data = open(path, "rb").read()
+    if len(data) < 12 or data[:4] != (b"CWC2" if COLL_PAR else b"CWC1") or struct.unpack_from("<f", data, 8)[0] != COLL_GRID:
+        log("coll.bin: the old file has another format or lattice: its records are not kept")
+        return {}
+    n, at, out = struct.unpack_from("<I", data, 4)[0], 12, {}
+    for _ in range(n):
+        start = at
+        ln = struct.unpack_from("<H", data, at)[0]
+        name = data[at + 2:at + 2 + ln].decode()
+        sizes = struct.unpack_from("<6I", data, at + 2 + ln)
+        at += 2 + ln + 24 + sum(sizes[2:])
+        out[name] = data[start:at]
+    if at != len(data):
+        log("coll.bin: the old file does not parse to its end: its records are not kept")
+        return {}
+    return out
 
 
 _touch = None
@@ -951,7 +996,8 @@ def web_mesh(src, dist=0.0, xfs=(), coll_on=True, err=None):
     after = count(dm)
     coll, n_exact = None, 0
     if coll_on:
-        coll, n_exact = touch_collision(src, simplified(src, max(ctol, tol), bare=True), xfs, max(ctol, tol))
+        csrc = coll_src(src)
+        coll, n_exact = touch_collision(csrc, simplified(csrc, max(ctol, tol), bare=True), xfs, max(ctol, tol))
     after_c = count(coll)
     # the Mac mesh draws and collides with the same triangles: keep it when the copy would save little
     if COLL_DATA:
@@ -1331,7 +1377,7 @@ def settings_key():
     global _settings
     if _settings is None:
         h = hashlib.sha1()
-        for f in (read, write, simplified, no_lightmap_uvs, copy_of, _varint, bfs_order, coll_record, no_cooked_collision,
+        for f in (read, write, simplified, coll_src, no_lightmap_uvs, copy_of, _varint, bfs_order, coll_record, no_cooked_collision,
                   exact_of, data_clone, touch_region, _key, _out, feet_columns, _band, classify, keep_only,
                   touch_collision, count, web_mesh, cached_web_mesh, region_key, deviation, to_count, drawn_copy,
                   _append, _copy, to_tolerance, eye_key, _bounds, piece_near, pieces, piece_copy, _eye_bounds,
@@ -1400,7 +1446,8 @@ def cached_web_mesh(src, dist, xfs, coll_on, err=None):
     held = any(k in name for k in KEEP + EXACT_COLL)
     if not CACHE_ON:
         return web_mesh(src, dist, xfs, coll_on, err)
-    e = {"src": pkg_hash(path), "set": settings_key(), "use": _sha(dist, sorted(_xf(x) for x in xfs), coll_on, held, err,
+    twin = coll_src(src)
+    e = {"src": pkg_hash(path) if twin is src else _sha(pkg_hash(path), pkg_hash(twin.get_path_name())), "set": settings_key(), "use": _sha(dist, sorted(_xf(x) for x in xfs), coll_on, held, err,
                                                                  eye_key(path), any(k in name for k in OLD_COPY)),
          "region": region_key(src, xfs) if coll_on and not held else None}
     old, why = CACHE_OLD.get(path), None
