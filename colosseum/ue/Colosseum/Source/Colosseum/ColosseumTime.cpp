@@ -133,6 +133,21 @@ void AColosseumTime::BeginPlay()
 	}
 	Copier = FSceneViewExtensions::NewExtension<FFrameCopy>();
 	ApplyVisibility();
+#if PLATFORM_WASM
+	// The browser renderer has no Lumen GI and no sky occlusion, so the blue sky light reached every interior
+	// unshadowed and the corridors, stairs and doorways looked flat and blue next to the Mac. A warm tint on the sky light
+	// (look sample A, load33, chosen by the user on 2026-12-22) takes most of the blue out indoors and leaves the
+	// outdoors almost unchanged. The one sky light is in the persistent map (Web/Maps/Colosseum), not in a state's level,
+	// so it is already here and the ruin, loaded later, gets the tint too.
+	for (TActorIterator<ASkyLight> It(GetWorld()); It; ++It)
+	{
+		if (USkyLightComponent* Sky = It->GetLightComponent())
+		{
+			Sky->SetLightColor(FLinearColor(1.0f, 0.80f, 0.62f));
+			UE_LOG(LogTemp, Display, TEXT("Colosseum: sky light %s tinted %s"), *It->GetName(), *Sky->GetLightColor().ToString());
+		}
+	}
+#endif
 #if !UE_BUILD_SHIPPING
 	ApplyLookSamples();
 #endif
