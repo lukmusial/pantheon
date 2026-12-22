@@ -384,7 +384,9 @@ def porticoes(g, w, hp):
         box(ent, g, u0, u1, NORTH_BACK - .3, NORTH_BACK, ze, zt - .6)                               # architrave on the wall
         vf, vb = NORTH_ROW - half - 1.6 * k * 1.0, NORTH_BACK
         zf, zb = zt, zt + (vb - vf) * tan
-        along_u(roof, g, u0, u1, [(vf, zf - .25), (vf, zf), (vb, zb), (vb, zb - .25)])
+        # at the east end (by the corner stairs' landings) the roof stands 3 cm past the entablature's end, and the end
+        # walls 2 cm short of it: flush, their end faces flickered against each other (flick37)
+        along_u(roof, g, u0, u1 + (.03 if u1 == ends else 0.0), [(vf, zf - .25), (vf, zf), (vb, zb), (vb, zb - .25)])
         rolls(roof, g, u0, u1, (vf, zf), (vb, zb), .62)
         box(ent, g, u0, u1, NORTH_ROW - half, NORTH_BACK - .3, zt - .6, zt - .3)                    # ceiling
     # The east ends of both porticoes stop 1.5 m short of the platform's east parapet, so that the corner stairs'
@@ -393,8 +395,8 @@ def porticoes(g, w, hp):
     walk_u = hu - .5                                                    # the parapet's inner face
     box(walls, g, -ends - 1.2, ends, NORTH_BACK, NORTH_BACK + 1.2, hp - .3, zt + (NORTH_BACK - NORTH_ROW + half + 1.6 * k) * tan + .5)
     box(walls, g, -ends - 1.2, -ends, NORTH_ROW - 1.1, NORTH_BACK, z0, zt + 1.0)                    # end walls
-    box(walls, g, ends - 1.2, ends, NORTH_ROW - 1.1, NORTH_BACK + 1.2, z0, zt + 1.0)
-    run(ent, g, (-ends - 1.2, NORTH_BACK + 1.2), (ends, NORTH_BACK + 1.2), zt + 2.2, CORNICE_SMALL, (0, 1))
+    box(walls, g, ends - 1.2, ends - .02, NORTH_ROW - 1.1, NORTH_BACK, z0, zt + 1.0)
+    run(ent, g, (-ends - 1.2, NORTH_BACK + 1.2), (ends + .02, NORTH_BACK + 1.2), zt + 2.2, CORNICE_SMALL, (0, 1))
     box(floor, g, ends + 1.2, walk_u, NORTH_ROW - 1.1, NORTH_BACK + 1.2, hp - .3, z0)              # the way past the end
     box(floor, g, ends + 1.2, walk_u, NORTH_ROW - 1.6, NORTH_ROW - 1.1, hp - .3, hp + .3)
     box(floor, g, ends, walk_u, NORTH_BACK + 1.2, NORTH_BACK + 1.6, hp - .3, hp + .3)
@@ -413,12 +415,12 @@ def porticoes(g, w, hp):
         box(ent, g, u0, u1, vo + half, vi - half, zt - .6, zt - .3)                                 # ceiling
         for vf in (vi + half + 1.6 * k, vo - half - 1.6 * k):
             zr = zt + abs(vf - ridge_v) * tan
-            along_u(roof, g, u0, u1, [(vf, zt - .25), (vf, zt), (ridge_v, zr), (ridge_v, zr - .25)])
+            along_u(roof, g, u0, u1 + (.03 if u1 == ends else 0.0), [(vf, zt - .25), (vf, zt), (ridge_v, zr), (ridge_v, zr - .25)])
             rolls(roof, g, u0, u1, (vf, zt), (ridge_v, zr), .62)
         zr = zt + abs(vi + half + 1.6 * k - ridge_v) * tan
-        along_u(roof, g, u0, u1, [(ridge_v + .22 * math.cos(TAU * i / 8), zr + .22 * math.sin(TAU * i / 8)) for i in range(8)])
+        along_u(roof, g, u0, u1 + (.03 if u1 == ends else 0.0), [(ridge_v + .22 * math.cos(TAU * i / 8), zr + .22 * math.sin(TAU * i / 8)) for i in range(8)])
     box(walls, g, -ends - 1.2, -ends, SOUTH_EDGE, vi + 1.1, z0, zt + 1.0)                            # end walls
-    box(walls, g, ends - 1.2, ends, SOUTH_EDGE, vi + 1.1, z0, zt + 1.0)
+    box(walls, g, ends - 1.2, ends - .02, SOUTH_EDGE, vi + 1.1, z0, zt + 1.0)
     box(floor, g, ends + 1.2, walk_u, SOUTH_EDGE, vi + 1.1, hp - .3, z0)                           # the way past the end
     box(floor, g, ends + 1.2, walk_u, vi + 1.1, vi + 1.6, hp - .3, hp + .3)
     box(floor, g, ends, walk_u, SOUTH_EDGE - .4, SOUTH_EDGE, hp - .3, hp + .3)
@@ -542,16 +544,18 @@ def temple(g, d, hp):
         box(trim, g, x, x + su * .55, -DOOR_W / 2 - 1.6, DOOR_W / 2 + 1.6, zs + DOOR_H + 1.0, zs + DOOR_H + 1.6)
     for sv in (-1, 1):                                       # a cornice along the top of the long walls
         run(trim, g, (-ANTA_U, sv * ho), (ANTA_U, sv * ho), ze - .5, [(-.3, 0), (.1, 0), (.25, .25), (.4, .5), (-.3, .5)], (0, sv))
-    # the bronze doors stand open, each leaf turned in against the cella's side of the front wall (a day of games:
-    # the temple open; reference/circulation.md)
+    # the bronze doors stand closed in the doorway (user, 2026-12-22: the cellae stay shut; the pronaos, the corner
+    # stairs and the porticoes stay open to the visitor; reference/circulation.md)
     doors = mesh("VenusRomaDoors", "Bronze", joints=False)
-    leaf = DOOR_W / 2
     for su in (-1, 1):
+        x = su * (fi + .6)
+        box(doors, g, x, x + su * .25, -DOOR_W / 2, DOOR_W / 2, zs, zs + DOOR_H)
         for vv in (-1, 1):
-            box(doors, g, su * fi, su * (fi - leaf), vv * leaf, vv * (leaf - .25), zs, zs + DOOR_H)
             for j in range(4):
+                v0 = vv * .4
+                v1 = vv * (DOOR_W / 2 - .4)
                 za = zs + .8 + j * (DOOR_H - 1.2) / 4
-                box(doors, g, su * (fi - .4), su * (fi - leaf + .4), vv * (leaf - .25), vv * (leaf - .33), za, za + (DOOR_H - 1.2) / 4 - .5)
+                box(doors, g, x + su * .25, x + su * .33, v0, v1, za, za + (DOOR_H - 1.2) / 4 - .5)
 
     # Entablature all round, the beams over the pronaos, the ceiling, dentils and modillions
     ent = mesh("VenusRomaEntablature", "Marble", joints=False)

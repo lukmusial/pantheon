@@ -1,7 +1,12 @@
 #include "ColosseumCrowd.h"
 
+#include "GroomAsset.h"
+#include "GroomComponent.h"
+
 #include "Camera/PlayerCameraManager.h"
 #include "Components/InstancedStaticMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMeshSocket.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/Texture.h"
 #include "Engine/World.h"
@@ -11,10 +16,17 @@
 #include "GameFramework/PlayerController.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
+#include "HAL/IConsoleManager.h"
 #include "Misc/CommandLine.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
+
+// crowd38 face test (-ColosseumCrowdFaceTest), registered at load so a view file's first "exec" lines find them
+static TAutoConsoleVariable<int32> CVarCrowdFaces(TEXT("Colosseum.CrowdFaces"), -1,
+	TEXT("crowd38 face test (-ColosseumCrowdFaceTest): 0 the figures' own heads, 1 grooms, 2 MetaHuman heads; -1 the command line's"));
+static TAutoConsoleVariable<int32> CVarCrowdFig(TEXT("Colosseum.CrowdFig"), -1,
+	TEXT("crowd38 face test (-ColosseumCrowdFaceTest): every near seat given this figure number; -1 their own"));
 
 namespace
 {
@@ -267,22 +279,25 @@ void AColosseumCrowd::BeginPlay()
 	// How the full look's audience really sits (tools/crowd_places.py): per seat a shift along the row and fore and
 	// aft (cm), a turn (degrees) and whether the place is empty. -ColosseumCrowdGrid: everyone on his grid place.
 	// Since 2026-12-18 also the drop of the tread under the feet (m), worked out there for each place (the front row
-	// of the first tier stands on the podium's step, 0.60 m down); a file without it takes the drop by tier.
+	// of the first tier stands on the podium's step, 0.60 m down); a file without it takes the drop by tier. Since
+	// 2026-12-22 also the lift (m): how far the figure sits above its place's height (the senators on the podium's
+	// bisellia, 0.44 m); a file without it lifts no one.
 	struct FPlace
 	{
-		float Along, Fore, Turn, Empty, Drop;
+		float Along, Fore, Turn, Empty, Drop, Lift;
 	};
 	TArray<uint8> PlaceBytes;
 	const uint8* PlacesOf = nullptr;
 	int32 PlaceStride = 0;
 	if (bFull && !FParse::Param(FCommandLine::Get(), TEXT("ColosseumCrowdGrid")) && File == TEXT("seats.bin")
 #if PLATFORM_WASM
-		&& ((LoadWebRecords(PlaceBytes, TEXT("crowd_places.bin"), 20) && PlaceBytes.Num() == Seats * 20)
+		&& ((LoadWebRecords(PlaceBytes, TEXT("crowd_places.bin"), 24) && PlaceBytes.Num() == Seats * 24)
+			|| (LoadWebRecords(PlaceBytes, TEXT("crowd_places.bin"), 20) && PlaceBytes.Num() == Seats * 20)
 			|| FFileHelper::LoadFileToArray(PlaceBytes, *(FPaths::ProjectContentDir() / TEXT("Data") / TEXT("crowd_places.bin")), FILEREAD_Silent))
 #else
 		&& FFileHelper::LoadFileToArray(PlaceBytes, *(FPaths::ProjectContentDir() / TEXT("Data") / TEXT("crowd_places.bin")), FILEREAD_Silent)
 #endif
-		&& (PlaceBytes.Num() == Seats * 20 || PlaceBytes.Num() == Seats * 16))
+		&& (PlaceBytes.Num() == Seats * 24 || PlaceBytes.Num() == Seats * 20 || PlaceBytes.Num() == Seats * 16))
 	{
 		PlacesOf = PlaceBytes.GetData();
 		PlaceStride = PlaceBytes.Num() / Seats;
@@ -319,9 +334,10 @@ void AColosseumCrowd::BeginPlay()
 			bMirror = Class > 2 && FMath::Frac(S.Random * 5.37f + 0.11f) > 0.5f;
 			if (PlacesOf)
 			{
-				FPlace P{0.0f, 0.0f, 0.0f, 0.0f, Drop};
+				FPlace P{0.0f, 0.0f, 0.0f, 0.0f, Drop, 0.0f};
 				FMemory::Memcpy(&P, PlacesOf + i * PlaceStride, PlaceStride);
 				Drop = P.Drop;
+				Pos.Z += P.Lift * 100.0f;
 				if (P.Empty > 0.5f)
 				{
 					continue;                    // an empty place, at every quality
@@ -475,8 +491,56 @@ void AColosseumCrowd::BuildNearOld()
 
 void AColosseumCrowd::BuildNearFull(UMaterialInterface* Base)
 {
+	// the skin's fine relief and the heads at full detail (tools/crowd_heads.py), for the front rows' faces at a metre or
+	// two and through the zoom; the Mac only (the web's paks leave them out: WasmPakFileRules.ini), and
+	// -ColosseumCrowdPlainHeads: not, to compare
+#if PLATFORM_WASM
+	const bool bHeads = false;
+#else
+	const bool bHeads = !FParse::Param(FCommandLine::Get(), TEXT("ColosseumCrowdPlainHeads"));
+#endif
+	UTexture* Detail = bHeads ? LoadObject<UTexture>(nullptr, TEXT("/Game/Runtime/Crowd/skin_detail.skin_detail"), nullptr, LOAD_NoWarn | LOAD_Quiet) : nullptr;
+	bool bFaceTest = false;
+#if !PLATFORM_WASM
+	// strand grooms on the nearest seats by default on the Mac (the user's option 2, 2026-12-22; -ColosseumCrowdNoGrooms
+	// without); MetaHuman heads only with -ColosseumCrowdMHHeads, and their assets are not cooked (DefaultGame.ini)
+	bGrooms = !FParse::Param(FCommandLine::Get(), TEXT("ColosseumCrowdNoGrooms"));
+	bMHHeads = FParse::Param(FCommandLine::Get(), TEXT("ColosseumCrowdMHHeads"));
+	bFaceTest = FParse::Param(FCommandLine::Get(), TEXT("ColosseumCrowdFaceTest"));
+	bGrooms = bGrooms || bMHHeads;
+#endif
+	FigureGrooms.Init(nullptr, FigureNumber.Num());
+	FigureGroomsPlain.Init(nullptr, FigureNumber.Num());
+	FigureGroomsMH.Init(nullptr, FigureNumber.Num());
+	FigureHeads.Init(nullptr, FigureNumber.Num());
 	for (int32 f = 0; f < FigureNumber.Num(); ++f)
 	{
+		FVector CutP(0.0, 0.0, 1.0e6), CutN(0.0, 0.0, 1.0);
+		if (bGrooms || bFaceTest)
+		{
+			FigureGroomsPlain[f] = LoadObject<UGroomAsset>(nullptr, *FString::Printf(TEXT("/Game/Runtime/Grooms/GR_Fig%02d.GR_Fig%02d"), FigureNumber[f], FigureNumber[f]),
+				nullptr, LOAD_NoWarn | LOAD_Quiet);
+		}
+		if (bMHHeads || bFaceTest)
+		{
+			const int32 Nf = FigureNumber[f];
+			FigureGroomsMH[f] = LoadObject<UGroomAsset>(nullptr, *FString::Printf(TEXT("/Game/Runtime/MHHeads/GR_MHFig%02d.GR_MHFig%02d"), Nf, Nf), nullptr, LOAD_NoWarn | LOAD_Quiet);
+			FigureHeads[f] = LoadObject<UStaticMesh>(nullptr, *FString::Printf(TEXT("/Game/Runtime/MHHeads/SM_Fig%02d_MH.SM_Fig%02d_MH"), Nf, Nf), nullptr, LOAD_NoWarn | LOAD_Quiet);
+			const UStaticMeshSocket* SP = FigureHeads[f] ? FigureHeads[f]->FindSocket(TEXT("Cut")) : nullptr;
+			const UStaticMeshSocket* SN = FigureHeads[f] ? FigureHeads[f]->FindSocket(TEXT("CutN")) : nullptr;
+			if (SP && SN)
+			{
+				CutP = SP->RelativeLocation;
+				CutN = (SN->RelativeLocation - SP->RelativeLocation).GetSafeNormal();
+			}
+			else
+			{
+				FigureHeads[f] = nullptr;
+			}
+		}
+		FigureGrooms[f] = bMHHeads ? FigureGroomsMH[f] : FigureGroomsPlain[f];
+		const FString HeadName = FString::Printf(TEXT("/Game/Runtime/Crowd/Fig%02d_H.Fig%02d_H"), FigureNumber[f], FigureNumber[f]);
+		UTexture* Head = bHeads ? LoadObject<UTexture>(nullptr, *HeadName, nullptr, LOAD_NoWarn | LOAD_Quiet) : nullptr;
 		for (int32 State = 0; State < 2; ++State)
 		{
 			const FString Name = FString::Printf(TEXT("/Game/Runtime/Crowd/Fig%02d_%d"), FigureNumber[f], State);
@@ -500,9 +564,21 @@ void AColosseumCrowd::BuildNearFull(UMaterialInterface* Base)
 			}
 			UMaterialInstanceDynamic* M = UMaterialInstanceDynamic::Create(Base, this);
 			M->SetTextureParameterValue(TEXT("Colour"), Colour);
+			M->SetVectorParameterValue(TEXT("CutP"), FLinearColor(CutP));
+			M->SetVectorParameterValue(TEXT("CutN"), FLinearColor(CutN));
 			if (Normal)
 			{
 				M->SetTextureParameterValue(TEXT("Normal"), Normal);
+			}
+			if (Head)
+			{
+				M->SetTextureParameterValue(TEXT("Head"), Head);
+				M->SetScalarParameterValue(TEXT("HeadOn"), 1.0f);
+			}
+			if (Detail)
+			{
+				M->SetTextureParameterValue(TEXT("SkinDetail"), Detail);
+				M->SetScalarParameterValue(TEXT("DetailOn"), 1.0f);
 			}
 			M->SetScalarParameterValue(TEXT("State"), State);
 			M->SetScalarParameterValue(TEXT("Solid"), Solid);
@@ -512,6 +588,19 @@ void AColosseumCrowd::BuildNearFull(UMaterialInterface* Base)
 			C->SetCastShadow(!FParse::Param(FCommandLine::Get(), TEXT("ColosseumCrowdNoShadow")));
 			C->RegisterComponent();
 			NearKinds.Add(C);
+		}
+	}
+	FigureRestKind.Init(-1, FigureNumber.Num());
+	for (int32 f = 0; f < FigureNumber.Num() && (bMHHeads || bFaceTest); ++f)
+	{
+		UStaticMesh* Draped = LoadObject<UStaticMesh>(nullptr, *FString::Printf(TEXT("/Game/Runtime/MHHeads/SM_Fig%02d_Rest.SM_Fig%02d_Rest"),
+			FigureNumber[f], FigureNumber[f]), nullptr, LOAD_NoWarn | LOAD_Quiet);
+		if (Draped && FigureHeads[f] && NearMaterials.IsValidIndex(f * 2))
+		{
+			UInstancedStaticMeshComponent* C = NearComponent(this, Draped, NearMaterials[f * 2]);
+			C->SetCastShadow(!FParse::Param(FCommandLine::Get(), TEXT("ColosseumCrowdNoShadow")));
+			C->RegisterComponent();
+			FigureRestKind[f] = NearKinds.Add(C);
 		}
 	}
 }
@@ -525,6 +614,20 @@ void AColosseumCrowd::ApplyVisibility()
 	for (UInstancedStaticMeshComponent* C : NearKinds)
 	{
 		C->SetVisibility(bShown);
+	}
+	for (const TPair<int32, TObjectPtr<UGroomComponent>>& G : GroomShown)
+	{
+		if (G.Value)
+		{
+			G.Value->SetVisibility(bShown);
+		}
+	}
+	for (const TPair<int32, TObjectPtr<UStaticMeshComponent>>& H : HeadShown)
+	{
+		if (H.Value)
+		{
+			H.Value->SetVisibility(bShown);
+		}
 	}
 }
 
@@ -777,6 +880,7 @@ void AColosseumCrowd::UpdateNear(float DeltaSeconds)
 	// the weight given here (crowd_look.py: RISE_HLSL, SWAP_HLSL).
 	const int32 Total = AllSeats.Num();
 	TArray<TPair<int32, float>> Shown;
+	TArray<float> Cheers;
 	for (const TPair<float, int32>& F : Found)
 	{
 		const FNearSeat& S = AllSeats[F.Value];
@@ -793,18 +897,87 @@ void AColosseumCrowd::UpdateNear(float DeltaSeconds)
 		if (bFull)
 		{
 			Cheer = FMath::RoundToFloat(Cheer * 64.0f) / 64.0f;
+			Cheers.Add(Cheer);
 			Rest = S.Kind * 2;
 			Up = S.Kind * 2 + 1;
 		}
 		// the full look: both meshes around the swap between them (cheer 0.5, crowd_look.py: SWAP_HLSL)
 		if (Cheer < (bFull ? 0.62f : 0.99f))
 		{
-			Shown.Emplace(Rest * Total + F.Value, 1.0f - Cheer);
+			const float* Ease = GroomEase.Find(F.Value);
+			// with the MetaHuman head shown, a veiled figure's rest mesh with the veil draped onto it
+			const int32 RestK = (bFull && bMHHeads && Ease && *Ease >= 1.0f && FigureRestKind.IsValidIndex(S.Kind) && FigureRestKind[S.Kind] >= 0)
+				? FigureRestKind[S.Kind] : Rest;
+			Shown.Emplace(RestK * Total + F.Value, 1.0f - Cheer + (Ease ? *Ease + (bMHHeads ? 2.0f : 0.0f) : 0.0f));
 		}
 		if (Cheer > (bFull ? 0.38f : 0.01f))
 		{
 			Shown.Emplace(Up * Total + F.Value, Cheer);
 		}
+	}
+#if !PLATFORM_WASM
+	// Colosseum.CrowdFaces (with -ColosseumCrowdFaceTest): a switch drops every groom and head shown, and they ease in again
+	const int32 Mode = CVarCrowdFaces.GetValueOnGameThread();
+	// Colosseum.CrowdFig <NN> (with -ColosseumCrowdFaceTest): every near seat given figure NN (stills of one figure's
+	// head and veil; -1 each seat its own again)
+	const int32 Fig = CVarCrowdFig.GetValueOnGameThread();
+	bool bRefaces = false;
+	static const bool bFaceTestRun = FParse::Param(FCommandLine::Get(), TEXT("ColosseumCrowdFaceTest"));
+	if (bFaceTestRun && Fig != ForcedFig && AllSeats.Num() > 0)
+	{
+		if (KindOwn.Num() != AllSeats.Num())
+		{
+			KindOwn.SetNum(AllSeats.Num());
+			for (int32 i = 0; i < AllSeats.Num(); ++i)
+			{
+				KindOwn[i] = AllSeats[i].Kind;
+			}
+		}
+		const int32 Want = FigureNumber.IndexOfByKey(Fig);
+		for (int32 i = 0; i < AllSeats.Num(); ++i)
+		{
+			AllSeats[i].Kind = Want != INDEX_NONE ? Want : KindOwn[i];
+		}
+		ForcedFig = Fig;
+		bRefaces = true;
+	}
+	if ((Mode >= 0 && Mode != FaceMode) || bRefaces)
+	{
+		if (Mode >= 0)
+		{
+			FaceMode = Mode;
+		}
+		for (auto& G : GroomShown)
+		{
+			if (G.Value)
+			{
+				G.Value->DestroyComponent();
+			}
+		}
+		for (auto& H : HeadShown)
+		{
+			if (H.Value)
+			{
+				H.Value->DestroyComponent();
+			}
+		}
+		GroomShown.Reset();
+		HeadShown.Reset();
+		GroomEase.Reset();
+		if (Mode >= 0)
+		{
+			bGrooms = Mode >= 1;
+			bMHHeads = Mode == 2;
+		}
+		for (int32 f = 0; f < FigureGrooms.Num(); ++f)
+		{
+			FigureGrooms[f] = bMHHeads ? FigureGroomsMH[f] : FigureGroomsPlain[f];
+		}
+	}
+#endif
+	if (bGrooms && bFull)
+	{
+		UpdateGrooms(Found, Cheers, DeltaSeconds);
 	}
 	Shown.Sort([](const TPair<int32, float>& A, const TPair<int32, float>& B) { return A.Key < B.Key; });
 	if (Shown == NearShown)
@@ -871,6 +1044,116 @@ void AColosseumCrowd::UpdateNear(float DeltaSeconds)
 		}
 		C->MarkRenderStateDirty();
 	}
+}
+
+void AColosseumCrowd::UpdateGrooms(const TArray<TPair<float, int32>>& Found, const TArray<float>& Cheers, float DeltaSeconds)
+{
+	// the nearest figures at rest that have a groom, within reach
+	TSet<int32> Wanted;
+	for (int32 i = 0; i < Found.Num() && Wanted.Num() < MaxGroomed; ++i)
+	{
+		const FNearSeat& S = AllSeats[Found[i].Value];
+		if (Found[i].Key < GroomReach && Cheers.IsValidIndex(i) && Cheers[i] <= 0.0f && FigureGrooms.IsValidIndex(S.Kind) && FigureGrooms[S.Kind]
+			&& (!bMHHeads || FigureHeads[S.Kind]))
+		{
+			Wanted.Add(Found[i].Value);
+		}
+	}
+	const float Step = DeltaSeconds / GroomEaseTime;
+	for (int32 Seat : Wanted)
+	{
+		float& E = GroomEase.FindOrAdd(Seat, 0.0f);
+		E = FMath::Min(E + Step, 1.0f);
+	}
+	for (auto It = GroomEase.CreateIterator(); It; ++It)
+	{
+		if (!Wanted.Contains(It.Key()))
+		{
+			It.Value() -= Step;
+			if (It.Value() <= 0.0f)
+			{
+				It.RemoveCurrent();
+			}
+		}
+	}
+	// a groom shows once its figure is still (ease 1, where the material drops the texture's beard and brows)
+	for (auto It = GroomShown.CreateIterator(); It; ++It)
+	{
+		const float* E = GroomEase.Find(It.Key());
+		if (!Wanted.Contains(It.Key()) || !E || *E < 1.0f)
+		{
+			if (It.Value())
+			{
+				It.Value()->DestroyComponent();
+			}
+			TObjectPtr<UStaticMeshComponent> HeadComp;
+			if (HeadShown.RemoveAndCopyValue(It.Key(), HeadComp) && HeadComp)
+			{
+				HeadComp->DestroyComponent();
+			}
+			It.RemoveCurrent();
+		}
+	}
+	for (int32 Seat : Wanted)
+	{
+		if (GroomEase.FindRef(Seat) < 1.0f || GroomShown.Contains(Seat))
+		{
+			continue;
+		}
+		const FNearSeat& S = AllSeats[Seat];
+		UGroomComponent* G = NewObject<UGroomComponent>(this);
+		G->SetupAttachment(GetRootComponent());
+		G->SetMobility(EComponentMobility::Movable);
+		G->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		G->SetWorldTransform(FTransform(FRotator(0.0f, S.Yaw, 0.0f), S.Pos, FVector(S.Size, S.bMirror ? -S.Size : S.Size, S.Size)));
+		G->SetGroomAsset(FigureGrooms[S.Kind]);
+		GroomColour(G, S.Random);
+		G->SetVisibility(bShown);
+		G->RegisterComponent();
+		GroomShown.Add(Seat, G);
+		if (bMHHeads && FigureHeads[S.Kind])
+		{
+			UStaticMeshComponent* H = NewObject<UStaticMeshComponent>(this);
+			H->SetupAttachment(GetRootComponent());
+			H->SetMobility(EComponentMobility::Movable);
+			H->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			H->SetStaticMesh(FigureHeads[S.Kind]);
+			H->SetWorldTransform(G->GetComponentTransform());
+			H->SetVisibility(bShown);
+			H->RegisterComponent();
+			HeadShown.Add(Seat, H);
+		}
+	}
+}
+
+// The groom's colour is the seat's own hair tone (crowd_look.py near_material: hairTone, by h5 = frac(Rnd * 71.9 +
+// 0.31); the same bands as MetaHuman melanin and redness), so beard, brows and the MetaHuman hair match the hair the
+// figure shows from further off; grey as the seat's grey tones, otherwise a little by the figure's age (the groom
+// material's own WhiteAmount: ue/scripts/crowd_grooms.py hair_colour)
+void AColosseumCrowd::GroomColour(UGroomComponent* G, float Random)
+{
+	const float H5 = FMath::Frac(Random * 71.9f + 0.31f);
+	float Melanin = 0.98f, Redness = 0.15f, Grey = 0.0f;
+	if (H5 < 0.26f) { Melanin = 0.98f; Redness = 0.15f; }                  // black
+	else if (H5 < 0.56f) { Melanin = 0.93f; Redness = 0.30f; }             // dark brown
+	else if (H5 < 0.76f) { Melanin = 0.76f; Redness = 0.35f; }             // brown
+	else if (H5 < 0.85f) { Melanin = 0.55f; Redness = 0.40f; }             // light brown
+	// (grey: the strands' own melanin light too, or the share of grey strands read as a near-black beard under a grey
+	// head of hair, the podium's 1 m zoom, 2026-12-22)
+	else if (H5 < 0.93f) { Melanin = 0.45f; Redness = 0.10f; Grey = 0.75f; }   // grey
+	else if (H5 < 0.96f) { Melanin = 0.25f; Redness = 0.05f; Grey = 0.95f; }   // light grey
+	else { Melanin = 0.70f; Redness = 0.85f; }                             // auburn
+	UMaterialInstanceDynamic* M = G->CreateDynamicMaterialInstance(0);
+	if (!M)
+	{
+		return;
+	}
+	// (MetaHuman's unified hair material, ue/scripts/emperor.py hair_instance)
+	float Age = 0.0f;
+	M->GetScalarParameterValue(FHashedMaterialParameterInfo(TEXT("Gray Hair Amount")), Age);
+	M->SetScalarParameterValue(TEXT("Melanin"), Melanin);
+	M->SetScalarParameterValue(TEXT("Redness"), Redness);
+	M->SetScalarParameterValue(TEXT("Gray Hair Amount"), FMath::Max(Grey, Age * 0.35f));
 }
 
 void AColosseumCrowd::UpdateKept(const FVector& Camera, float Scale, float MeshFade, float DeltaSeconds)

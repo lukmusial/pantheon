@@ -65,6 +65,9 @@ assets/emperor/
 assets/crowd/full/
 assets/crowd/mh/src/
 assets/crowd/mh/cast/
+# the velarium's crew, made from those figures by blender/sailors.py (placement.json by tools/sailors_place.py)
+assets/sailors/
+assets/crowd/grooms/
 
 # links into shared/assets (shared/README.md): the ambientCG sets both projects use, the campfire flipbook;
 # assets/textures/* also covers the links, which a pattern ending in / does not

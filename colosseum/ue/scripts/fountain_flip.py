@@ -56,76 +56,179 @@ def sset(sp, script, module, inp, t, value, emitter=EM):
 MAT = E("FLIP6_MAT", "thin")
 TCOL = tuple(float(x) for x in E("FLIP6_TCOL", "0.10,0.13,0.13").split(","))
 OPA = tuple(float(x) for x in E("FLIP6_OPA", "0.05,0.40").split(","))
+
+# ---- fount37: the recorded fall as a vertex-animation texture (AColosseumDesktopWater -FountainRecordVat): one
+# static mesh of unconnected triangle slots, UV0 = the corner's texel (column, row within a frame); the texture holds
+# each corner's local position (RGB, half float) and its octahedral normal (7+7 bits coded in the half float's bit
+# pattern, A) for every frame; custom primitive data 1 = the first texture row of the frame shown, 0 = LiveHide
+VAT_DELTA = """
+int x = (int)UV.x; int y = (int)(Row + UV.y);
+float4 t = Tex.Load(int3(x, y, 0));
+float3 rest = float3(UV.x * 0.01, UV.y * 0.01, (fmod(UV.x, 3.0) == 1.0) ? 0.01 : 0.0);
+return t.xyz - rest;
+"""
+VAT_NORMAL = """
+int x = (int)UV.x; int y = (int)(Row + UV.y);
+float a = Tex.Load(int3(x, y, 0)).w;
+uint bits = f32tof16(a);
+uint code = ((bits >> 10) - 1u) * 1024u + (bits & 1023u);
+float2 o = float2((float)(code >> 7), (float)(code & 127u)) / 127.0 * 2.0 - 1.0;
+float3 n = float3(o.x, o.y, 1.0 - abs(o.x) - abs(o.y));
+if (n.z < 0.0)
+{
+    float nx = (1.0 - abs(n.y)) * (n.x >= 0.0 ? 1.0 : -1.0);
+    float ny = (1.0 - abs(n.x)) * (n.y >= 0.0 ? 1.0 : -1.0);
+    n.x = nx; n.y = ny;
+}
+return normalize(n);
+"""
+def add_vat(m):
+    for k, v in (("tangent_space_normal", False), ("used_with_niagara_mesh_particles", False), ("used_with_niagara_sprites", False)):
+        try: m.set_editor_property(k, v)
+        except Exception as ex: w("vat %s FAIL %s" % (k, ex))
+    tex = MEL.create_material_expression(m, unreal.MaterialExpressionTextureObjectParameter, -1500, 1000)
+    tex.set_editor_property("parameter_name", "VAT")
+    try: tex.set_editor_property("sampler_type", unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR)
+    except Exception as ex: w("vat sampler FAIL %s" % ex)
+    # the recorded texture as the default once it exists (the engine's default texture is sRGB: the linear sampler
+    # would not compile with it until then)
+    vt = E("FLIP6_VAT_TEX", SAM + "/T_FlipFallHQ")
+    if A.does_asset_exist(vt):
+        tex.set_editor_property("texture", unreal.load_asset(vt)); w("vat default texture %s" % vt)
+    uv = MEL.create_material_expression(m, unreal.MaterialExpressionTextureCoordinate, -1500, 1100)
+    row = MEL.create_material_expression(m, unreal.MaterialExpressionScalarParameter, -1500, 1200)
+    for k, v in (("parameter_name", "VatRow"), ("default_value", 0.0), ("use_custom_primitive_data", True), ("primitive_data_index", 1)):
+        row.set_editor_property(k, v)
+    def custom(code, y):
+        c = MEL.create_material_expression(m, unreal.MaterialExpressionCustom, -1200, y)
+        c.set_editor_property("code", code)
+        c.set_editor_property("output_type", unreal.CustomMaterialOutputType.CMOT_FLOAT3)
+        ins = []
+        for n in ("Tex", "UV", "Row"):
+            ci = unreal.CustomInput(); ci.set_editor_property("input_name", n); ins.append(ci)
+        c.set_editor_property("inputs", ins)
+        for n, src in (("Tex", tex), ("UV", uv), ("Row", row)):
+            MEL.connect_material_expressions(src, "", c, n)
+        return c
+    def to_world(src, y):
+        t = MEL.create_material_expression(m, unreal.MaterialExpressionTransform, -950, y)
+        t.set_editor_property("transform_source_type", unreal.MaterialVectorCoordTransformSource.TRANSFORMSOURCE_LOCAL)
+        t.set_editor_property("transform_type", unreal.MaterialVectorCoordTransform.TRANSFORM_WORLD)
+        MEL.connect_material_expressions(src, "", t, "")
+        return t
+    MEL.connect_material_property(to_world(custom(VAT_DELTA, 1000), 1000), "", MP.MP_WORLD_POSITION_OFFSET)
+    vi = MEL.create_material_expression(m, unreal.MaterialExpressionVertexInterpolator, -750, 1150)
+    MEL.connect_material_expressions(to_world(custom(VAT_NORMAL, 1150), 1150), "", vi, "")
+    side = MEL.create_material_expression(m, unreal.MaterialExpressionTwoSidedSign, -750, 1250)
+    nm = MEL.create_material_expression(m, unreal.MaterialExpressionMultiply, -550, 1200)
+    MEL.connect_material_expressions(vi, "", nm, "A"); MEL.connect_material_expressions(side, "", nm, "B")
+    MEL.connect_material_property(nm, "", MP.MP_NORMAL)
+    w("vat nodes added to %s" % m.get_path_name())
+
+def build_material(mp, vat=False):
+    # rebuilt in place (fount37): deleting it would leave NS_FlipFall's renderer pointing at nothing when only the material
+    # is rebuilt (FLIP6_ONLY=material)
+    if A.does_asset_exist(mp):
+        m = unreal.load_asset(mp); MEL.delete_all_material_expressions(m)
+    else:
+        m = AT.create_asset(mp.rsplit("/", 1)[1], SAM, unreal.Material, unreal.MaterialFactoryNew())
+    for k in ("used_with_niagara_mesh_particles", "used_with_niagara_sprites"):
+        m.set_editor_property(k, not vat)
+    def k3(rgb, x, y):
+        c = MEL.create_material_expression(m, unreal.MaterialExpressionConstant3Vector, x, y)
+        c.set_editor_property("constant", unreal.LinearColor(rgb[0], rgb[1], rgb[2], 1)); return c
+    def k1(v, x, y):
+        c = MEL.create_material_expression(m, unreal.MaterialExpressionConstant, x, y); c.set_editor_property("r", v); return c
+    def prop(k, v):
+        try: m.set_editor_property(k, v); w("mat %s = %s" % (k, v))
+        except Exception as ex: w("mat %s FAIL %s" % (k, ex))
+    if MAT == "thin":
+        prop("blend_mode", unreal.BlendMode.BLEND_TRANSLUCENT)
+        prop("shading_model", unreal.MaterialShadingModel.MSM_DEFAULT_LIT)
+        prop("two_sided", True)
+        def en(t, *names):
+            for n in names:
+                if hasattr(getattr(unreal, t, None), n): return getattr(getattr(unreal, t), n)
+            w("enum %s none of %s: %s" % (t, names, [x for x in dir(getattr(unreal, t, object)) if x.isupper()][:12])); return None
+        v = en("TranslucencyLightingMode", *E("FLIP6_TLM", "TLM_SURFACE_PER_PIXEL_LIGHTING,TLM_SURFACE_FORWARD_SHADING").split(","))
+        if v is not None: prop("translucency_lighting_mode", v)
+        v = en("RefractionMode", "RM_PIXEL_NORMAL_OFFSET")
+        if v is not None: prop("refraction_method", v)
+        MEL.connect_material_property(k3(TCOL, -500, 0), "", MP.MP_BASE_COLOR)
+        MEL.connect_material_property(k1(0.06, -500, 100), "", MP.MP_ROUGHNESS)
+        MEL.connect_material_property(k1(0.5, -500, 200), "", MP.MP_SPECULAR)
+        # the near band's fade (cm from the camera): full up to FADE0, gone by FADE1; the baked falls (fountain.py,
+        # M_FountainLiquid) fade in over the same span, so walking out the live falls are gone before they stop
+        cam = MEL.create_material_expression(m, unreal.MaterialExpressionCameraPositionWS, -1300, 600)
+        wp = MEL.create_material_expression(m, unreal.MaterialExpressionWorldPosition, -1300, 700)
+        dist = MEL.create_material_expression(m, unreal.MaterialExpressionDistance, -1100, 650)
+        MEL.connect_material_expressions(cam, "", dist, "A"); MEL.connect_material_expressions(wp, "", dist, "B")
+        F0, F1 = float(E("FLIP_FADE0", "2000")), float(E("FLIP_FADE1", "2350"))
+        ramp = MEL.create_material_expression(m, unreal.MaterialExpressionMultiply, -950, 650)
+        MEL.connect_material_expressions(dist, "", ramp, "A"); MEL.connect_material_expressions(k1(-1.0 / (F1 - F0), -1100, 750), "", ramp, "B")
+        ramp2 = MEL.create_material_expression(m, unreal.MaterialExpressionAdd, -800, 650)
+        MEL.connect_material_expressions(ramp, "", ramp2, "A"); MEL.connect_material_expressions(k1(F1 / (F1 - F0), -950, 750), "", ramp2, "B")
+        fade = MEL.create_material_expression(m, unreal.MaterialExpressionSaturate, -650, 650)
+        MEL.connect_material_expressions(ramp2, "", fade, "")
+        ior = MEL.create_material_expression(m, unreal.MaterialExpressionLinearInterpolate, -400, 300)
+        MEL.connect_material_expressions(k1(1.0, -650, 250), "", ior, "A")
+        MEL.connect_material_expressions(k1(float(E("FLIP6_IOR", "1.25")), -650, 300), "", ior, "B")
+        MEL.connect_material_expressions(fade, "", ior, "Alpha")
+        MEL.connect_material_property(ior, "", MP.MP_REFRACTION)
+        w("fade %.0f-%.0f cm" % (F0, F1))
+        fr = MEL.create_material_expression(m, unreal.MaterialExpressionFresnel, -700, 450)
+        fr.set_editor_property("exponent", 3.0); fr.set_editor_property("base_reflect_fraction", 0.04)
+        lp = MEL.create_material_expression(m, unreal.MaterialExpressionLinearInterpolate, -400, 450)
+        ok = [MEL.connect_material_expressions(k1(OPA[0], -700, 350), "", lp, "A"),
+              MEL.connect_material_expressions(k1(OPA[1], -700, 400), "", lp, "B"),
+              MEL.connect_material_expressions(fr, "", lp, "Alpha")]
+        op = MEL.create_material_expression(m, unreal.MaterialExpressionMultiply, -200, 450)
+        MEL.connect_material_expressions(lp, "", op, "A"); MEL.connect_material_expressions(fade, "", op, "B")
+        # fount37: the wedge's own fade as it hands over to its cache (AColosseumDesktopWater LiveHideIndex: custom
+        # primitive data 0 of the Niagara component, 0 shown, 1 gone)
+        hide = MEL.create_material_expression(m, unreal.MaterialExpressionScalarParameter, -650, 850)
+        for k, v in (("parameter_name", "LiveHide"), ("default_value", 0.0), ("use_custom_primitive_data", True), ("primitive_data_index", 0)):
+            hide.set_editor_property(k, v)
+        keep = MEL.create_material_expression(m, unreal.MaterialExpressionOneMinus, -450, 850)
+        MEL.connect_material_expressions(hide, "", keep, "")
+        op2 = MEL.create_material_expression(m, unreal.MaterialExpressionMultiply, -100, 500)
+        MEL.connect_material_expressions(op, "", op2, "A"); MEL.connect_material_expressions(keep, "", op2, "B")
+        # the bending fades with it: at full refraction a copy fading in (or out) bent the scene behind it at once, a pop
+        # at each end of the replay's seam
+        fk = MEL.create_material_expression(m, unreal.MaterialExpressionMultiply, -550, 350)
+        MEL.connect_material_expressions(fade, "", fk, "A"); MEL.connect_material_expressions(keep, "", fk, "B")
+        MEL.connect_material_expressions(fk, "", ior, "Alpha")
+        MEL.connect_material_property(op2, "", MP.MP_OPACITY)
+        w("thin opacity lerp %s %s" % (OPA, ok))
+    else:
+        m.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_SINGLE_LAYER_WATER)
+        MEL.connect_material_property(k3((0.03, 0.05, 0.05), -500, 0), "", MP.MP_BASE_COLOR)
+        MEL.connect_material_property(k1(0.035, -500, 100), "", MP.MP_ROUGHNESS)
+        MEL.connect_material_property(k1(0.5, -500, 200), "", MP.MP_SPECULAR)
+        MEL.connect_material_property(k1(1.33, -500, 300), "", MP.MP_REFRACTION)
+        out = MEL.create_material_expression(m, unreal.MaterialExpressionSingleLayerWaterMaterialOutput, 0, 500)
+        for pin, val, y in (("ScatteringCoefficients", SCAT, 450), ("AbsorptionCoefficients", ABSO, 550),
+                            ("ColorScaleBehindWater", (0.92, 0.96, 0.96), 650)):
+            w("slw pin %s %s" % (pin, MEL.connect_material_expressions(k3(val, -400, y), "", out, pin)))
+        MEL.connect_material_expressions(k1(0.3, -400, 750), "", out, "PhaseG")
+    if vat:
+        add_vat(m)
+    MEL.recompile_material(m); A.save_asset(mp, only_if_is_dirty=False)
+    return m
 mp = SAM + "/M_FlipWater"
-if A.does_asset_exist(mp): A.delete_asset(mp)
-m = AT.create_asset("M_FlipWater", SAM, unreal.Material, unreal.MaterialFactoryNew())
-for k in ("used_with_niagara_mesh_particles", "used_with_niagara_sprites"):
-    m.set_editor_property(k, True)
-def k3(rgb, x, y):
-    c = MEL.create_material_expression(m, unreal.MaterialExpressionConstant3Vector, x, y)
-    c.set_editor_property("constant", unreal.LinearColor(rgb[0], rgb[1], rgb[2], 1)); return c
-def k1(v, x, y):
-    c = MEL.create_material_expression(m, unreal.MaterialExpressionConstant, x, y); c.set_editor_property("r", v); return c
-def prop(k, v):
-    try: m.set_editor_property(k, v); w("mat %s = %s" % (k, v))
-    except Exception as ex: w("mat %s FAIL %s" % (k, ex))
-if MAT == "thin":
-    prop("blend_mode", unreal.BlendMode.BLEND_TRANSLUCENT)
-    prop("shading_model", unreal.MaterialShadingModel.MSM_DEFAULT_LIT)
-    prop("two_sided", True)
-    def en(t, *names):
-        for n in names:
-            if hasattr(getattr(unreal, t, None), n): return getattr(getattr(unreal, t), n)
-        w("enum %s none of %s: %s" % (t, names, [x for x in dir(getattr(unreal, t, object)) if x.isupper()][:12])); return None
-    v = en("TranslucencyLightingMode", "TLM_SURFACE_PER_PIXEL_LIGHTING", "TLM_SURFACE_FORWARD_SHADING")
-    if v is not None: prop("translucency_lighting_mode", v)
-    v = en("RefractionMode", "RM_PIXEL_NORMAL_OFFSET")
-    if v is not None: prop("refraction_method", v)
-    MEL.connect_material_property(k3(TCOL, -500, 0), "", MP.MP_BASE_COLOR)
-    MEL.connect_material_property(k1(0.06, -500, 100), "", MP.MP_ROUGHNESS)
-    MEL.connect_material_property(k1(0.5, -500, 200), "", MP.MP_SPECULAR)
-    # the near band's fade (cm from the camera): full up to FADE0, gone by FADE1; the baked falls (fountain.py,
-    # M_FountainLiquid) fade in over the same span, so walking out the live falls are gone before they stop
-    cam = MEL.create_material_expression(m, unreal.MaterialExpressionCameraPositionWS, -1300, 600)
-    wp = MEL.create_material_expression(m, unreal.MaterialExpressionWorldPosition, -1300, 700)
-    dist = MEL.create_material_expression(m, unreal.MaterialExpressionDistance, -1100, 650)
-    MEL.connect_material_expressions(cam, "", dist, "A"); MEL.connect_material_expressions(wp, "", dist, "B")
-    F0, F1 = float(E("FLIP_FADE0", "2000")), float(E("FLIP_FADE1", "2350"))
-    ramp = MEL.create_material_expression(m, unreal.MaterialExpressionMultiply, -950, 650)
-    MEL.connect_material_expressions(dist, "", ramp, "A"); MEL.connect_material_expressions(k1(-1.0 / (F1 - F0), -1100, 750), "", ramp, "B")
-    ramp2 = MEL.create_material_expression(m, unreal.MaterialExpressionAdd, -800, 650)
-    MEL.connect_material_expressions(ramp, "", ramp2, "A"); MEL.connect_material_expressions(k1(F1 / (F1 - F0), -950, 750), "", ramp2, "B")
-    fade = MEL.create_material_expression(m, unreal.MaterialExpressionSaturate, -650, 650)
-    MEL.connect_material_expressions(ramp2, "", fade, "")
-    ior = MEL.create_material_expression(m, unreal.MaterialExpressionLinearInterpolate, -400, 300)
-    MEL.connect_material_expressions(k1(1.0, -650, 250), "", ior, "A")
-    MEL.connect_material_expressions(k1(float(E("FLIP6_IOR", "1.25")), -650, 300), "", ior, "B")
-    MEL.connect_material_expressions(fade, "", ior, "Alpha")
-    MEL.connect_material_property(ior, "", MP.MP_REFRACTION)
-    w("fade %.0f-%.0f cm" % (F0, F1))
-    fr = MEL.create_material_expression(m, unreal.MaterialExpressionFresnel, -700, 450)
-    fr.set_editor_property("exponent", 3.0); fr.set_editor_property("base_reflect_fraction", 0.04)
-    lp = MEL.create_material_expression(m, unreal.MaterialExpressionLinearInterpolate, -400, 450)
-    ok = [MEL.connect_material_expressions(k1(OPA[0], -700, 350), "", lp, "A"),
-          MEL.connect_material_expressions(k1(OPA[1], -700, 400), "", lp, "B"),
-          MEL.connect_material_expressions(fr, "", lp, "Alpha")]
-    op = MEL.create_material_expression(m, unreal.MaterialExpressionMultiply, -200, 450)
-    MEL.connect_material_expressions(lp, "", op, "A"); MEL.connect_material_expressions(fade, "", op, "B")
-    MEL.connect_material_property(op, "", MP.MP_OPACITY)
-    w("thin opacity lerp %s %s" % (OPA, ok))
-else:
-    m.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_SINGLE_LAYER_WATER)
-    MEL.connect_material_property(k3((0.03, 0.05, 0.05), -500, 0), "", MP.MP_BASE_COLOR)
-    MEL.connect_material_property(k1(0.035, -500, 100), "", MP.MP_ROUGHNESS)
-    MEL.connect_material_property(k1(0.5, -500, 200), "", MP.MP_SPECULAR)
-    MEL.connect_material_property(k1(1.33, -500, 300), "", MP.MP_REFRACTION)
-    out = MEL.create_material_expression(m, unreal.MaterialExpressionSingleLayerWaterMaterialOutput, 0, 500)
-    for pin, val, y in (("ScatteringCoefficients", SCAT, 450), ("AbsorptionCoefficients", ABSO, 550),
-                        ("ColorScaleBehindWater", (0.92, 0.96, 0.96), 650)):
-        w("slw pin %s %s" % (pin, MEL.connect_material_expressions(k3(val, -400, y), "", out, pin)))
-    MEL.connect_material_expressions(k1(0.3, -400, 750), "", out, "PhaseG")
-MEL.recompile_material(m); A.save_asset(mp, only_if_is_dirty=False)
+m = build_material(mp) if E("FLIP6_ONLY", "") != "vat" else unreal.load_asset(mp)
+if E("FLIP6_VAT", "1") == "1":
+    vm = build_material(SAM + "/M_FlipWaterVAT", vat=True); w("material %s" % (SAM + "/M_FlipWaterVAT"))
+    # the replay's slot mesh, from the note AColosseumDesktopWater's recorder leaves (-FountainRecord)
+    note = os.path.join(unreal.Paths.project_saved_dir(), "fountain_vat.json")
+    if os.path.exists(note) and E("FLIP6_VAT_MESH", "1") == "1":
+        v = json.load(open(note))
+        ok = unreal.ColosseumDesktopWater.build_replay_mesh(v["mesh"], vm, v["slots"], v["width"],
+                                                         unreal.Vector(*v["min"]), unreal.Vector(*v["max"]))
+        w("replay mesh %s from %s: %s (%d slots, %d frames of %d rows)" % (v["mesh"], note, ok, v["slots"], v["frames"], v["rows"]))
 w("material %s" % mp)
+ONLY_MAT = E("FLIP6_ONLY", "") in ("material", "vat")
+if ONLY_MAT: w("material only (FLIP6_ONLY=material): the systems are left as they are")
 
 # ---- the fall system: template copy, Mesh surface, open sides and floor, a thin sheet source at the drip edge
 def make_system(dp, CELLS, PPC, SDFMULT, SMOOTH, RATE):
@@ -216,34 +319,39 @@ def make_effect_type():
         return et
     except Exception as ex:
         w("effect type create FAIL %s" % ex); return None
-ET = make_effect_type() if E("FLIP6_CULL", "1") == "1" else None
-SYS = {"A": make_system(SAM + "/NS_FlipFall", CELLS, PPC, SDFMULT, SMOOTH, RATE)}
-# variants to compare (FLIP6_VARIANTS="NAME:key=value,...;..."; keys width, rgrid, sdfmult, ratemul): built as
-# NS_FlipFall_<NAME> next to the main system, e.g. a narrower sheet, a lower spawn rate, a coarser surface grid
-for _spec in [v for v in E("FLIP6_VARIANTS", "").split(";") if v]:
-    _name, _, _kv = _spec.partition(":")
-    _o = dict(x.split("=") for x in _kv.split(",") if x)
-    _keep = (WIDTH, RGRID)
-    WIDTH = float(_o.get("width", WIDTH)); RGRID = float(_o.get("rgrid", RGRID))
-    _rate = RATE * (WIDTH - 10.0) / (_keep[0] - 10.0) * float(_o.get("ratemul", "1"))
-    SYS[_name] = make_system(SAM + "/NS_FlipFall_" + _name, CELLS, PPC, float(_o.get("sdfmult", SDFMULT)), SMOOTH, _rate)
-    w("variant %s width %.0f rgrid %.2f rate %.0f" % (_name, WIDTH, RGRID, _rate))
-    WIDTH, RGRID = _keep
+if not ONLY_MAT:
+    ET = make_effect_type() if E("FLIP6_CULL", "1") == "1" else None
+    # FLIP6_MAIN=0 (fount37): leave NS_FlipFall as it is and build only the variants
+    SYS = {"A": make_system(SAM + "/NS_FlipFall", CELLS, PPC, SDFMULT, SMOOTH, RATE)} if E("FLIP6_MAIN", "1") == "1" else {}
+    # variants to compare (FLIP6_VARIANTS="NAME:key=value,...;..."; keys width, rgrid, sdfmult, ratemul, and (fount37)
+    # cells, ppc, piter, smooth): built as NS_FlipFall_<NAME> next to the main system, e.g. a narrower sheet, a lower
+    # spawn rate, a coarser surface grid, or the finer fall recorded for the Mac's replay (NS_FlipFall_HQ, see
+    # AColosseumDesktopWater LiveReplay: FLIP6_MAIN=0 FLIP6_VARIANTS="HQ:cells=225,ratemul=2.5,piter=60")
+    for _spec in [v for v in E("FLIP6_VARIANTS", "").split(";") if v]:
+        _name, _, _kv = _spec.partition(":")
+        _o = dict(x.split("=") for x in _kv.split(",") if x)
+        _keep = (WIDTH, RGRID, PITER)
+        WIDTH = float(_o.get("width", WIDTH)); RGRID = float(_o.get("rgrid", RGRID)); PITER = int(_o.get("piter", PITER))
+        _rate = RATE * (WIDTH - 10.0) / (_keep[0] - 10.0) * float(_o.get("ratemul", "1"))
+        SYS[_name] = make_system(SAM + "/NS_FlipFall_" + _name, int(_o.get("cells", CELLS)), int(_o.get("ppc", PPC)),
+                                 float(_o.get("sdfmult", SDFMULT)), int(_o.get("smooth", SMOOTH)), _rate)
+        w("variant %s width %.0f rgrid %.2f rate %.0f piter %d %s" % (_name, WIDTH, RGRID, _rate, PITER, _o))
+        WIDTH, RGRID, PITER = _keep
 
 
-# ---- what the built assets need (the falls must not pull in the Water plugins)
-reg = unreal.AssetRegistryHelpers.get_asset_registry()
-opt = unreal.AssetRegistryDependencyOptions(include_soft_package_references=True, include_hard_package_references=True)
-seen, todo = set(), [SAM + "/NS_FlipFall", mp]
-while todo:
-    pk = todo.pop()
-    if pk in seen: continue
-    seen.add(pk)
-    for dep in (reg.get_dependencies(pk, opt) or []):
-        dep = str(dep)
-        if dep.startswith("/Script/"): continue
-        todo.append(dep)
-w("deps %d: %s" % (len(seen), " ".join(sorted(x for x in seen if not x.startswith("/Game/Fountain/Live")))))
-w("water plugin deps: %s" % [x for x in seen if x.startswith(("/Water/", "/WaterAdvanced/", "/Buoyancy/"))])
-w("thick %.3f mat %s cells %d ppc %d piter %d width %.0f rate %.0f sdfmult %.2f smooth %d rgrid %.1f spray %s" % (THICK, MAT, CELLS, PPC, PITER, WIDTH, RATE, SDFMULT, SMOOTH, RGRID, SPRAY))
+    # ---- what the built assets need (the falls must not pull in the Water plugins)
+    reg = unreal.AssetRegistryHelpers.get_asset_registry()
+    opt = unreal.AssetRegistryDependencyOptions(include_soft_package_references=True, include_hard_package_references=True)
+    seen, todo = set(), [x.get_path_name().split(".")[0] for x in SYS.values()] + [mp]
+    while todo:
+        pk = todo.pop()
+        if pk in seen: continue
+        seen.add(pk)
+        for dep in (reg.get_dependencies(pk, opt) or []):
+            dep = str(dep)
+            if dep.startswith("/Script/"): continue
+            todo.append(dep)
+    w("deps %d: %s" % (len(seen), " ".join(sorted(x for x in seen if not x.startswith("/Game/Fountain/Live")))))
+    w("water plugin deps: %s" % [x for x in seen if x.startswith(("/Water/", "/WaterAdvanced/", "/Buoyancy/"))])
+    w("thick %.3f mat %s cells %d ppc %d piter %d width %.0f rate %.0f sdfmult %.2f smooth %d rgrid %.1f spray %s" % (THICK, MAT, CELLS, PPC, PITER, WIDTH, RATE, SDFMULT, SMOOTH, RGRID, SPRAY))
 LOG.write("done\n"); LOG.close()

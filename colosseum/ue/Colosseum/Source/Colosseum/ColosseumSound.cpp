@@ -456,8 +456,29 @@ void AColosseumSound::Roar(const FVector& Towards)
 	}
 }
 
+void AColosseumSound::SaluteRoar()
+{
+	// the answer to the salute: every wedge of the cavea roars at once (each of the 24 emitters, a few hundredths of a
+	// second apart), and again 2.5 s later, so the roar holds for some seven seconds before the bed takes it over
+	if (Roars.IsEmpty() || CrowdPos.Num() != 24 || !Heard(EGroup::People))
+	{
+		return;
+	}
+	for (int32 i = 0; i < 24; ++i)
+	{
+		Schedule(0.03f * (i % 5), Roars[(i + RoarCount) % Roars.Num()], CrowdPos[i], RoarVol * 0.8f, CrowdAtt, EGroup::People);
+		Schedule(2.5f + 0.04f * (i % 4), Roars[(i + RoarCount + 1) % Roars.Num()], CrowdPos[i], RoarVol * 0.55f, CrowdAtt, EGroup::People);
+	}
+	++RoarCount;
+	Log(TEXT("the salute's roar"));
+}
+
 bool AColosseumSound::Announce()
 {
+	if (Arena)
+	{
+		Arena->HushCrowd();   // the herald calls the gladiators on: the crowd falls quiet until their salute is over
+	}
 	if (!Herald || !Heard(EGroup::People))
 	{
 		return false;
@@ -494,7 +515,46 @@ void AColosseumSound::Salute()
 		Schedule(0.0f, bSolo ? SaluteSolo[b].Get() : SaluteVoices.Get(), Arena->GetFightCentre(b) + FVector(0.0, 0.0, 160.0), SaluteVol, VoiceAtt,
 			EGroup::People, 0.03f * (3 - b));
 	}
+	Arena->SaluteVoices(0.0f, SaluteLength(), SaluteWords(), 3);   // the weapons stay up until the shout is over
 	Log(TEXT("the salute"));
+}
+
+namespace
+{
+	// the shout's takes, seconds from the start of each: where its stressed syllables fall (im-pe-RA-tor, mo-ri-TU-ri,
+	// sa-LU-tant: the weapons' pumps start there, AColosseumArena::PumpOf) and where its last word ends; the line's
+	// track, then salute_1 to salute_4 (read off the waveforms; tools/salute_shout.py prints them for its takes)
+	const float SaluteTakes[5][4] = {{1.51f, 2.87f, 4.11f, 4.73f}, {1.45f, 2.84f, 3.93f, 4.62f}, {1.47f, 2.79f, 4.11f, 4.61f},
+		{1.59f, 2.86f, 4.18f, 4.61f}, {1.30f, 2.78f, 4.01f, 4.60f}};
+}
+
+TArray<float> AColosseumSound::SaluteWords() const
+{
+	// each pair's take is started 0.03 s later into it the further it is down the line (Salute)
+	const int32 Pairs = Arena ? FMath::Min(Arena->GetNumBouts(), 4) : 0;
+	const bool bSolo = SaluteSolo.Num() >= Pairs;
+	TArray<float> Out;
+	for (int32 b = 0; b < Pairs; ++b)
+	{
+		for (int32 w = 0; w < 3; ++w)
+		{
+			Out.Add(FMath::Max(0.0f, SaluteTakes[bSolo ? 1 + b : 0][w] - 0.03f * (3 - b)));
+		}
+	}
+	return Out;
+}
+
+float AColosseumSound::SaluteLength() const
+{
+	// to the end of the last word of the takes played
+	const int32 Pairs = Arena ? FMath::Min(Arena->GetNumBouts(), 4) : 0;
+	const bool bSolo = SaluteSolo.Num() >= Pairs;
+	float Length = 0.0f;
+	for (int32 b = 0; b < Pairs; ++b)
+	{
+		Length = FMath::Max(Length, SaluteTakes[bSolo ? 1 + b : 0][3] - 0.03f * (3 - b));
+	}
+	return Length;
 }
 
 void AColosseumSound::SetFilmClock(float Seconds)
@@ -608,8 +668,23 @@ void AColosseumSound::Tick(float DeltaSeconds)
 	// the crowd bed: murmur to cheering with the excitement, louder where the wave of cheering is
 	const float E = Arena ? Arena->GetExcitement() : 0.1f;
 	Excite += (E - Excite) * (1.0f - FMath::Exp(-DeltaSeconds / 0.6f));
-	const float Mix = FMath::Clamp((Excite - 0.15f) / 0.7f, 0.0f, 1.0f);
-	const float Bed = (0.45f + 0.55f * FMath::Clamp(Excite / 0.8f, 0.0f, 1.0f)) * Level[0] * Gain;
+	// hushed from the herald's call until the gladiators' salute is over: the murmur alone, a further 9 dB down
+	// (with the excitement settled, some 18 dB under the cheering bed; settling over 1.5 s); as the shout ends the
+	// whole crowd roars at once, and the bed rises with it in 0.1 s
+	const bool bHush = Arena && Arena->IsCrowdHushed();
+	Hush += ((bHush ? 1.0f : 0.0f) - Hush) * (1.0f - FMath::Exp(-DeltaSeconds / (bHush ? 1.5f : 0.1f)));
+	const int32 SaluteRoars = Arena ? Arena->GetSaluteRoars() : 0;
+	if (SaluteRoars != SaluteRoarsHeard)
+	{
+		if (SaluteRoarsHeard >= 0)
+		{
+			SaluteRoar();
+			Excite = E;
+		}
+		SaluteRoarsHeard = SaluteRoars;
+	}
+	const float Mix = FMath::Clamp((Excite - 0.15f) / 0.7f, 0.0f, 1.0f) * (1.0f - Hush);
+	const float Bed = (0.45f + 0.55f * FMath::Clamp(Excite / 0.8f, 0.0f, 1.0f)) * Level[0] * Gain * FMath::Lerp(1.0f, 0.35f, Hush);
 	LastBed = Bed / FMath::Max(Gain, 1e-3f);
 	LastMix = Mix;
 	const float WaveStrength = Arena ? Arena->GetWaveStrength() : 0.0f;
@@ -717,7 +792,12 @@ void AColosseumSound::Tick(float DeltaSeconds)
 				{
 					Herald->FadeOut(1.5f, 0.0f);
 				}
-				const float Delay = (Herald && Herald->IsPlaying() && Left <= 4.5) ? float(Left) + 0.3f : 0.5f;
+				// (the shout's "Ave!" as the weapons reach the top, 0.3 s after the cue)
+				const float Delay = (Herald && Herald->IsPlaying() && Left <= 4.5) ? float(Left) + 0.3f : 0.15f;
+				if (SaluteVoices)
+				{
+					Arena->SaluteVoices(Delay, SaluteLength(), SaluteWords(), 3);   // (told now, so the weapons are not lowered before it starts)
+				}
 				FTimerHandle Unused;
 				GetWorldTimerManager().SetTimer(Unused, FTimerDelegate::CreateUObject(this, &AColosseumSound::Salute), Delay, false);
 			}

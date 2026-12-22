@@ -40,6 +40,14 @@ the corridors he names:
 - **Top gallery**: sixteen stairs from the third storey's inner corridor (Bomgardner: sixteen to the attic gallery),
   at bays 3, 7, 13, 17, 23, 27, 33, 37 and their mirror images; before, four. The 24 stairs on up to the top
   gallery and its own corridor are not modelled (the model's gallery has one level). **Estimate**: their places.
+- **Colonnade roof** (user, 2026-12-22: "the highest viewing platform seems to have no access"): the roof over the
+  top gallery's colonnade (z 39.50, from d 37.05 to the attic's inner face at d 50.60) is where the sailors of the
+  Misenum fleet worked the velarium (Platner 1929 reconstructs the top portico with a roof reaching the outer wall;
+  https://en.wikipedia.org/wiki/Velarium, https://penelope.uchicago.edu/encyclopaedia_romana/romanurbs/colosseum.html,
+  https://digi.ub.uni-heidelberg.de/diglit/platner1929/0040). No source names the way up, so it is an **estimate**:
+  four timber stairs (access.roof_stair, bays 9, 31, 49 and 71) from the gallery's top walkway (33.80), along the
+  attic wall, two flights of 15 risers with a landing at 36.65, up through a railed opening in the roof. The ruin has
+  no gallery and no roof there; nothing is opened in it.
 - Seats over the new mouths are left empty in the crowd (tools/crowd_places.py over_slots: 960 places, 843 of
   them newly empty).
 - Cressets at the foot of each new stair (torches kind "stair"), as at the existing stairwells. **Estimate**.
@@ -64,8 +72,9 @@ north edge), which is an **estimate** and not one of these; the cochleae and the
   porticoes' east ends 1.5 m short of the east parapet (their last end wall stands inside the last bay, under the
   entablature's end), with a step up onto and down off the porticoes' raised floor, and the parapet 0.5 m higher
   beside it. How the stairs met the porticoes is not in the sources: **estimate**.
-- The cella doors stand open (each leaf turned in against the front wall), so both cellae can be entered: on a
-  day of games the temple stood open; **estimate**.
+- The cella doors stand closed in their doorways (user, 2026-12-22; from 2026-12-22 02:17 to then they stood open and
+  both cellae could be entered). The visitor reaches the corner stairs, the platform, the porticoes and the pronaos
+  in front of each door.
 
 ## Today (the ruin)
 
@@ -91,3 +100,11 @@ of every maenianum, a row, the doorway onto walk 1, the temple's corner stair an
 east stair); 13 of 13 targets of 130 AD reached; no leaks in either state; the invader tour 22 of 22; the facing check
 passes on both maps. The flood of the shared walk test still misses the ruin temple's top (1 of 3 ruin targets), which
 the route walks: the flood's step test rejects the 0.29 m steps there; the shared code is unchanged.
+
+## Checked again (flick37, Mac, 2026-12-22)
+The temple's cella doors are shut again (the user, 2026-12-22); the walk ends in the pronaos (target and route
+temple_pronaos_venus). The colonnade roof's stair: route roof_stair_bay9 walks all 11 points up to the roof; the reach
+flood's 50 cm grid cannot climb its narrow flight, which runs diagonal to the grid, so walk_routes.txt adds a flood
+start on the roof ("start" lines, ColosseumWalkTests), and the four roof targets (bays 9, 31, 49, 71) show the ring is
+one walkable piece. Walk tests 131 pass, 0 fail, 2 of the 50 random places on the roof; leak 0 of 800 seeds; facing check passes in both
+states (on the new reach with the roof, only the awning's sheets, which the check ignores: seen from below); invader tour 22 of 22.

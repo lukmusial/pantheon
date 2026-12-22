@@ -190,6 +190,30 @@ licence and source in assets/crowd/mh/LICENSES.md. In short:
 Some community files carry a stale "AGPL3" template line in their headers; the repository and its pack metadata give
 the licences above.
 
+## The front rows' faces and the velarium's crew (tools/crowd_heads.py, blender/sailors.py), 2026-12-22
+- The near spectators' heads at full detail (Fig<NN>_H) are painted from the same MakeHuman skins, eyes, brows,
+  lashes and hair as their figures (CC0, above), at about their sources' own size. The skin's fine relief
+  (skin_detail.png: pores and the furrows between small plateaus of skin) is made here; nothing new was downloaded.
+- The velarium's crew: sailors of the fleet at Misenum, from the audience's MakeHuman bodies, made here.
+  - Historia Augusta, Commodus 15.6 (tr. D. Magie, Loeb 1921, on LacusCurtius:
+    penelope.uchicago.edu/Thayer/E/Roman/Texts/Historia_Augusta/Commodus*.html): Commodus once ordered the people in
+    the amphitheatre to be killed by "the marines who spread the awnings" (milites classiarii qui vela ducebant).
+  - Platner & Ashby, A Topographical Dictionary of Ancient Rome (1929), "Amphitheatrum Flavium" (LacusCurtius): the
+    corbels, three between each pair of pilasters of the attic, with sockets for the masts that rose through holes in
+    the cornice and carried the velaria; the cippi round the pavement, holed on the inner side (once taken for the
+    awning's anchors; not proven).
+  - Castra Misenatium: the fleet's barracks in Rome near the amphitheatre, in the regionary catalogues (Pleiades
+    place 423025, "Castra Misenatium"; the Wikipedia pages Classis Misenensis and Velarium give the same reading).
+  - Suetonius, Vespasian 8.3: the marines who marched between Ostia or Puteoli and Rome asked for shoe money;
+    Vespasian ordered them to go unshod, "and ever since they do": so the crew is barefoot.
+  - NOVA, "Colosseum: Q&A" (pbs.org/wgbh/nova/colosseum/qanda/, interviews with N. Goldman and R. Roberts): the masts in
+    the corbels' sockets, lines run through rings and blocks as on ships, the canvas' weight (about 24 tons) an
+    estimate; no number for the crew.
+  - Our estimates (no ancient source gives them): how many hauled (groups of 3-6 here), the lines led down the attic's
+    inner face to the colonnade's roof through a block at its foot, the short belted tunic of sailors and labourers in
+    Roman art, undyed or faded blue wool (Vegetius 4.37's blue is for scouting ships only), no cap. The often quoted
+    "about a thousand men" has no ancient source.
+
 ## How spectators and visitors moved (blender/access.py, reference/circulation.md), researched 2026-12-21
 - D. L. Bomgardner, *The Story of the Roman Amphitheatre*, 2nd ed. (Routledge 2021), chapter 1, pp. 14-17, after
   J.-C. Golvin, *L'amphithéâtre romain* (1988): the podium reached from the innermost ground-floor corridor by twelve
@@ -252,6 +276,42 @@ Looked at, not used:
 - No free scans were found of the Aurelian panels, the Trajanic frieze, the other tondi, the Constantinian frieze
   or the pedestal reliefs (Sketchfab, Zenodo including the Scan the World and Objaverse mirrors, SMK's 3D files on
   Wikimedia Commons). SMK's own API did not answer on 2026-12-21.
+
+## The imperial box's guards and the editor's box (blender/box_figures.py, ue/scripts/emperor.py), 2026-12-22
+- The praetorians' kit: an iron helmet with cheek pieces and a crest, a mail shirt (lorica hamata) over a red tunic, a
+  belt, a skirt of strips and a sagum (cloak) pinned at the shoulder, after the Praetorians' relief in the Louvre
+  (early 2nd century; Commons "Praetorians relief Louvre") and Trajan's Column's guardsmen. The colours (red
+  wool, undyed mail, iron) are our estimate; the reliefs are uncoloured now.
+- Hadrian's beard: short, full and curly, the moustache joined to it, after his portraits (British Museum bust
+  1805,0703.95, Commons photographs; Historia Augusta, Hadrian 26.1: he wore a full beard to hide scars on his face).
+  Mid-dark brown with about a fifth grey for a man of 54 in 130 AD: our estimate. Grooms from MetaHuman Creator's library
+  (Epic's MetaHuman licence; plugin content, not in git), picked by the user from in-game samples: Beard_M_Curly with
+  Mustache_S_Full, and Hair_S_Coil for the short tight curls brushed forward of the busts; the thin strand lashes
+  (Eyelashes_S_Thin) on every figure. The guards' beards are shorter ones of the same family (Beard_S_Curly, a stubble
+  for the third guard) and the editor wears Hadrian's fashion: beards spread among the elite with him (estimate).
+- The editor (giver of the games) in box 20, the box facing the emperor's: the guest chair, the purple-bordered toga
+  praetexta of a magistrate over a tunic with the broad stripe (latus clavus) of a senator. Which magistrate gave which
+  games in 130 is not known; the figure is a type, not a person (estimate). The white tunic shows at the toga's
+  neck, its two broad stripes running down from the shoulders; their purple is a bright Tyrian red-violet so they read
+  as purple in the box's shade (the shade an estimate); the toga's border the same purple. He sits with his hands on the chair's arms (estimate).
+- The Vestal Virgin beside him: Suetonius, Augustus 44.3 (the Vestals given a place of their own in the theatre,
+  facing the praetor's tribunal); Tacitus, Annals 4.16 (Livia given a seat among the Vestals in the theatre). Her dress after the
+  Vestal statues of the Atrium Vestae and R. van Deman, "The value of the Vestal statues as originals" (AJA 12, 1908):
+  the suffibulum, a white veil over the head pinned under the chin (Festus, De verborum significatu, s.v.
+  suffibulum), the infula of red and white wool round the head and its vittae (ribbons) at the sides, a white stola
+  and palla. The cut of the veil and the seat (a marble block with a red cushion) are our estimates. The veil's drape
+  is a cloth simulation (Blender's solver, settled under gravity on her head, shoulders, stola and palla, pinned at the
+  fillet, along the face's opening to the chin and on the shoulders), kept as the mesh; its lower edge sewn to the
+  palla in the simulation, so the two lie as one dress. It falls past the shoulders onto the palla, and the infula shows at its front edge over the forehead, as on the Atrium Vestae heads. Her hands
+  rest in her lap (estimate).
+- A third guard stands at the box's rail: the same kit as the emperor's guards (estimate: no source says who guarded
+  the editor's box).
+- Faces and bodies of the new figures: MetaHuman presets (Lorenzo, Vivian, Victor; Epic's MetaHuman licence, not in git),
+  their textures exported at 4096 px from MetaHuman Creator; meshes and textures stay in assets/emperor (git-ignored).
+- Hadrian's skin: the hand-drawn wrinkle lines in his face's colour and normal maps read as scars at 1 m. box_figures.py
+  `wrinkles` fills them from the surrounding skin (originals kept in textures/src), and his normal map is now Lorenzo's
+  4096 px MetaHuman scan (same UV layout). Age shows through the grey in the hair and beard instead (estimate; HA Hadrian
+  26.1 gives the beard, not the colour).
 
 ## Left out on purpose
 Two complete models made from Google Earth pictures (Sketchfab "rjgarnicap", Zenodo 10345265): the uploader's

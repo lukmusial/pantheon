@@ -1,7 +1,8 @@
 """The game's sky and the other skies of the comparison (renders/clouds2, PLAN.md "Cloud options" and "Photo sky B as
 default"). Picked by CLOUDS=<style> in the environment of ue/build.sh shared (clouds.add calls add() here). Unset (or
-CLOUDS=current) the sky is clouds.py's volumetric clouds: the user's decision of 2026-12-21, replacing the photographed
-sky "b", which was the default from 2026-12-19.
+CLOUDS=pantheon) the Mac sky is the Pantheon's clouds (shared/ue/scripts/volumetric_clouds.py, user decision of
+2026-12-22); CLOUDS=current is clouds.py's cumulus (the default 2026-12-21 to 2026-12-22, and film 7); the photographed
+sky "b" was the default from 2026-12-19.
 
 - "a": better volumetric cumulus. Discrete fair-weather cumulus 0.5-2 km across, flat bases at 1.2 km, rounded
   cauliflower tops built from inverted Worley noise in puffs of 100-400 m, eroded wispy below and billowy above;

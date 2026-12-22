@@ -133,8 +133,8 @@ void AColosseumArrival::TickPlaying()
 		const float Herald = bSpeaks ? S->GetHeraldSeconds() : 0.0f;
 		EmperorAt = HeraldAt + Herald + 0.3f;
 		RaiseAt = EmperorAt + 1.5f;
-		VoicesAt = RaiseAt + 0.5f;
-		FightsAt = RaiseAt + 5.0f;
+		VoicesAt = RaiseAt + 0.15f;   // "Ave!" as the weapons reach the top
+		FightsAt = RaiseAt + 2.0f;    // the call: the weapons come down once the shout is over (AColosseumArena::StartBout)
 		Event(FString::Printf(TEXT("herald %d"), Plays));
 		Event(FString::Printf(TEXT("herald length %.2f s"), Herald));
 		++Step;

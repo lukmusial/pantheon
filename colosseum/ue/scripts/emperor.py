@@ -10,6 +10,12 @@ The figures are MetaHuman bodies dressed and fitted in Blender (the EmperorMH te
               (6 s, from the idle's first pose and back to it). Hadrian_Hair, Hadrian_HairGrey.abc: his curls, dark and
               grey. SM_Throne.fbx: the gilded throne, lowered to his seat height, with its cushion.
     guards/   SK_GuardA, SK_GuardB.fbx with their 24 s idle loops; hair, helmet crests, brows and GuardB's beard as Alembic.
+              blender/box_figures.py builds them from the exports kept in guards/src: the body made whole, tunic,
+              mail, belt, skirt and sagum, and the iron helmet with its cheek pieces and crest.
+    box20/    the editor's box (north, bay 20), facing the emperor's: SK_Editor (the giver of the games, in the guest
+              chair), SK_Vestal (a Vestal Virgin in suffibulum, infula and vittae, on SM_VestalSeat) and SK_GuardC (a
+              praetorian at the rail), each with its idle; blender/box_figures.py makes them from MetaHuman presets
+              (Lorenzo, Vivian, Victor) on the emperor's and the guards' bodies and clothes.
     textures/ skin (aged for Hadrian), wool, leather, gold, mail and shield.
 Hadrian's beard, moustache, brows and peach fuzz are grooms of the MetaHuman library (the MetaHumanCharacter plugin's
 Optional content), used as shipped and bound to SK_Hadrian by UV transfer from the MetaHuman head each was made on;
@@ -30,18 +36,41 @@ AT = unreal.AssetToolsHelpers.get_asset_tools()
 EMP, GUARDS = "/Game/Emperor", "/Game/Guards"
 MH = "/MetaHumanCharacter"
 LIB = MH + "/Optional/Grooms"
-# library grooms: kind folder, name, our material style
-LIB_GROOMS = (("Beards", "Beard_S_Curly", "face"), ("Mustaches", "Mustache_M_Curly", "face"), ("Eyebrows", "Eyebrows_M_Full", "brows"),
-              ("Peachfuzz", "Peachfuzz_M_Thin", "fuzz"))
+# MetaHuman library grooms per figure: kind folder, name, our material style ("hair", "brows" greying less, "fuzz").
+# Hadrian's set is the user's pick from in-game samples (2026-12-22, option B): a full short curly beard with a full
+# moustache, short tight curls, strand lashes. Every figure has the thin strand lashes; the heads' lash cards draw
+# nothing (eyes_and_mouth), as they read as mascara at 1 m. The guards' beards are shorter, of the same curly family.
+LASHES = ("Eyelashes", "Eyelashes_S_Thin", "brows")
+LIB_GROOMS = {
+    "Hadrian": (("Hair", "Hair_S_Coil", "hair"), ("Beards", "Beard_M_Curly", "hair"), ("Mustaches", "Mustache_S_Full", "hair"),
+                ("Eyebrows", "Eyebrows_M_Full", "brows"), ("Peachfuzz", "Peachfuzz_M_Thin", "fuzz"), LASHES),
+    "GuardA": (("Beards", "Beard_S_Curly", "hair"), ("Mustaches", "Mustache_S_Curly", "hair"), ("Eyebrows", "Eyebrows_M_Natural", "brows"), LASHES),
+    "GuardB": (("Beards", "Beard_S_Curly", "hair"), ("Mustaches", "Mustache_S_Full", "hair"), ("Eyebrows", "Eyebrows_M_Full", "brows"), LASHES)}
+# their colour: melanin, redness, grey (WhiteAmount); Hadrian, 54 in 130, mid-dark brown with salt-and-pepper grey
+LIB_HAIR = {"Hadrian": (0.80, 0.28, 0.18), "GuardA": (0.78, 0.20, 0.0), "GuardB": (0.70, 0.30, 0.05)}
 # Blender grooms: strand width at the root in cm (the Alembic widths are near zero)
 WIDTH = {"Hair": 0.018, "HairGrey": 0.018, "Beard": 0.025, "Brows": 0.020, "Crest": 0.06}
 # Blender metres: Hadrian sits on the throne in the box, 4.8 m above the arena, the guards stand behind him either side;
 # all face the arena (north, +Y). Idle offsets in seconds keep the three from breathing together, and Hadrian's
 # brings his idle back to its first frame at 37.5 s, where the film's salute starts (tools/film/flythrough.txt: raise)
-FIGURES = (("Hadrian", EMP, (0.0, -26.655, 4.8), ("Hair", "HairGrey"), 10.5),
-           ("GuardA", GUARDS, (1.0, -27.7, 4.8), ("Hair", "Crest", "Brows"), 3.0),
-           ("GuardB", GUARDS, (-1.0, -27.7, 4.8), ("Hair", "Crest", "Beard", "Brows"), 7.0))
+FIGURES = (("Hadrian", EMP, (0.0, -26.655, 4.8), (), 10.5),
+           ("GuardA", GUARDS, (1.0, -27.7, 4.8), ("Hair", "Crest"), 3.0),
+           ("GuardB", GUARDS, (-1.0, -27.7, 4.8), ("Hair", "Crest"), 7.0))
 YAW = 180.0
+# the editor's box (north, bay 20): facing the arena (south, -Y), so turned the other way; the editor on the box's
+# guest chair (build_colosseum's Throne_20, its seat 0.42 m over the box floor at 4.8 m), the Vestal on her own seat
+# at his right, a guard behind at the rail's end. Library grooms per figure: kind folder, name, our style.
+BOX20 = "/Game/Box20"
+BOX20_YAW = 0.0
+# The editor, a man of standing under Hadrian, wears the emperor's fashion: Hadrian's beard and moustache (option B);
+# the guard, younger, a close-cropped one
+BOX20_FIGURES = (("Editor", (0.0, 26.655, 4.818), 4.0, (("Hair", "Hair_S_RecedeMessy", "hair"), ("Beards", "Beard_M_Curly", "hair"),
+                                                       ("Mustaches", "Mustache_S_Full", "hair"), ("Eyebrows", "Eyebrows_M_Full", "brows"), LASHES)),
+                 ("Vestal", (-0.85, 26.655, 4.8), 13.0, (("Eyebrows", "Eyebrows_M_Fine", "brows"), LASHES)),
+                 ("GuardC", (0.9, 27.7, 4.8), 9.0, (("Hair", "Hair_S_BuzzCut", "hair"), ("Beards", "Beard_M_Stubble", "hair"),
+                                                   ("Mustaches", "Mustache_M_Stubble", "hair"), ("Eyebrows", "Eyebrows_M_Natural", "brows"), LASHES)))
+# their hair: melanin, redness, grey (the editor a man in his forties, the guard younger, the Vestal's brows fair-brown)
+BOX20_HAIR = {"Editor": (0.70, 0.25, 0.10), "Vestal": (0.55, 0.35, 0.0), "GuardC": (0.80, 0.20, 0.0)}
 LODS = 4
 
 
@@ -380,14 +409,28 @@ def assign(mesh, slots):
     EAL.save_loaded_asset(mesh)
 
 
+def no_lash_cards(path):
+    """a material that draws nothing, for the heads' lash cards: the library's strand lashes (LASHES) in their place"""
+    if EAL.does_asset_exist(path):
+        return unreal.load_asset(path)
+    m = plain(path, (0, 0, 0, 1))
+    m.set_editor_property("blend_mode", unreal.BlendMode.BLEND_MASKED)
+    MEL.connect_material_property(MEL.create_material_expression(m, unreal.MaterialExpressionConstant, -300, 600), "",
+                                  unreal.MaterialProperty.MP_OPACITY_MASK)
+    MEL.recompile_material(m)
+    EAL.save_loaded_asset(m)
+    return m
+
+
 def eyes_and_mouth(cartilage):
-    """MetaHuman's eye, tear film and teeth materials (MetaHumanCharacter plugin) and our cartilage for the rest"""
+    """MetaHuman's eye, tear film and teeth materials (MetaHumanCharacter plugin), our cartilage for the rest, and no
+    lash cards"""
     L = MH + "/Lookdev_UHM/"
     eye = unreal.load_asset(L + "Eye/Materials/MI_eye_eyeball_unified_MH_preset_left")
     fluid = unreal.load_asset(L + "Eye/Materials/MI_eye_lacrimal_fluid_unified")
     return {"Teeth": unreal.load_asset(L + "Teeth/Materials/MI_teeth_unified_MH_preset"), "Saliva": fluid, "EyeLeft": eye, "EyeRight": eye,
             "EyeShell": unreal.load_asset(L + "Eye/Materials/MI_eye_occlusion_unified"), "EyeEdge": fluid,
-            "Eyelashes": unreal.load_asset(MH + "/Materials/MI_Eyelashes_HigherLODs"), "Cartilage": cartilage}
+            "Eyelashes": no_lash_cards(cartilage.get_path_name().split(".")[0].rsplit("/", 1)[0] + "/M_NoLashCards"), "Cartilage": cartilage}
 
 
 # ---------------------------------------------------------------- the figures
@@ -423,29 +466,7 @@ def hadrian():
     for i, sm in enumerate(throne.get_editor_property("static_materials")):
         throne.set_material(i, cushion if "Cushion" in str(sm.get_editor_property("material_slot_name")) else slots["Gold"])
     EAL.save_loaded_asset(throne)
-    # his own curls, dark brown; the grey and white threads, about a quarter, are a groom of their own
-    G = EMP + "/Grooms"
-    for g, mi in (("Hair", hair_instance(M + "/MI_Hadrian_Hair", 0.66, 0.24, 0.35)),
-                  ("HairGrey", hair_instance(M + "/MI_Hadrian_Grey", 0.02, 0.0, 1.0, rough=0.4))):
-        ga = groom("hadrian", "Hadrian_" + g, G)
-        set_groom_material(ga, mi)
-        bind("%s/GB_Hadrian_%s" % (G, g), ga, sk)
-    # the library grooms: dark brown with salt-and-pepper grey (WhiteAmount), the brows greying less
-    styles = {"face": dict(hairMelanin=0.78, hairRedness=0.30, WhiteAmount=0.25), "brows": dict(hairMelanin=0.78, hairRedness=0.30, WhiteAmount=0.12)}
-    mis = {}
-    for st, vals in styles.items():
-        for parent in ("MI_Hair", "MI_Facial_Hair", "MI_Hair_Cards", "MI_Hair_Helmet"):
-            mis[(st, parent)] = instance("%s/MI_Hadrian_Lib_%s_%s" % (M, st, parent[3:]), MH + "/Materials/" + parent, vals)
-    mis[("fuzz", "MI_PeachFuzz")] = instance(M + "/MI_Hadrian_Lib_PeachFuzz", MH + "/Materials/MI_PeachFuzz", dict(FrontMelanin=0.6, EdgeMelanin=0.6))
-    for kind, name, st in LIB_GROOMS:
-        ga = unreal.load_asset("%s/GroomAssets/%s/%s/%s" % (LIB, kind, name, name))
-        shipped = unreal.load_asset("%s/Bindings/%s/%s_Binding" % (LIB, kind, name))
-        source = shipped.get_editor_property("source_skeletal_mesh") if shipped else None
-        if not ga or not source:
-            raise RuntimeError("MetaHuman library groom missing: %s (MetaHumanCharacter plugin, Optional content)" % name)
-        unreal.get_editor_subsystem(unreal.SkeletalMeshEditorSubsystem).get_num_verts(source, 0)     # loads it fully
-        b = bind("%s/Lib/GB_Hadrian_%s" % (G, name), ga, sk, source)
-        log("%s bound from %s, %d groups" % (name, source.get_name(), len(b.get_editor_property("group_infos"))))
+    library(sk, EMP, "Hadrian", LIB_GROOMS["Hadrian"], LIB_HAIR["Hadrian"])
 
 
 def guards():
@@ -463,6 +484,7 @@ def guards():
               "Bronze": cloth(M + "/M_Guard_Bronze", *gold, (0.62, 0.40, 0.20, 1), tiling=4.0, metal=1.0),
               "Spear": cloth(M + "/M_Guard_SpearShaft", *leather, (0.30, 0.20, 0.11, 1), tiling=3.0),
               "SpearTip": plain(M + "/M_Guard_SpearTip", (0.56, 0.57, 0.58, 1), rough=0.32, metal=1.0),     # forged iron, polished
+              "Iron": plain(M + "/M_Guard_Iron", (0.50, 0.50, 0.51, 1), rough=0.36, metal=1.0),          # the helmet, iron
               "Shield": cloth(M + "/M_Guard_Shield", texture("T_Shield_C", T), flat, white, (1, 1, 1, 1), tiling=1.0, metal=1.0,
                               metal_mask=texture("T_Shield_M", T, "linear"), raw=True)}
     shared.update(eyes_and_mouth(plain(M + "/M_Guard_Cartilage", (0.55, 0.25, 0.22, 1), rough=0.3)))
@@ -472,12 +494,159 @@ def guards():
                      Skin_Body=skin("%s/M_%s_SkinBody" % (M, name), texture("T_%s_Body_BC" % name, T), flat, white))
         sk = skeletal("guards", name, GUARDS)
         assign(sk, slots)
+        first = str(sk.get_editor_property("materials")[0].get_editor_property("material_slot_name"))
+        if first != "Skin_Head":
+            raise RuntimeError("SK_%s: material 0 is %s, not Skin_Head" % (name, first))
         animation("guards", name + "_Idle", GUARDS + "/Animations", sk.get_editor_property("skeleton"))
         hair = hair_instance("%s/MI_%s_Hair" % (M, name), melanin, redness, grey)
         for g in next(f[3] for f in FIGURES if f[0] == name):
             ga = groom("guards", "%s_%s" % (name, g), GUARDS + "/Grooms")
             set_groom_material(ga, crest if g == "Crest" else hair)
             bind("%s/Grooms/GB_%s_%s" % (GUARDS, name, g), ga, sk)
+        library(sk, GUARDS, name, LIB_GROOMS[name], LIB_HAIR[name])
+
+
+def library(sk, folder, fig, lib, colour):
+    """a figure's library grooms bound to its mesh, and our instances of the library's hair materials in its colour"""
+    M = folder + "/Materials"
+    mel, red, grey = colour
+    for st, vals in (("hair", dict(hairMelanin=mel, hairRedness=red, WhiteAmount=grey)),
+                     ("brows", dict(hairMelanin=mel, hairRedness=red, WhiteAmount=grey * 0.45))):
+        for parent in ("MI_Hair", "MI_Facial_Hair", "MI_Hair_Cards", "MI_Hair_Helmet"):
+            instance("%s/MI_%s_Lib_%s_%s" % (M, fig, st, parent[3:]), MH + "/Materials/" + parent, vals)
+    instance("%s/MI_%s_Lib_PeachFuzz" % (M, fig), MH + "/Materials/MI_PeachFuzz", dict(FrontMelanin=0.6, EdgeMelanin=0.6))
+    for kind, n, st in lib:
+        bind_library(sk, folder + "/Grooms", fig, kind, n)
+
+
+def bind_library(sk, dest, fig, kind, name):
+    """a library groom bound to one of our MetaHuman-faced meshes, by UV transfer from the head it was made on"""
+    ga = unreal.load_asset("%s/GroomAssets/%s/%s/%s" % (LIB, kind, name, name))
+    shipped = unreal.load_asset("%s/Bindings/%s/%s_Binding" % (LIB, kind, name))
+    source = shipped.get_editor_property("source_skeletal_mesh") if shipped else None
+    if not ga or not source:
+        raise RuntimeError("MetaHuman library groom missing: %s (MetaHumanCharacter plugin, Optional content)" % name)
+    unreal.get_editor_subsystem(unreal.SkeletalMeshEditorSubsystem).get_num_verts(source, 0)     # loads it fully
+    b = bind("%s/GB_%s_%s" % (dest, fig, name), ga, sk, source)
+    log("%s: %s bound from %s, %d groups" % (fig, name, source.get_name(), len(b.get_editor_property("group_infos"))))
+    return b
+
+
+def box20():
+    """the editor, the Vestal and a guard in the editor's box (BOX20_FIGURES)"""
+    T, M, G, A = BOX20 + "/Textures", BOX20 + "/Materials", BOX20 + "/Grooms", BOX20 + "/Animations"
+    head_r = texture("T_Head_R", T, "linear")
+    flat = unreal.load_asset("/Engine/EngineMaterials/FlatNormal")
+    white = unreal.load_asset("/Engine/EngineResources/WhiteSquareTexture")
+    wool, white_wool, leather, gold, mail = trio("Wool", T), trio("WoolWhite", T), trio("Leather", T), trio("Gold", T), trio("Mail", T)
+    cart = plain(M + "/M_Box20_Cartilage", (0.55, 0.25, 0.22, 1), rough=0.3)
+    common = eyes_and_mouth(cart)
+    # the editor: a senator's tunic with the broad stripe and the magistrate's toga praetexta, white wool with a purple
+    # border (UV1 from the cloth's edge, as Hadrian's gold one); black senatorial shoes
+    purple = texture("T_BorderPurple_C", T)
+    no_metal = texture("T_BorderPurple_M", T, "linear")
+    editor = {"Tunic": cloth(M + "/M_Editor_Tunic", *white_wool, (0.716, 0.638, 0.509, 1), tiling=6.0, clavi=(0.095, 0.022, (0.13, 0.012, 0.05, 1))),
+              "Toga": cloth(M + "/M_Editor_Toga", *white_wool, (0.80, 0.76, 0.66, 1), tiling=5.0, two_sided=True,
+                            border=(purple, no_metal, white_wool[1], 0.07)),
+              "Shoes": cloth(M + "/M_Editor_Shoes", *leather, (0.05, 0.04, 0.035, 1), tiling=8.0)}
+    # the Vestal: white wool stola and palla, the white veil, the fillet's red and white wool; light shoes
+    vestal = {"Tunic": cloth(M + "/M_Vestal_Stola", *white_wool, (0.80, 0.77, 0.70, 1), tiling=6.0),
+              "Toga": cloth(M + "/M_Vestal_Palla", *white_wool, (0.82, 0.79, 0.72, 1), tiling=5.0, two_sided=True),
+              "Veil": cloth(M + "/M_Vestal_Veil", *white_wool, (0.86, 0.84, 0.78, 1), tiling=7.0, two_sided=True),
+              "InfulaWhite": cloth(M + "/M_Vestal_InfulaWhite", *white_wool, (0.85, 0.83, 0.76, 1), tiling=14.0),
+              "InfulaRed": cloth(M + "/M_Vestal_InfulaRed", *wool, (0.45, 0.04, 0.03, 1), tiling=14.0),
+              "Shoes": cloth(M + "/M_Vestal_Shoes", *leather, (0.45, 0.33, 0.22, 1), tiling=8.0)}
+    # the guard: the emperor's guards' kit
+    guard = {"Tunic": cloth(M + "/M_GuardC_Tunic", *wool, (0.42, 0.035, 0.03, 1), tiling=5.0),
+             "Cloak": cloth(M + "/M_GuardC_Cloak", *wool, (0.30, 0.025, 0.025, 1), tiling=4.0, two_sided=True),
+             "Mail": cloth(M + "/M_GuardC_Mail", *mail, (0.62, 0.60, 0.57, 1), tiling=12.0, metal=1.0, metal_mask=texture("T_Mail_M", T, "linear"),
+                           opacity=texture("T_Mail_O", T, "linear"), raw=True),
+             "Leather": cloth(M + "/M_GuardC_Leather", *leather, (0.20, 0.10, 0.05, 1), tiling=8.0),
+             "Shoes": cloth(M + "/M_GuardC_Shoes", *leather, (0.22, 0.12, 0.06, 1), tiling=8.0),
+             "Bronze": cloth(M + "/M_GuardC_Bronze", *gold, (0.62, 0.40, 0.20, 1), tiling=4.0, metal=1.0),
+             "Spear": cloth(M + "/M_GuardC_SpearShaft", *leather, (0.30, 0.20, 0.11, 1), tiling=3.0),
+             "SpearTip": plain(M + "/M_GuardC_SpearTip", (0.56, 0.57, 0.58, 1), rough=0.32, metal=1.0),
+             "Iron": plain(M + "/M_GuardC_Iron", (0.50, 0.50, 0.51, 1), rough=0.36, metal=1.0),
+             "Shield": cloth(M + "/M_GuardC_Shield", texture("T_Shield_C", T), flat, white, (1, 1, 1, 1), tiling=1.0, metal=1.0,
+                             metal_mask=texture("T_Shield_M", T, "linear"), raw=True)}
+    clothes = {"Editor": editor, "Vestal": vestal, "GuardC": guard}
+    crest = strands(M + "/M_GuardC_Crest", (0.30, 0.012, 0.010, 1))
+    for name, _, _, lib in BOX20_FIGURES:
+        slots = dict(common, **clothes[name])
+        slots["Skin_Head"] = skin("%s/M_%s_SkinHead" % (M, name), texture("T_%s_Head_BC" % name, T), texture("T_%s_Head_N" % name, T, "normal"), head_r)
+        slots["Skin_Body"] = skin("%s/M_%s_SkinBody" % (M, name), texture("T_%s_Body_BC" % name, T), flat, white)
+        sk = skeletal("box20", name, BOX20)
+        assign(sk, slots)
+        first = str(sk.get_editor_property("materials")[0].get_editor_property("material_slot_name"))
+        if first != "Skin_Head":
+            raise RuntimeError("SK_%s: material 0 is %s, not Skin_Head" % (name, first))
+        animation("box20", name + "_Idle", A, sk.get_editor_property("skeleton"))
+        if name == "GuardC":
+            ga = groom("box20", "GuardC_Crest", G)
+            set_groom_material(ga, crest)
+            bind(G + "/GB_GuardC_Crest", ga, sk)
+        library(sk, BOX20, name, lib, BOX20_HAIR[name])
+    seat = [a for a in run_import(os.path.join(SRC, "box20", "SM_VestalSeat.fbx"), BOX20, "SM_VestalSeat", fbx_options("static"))
+            if isinstance(a, unreal.StaticMesh)][0]
+    marble = plain(M + "/M_VestalSeat_Marble", (0.78, 0.75, 0.68, 1), rough=0.45)
+    cushion = cloth(M + "/M_VestalSeat_Cushion", *wool, (0.40, 0.03, 0.03, 1), tiling=5.0)
+    for i, sm in enumerate(seat.get_editor_property("static_materials")):
+        seat.set_material(i, cushion if "Cushion" in str(sm.get_editor_property("material_slot_name")) else marble)
+    EAL.save_loaded_asset(seat)
+
+
+def place_box20(actors):
+    """the editor's box: its three figures as AColosseumFigure actors with their grooms, and the Vestal's seat; nothing
+    placed until `ue/build.sh emperor` has imported box 20 (its meshes, idles, seat and groom bindings)"""
+    need = [BOX20 + "/SM_VestalSeat", BOX20 + "/Grooms/GB_GuardC_Crest"]
+    for name, _, _, lib in BOX20_FIGURES:
+        need += ["%s/SK_%s" % (BOX20, name), "%s/Animations/A_%s_Idle" % (BOX20, name)]
+        need += ["%s/Grooms/GB_%s_%s" % (BOX20, name, n) for _, n, _ in lib]
+    missing = [p for p in need if not EAL.does_asset_exist(p)]
+    if missing:
+        log("box20: not built, none placed (%d assets missing, first %s)" % (len(missing), missing[0]))
+        return
+    for name, (x, y, z), offset, lib in BOX20_FIGURES:
+        loc, rot = unreal.Vector(x * 100, -y * 100, z * 100), unreal.Rotator(0, 0, BOX20_YAW)
+        a = actors.spawn_actor_from_class(unreal.ColosseumFigure, loc, rot)
+        a.set_actor_label("Figure_" + name)
+        a.get_editor_property("body").set_skeletal_mesh_asset(unreal.load_asset("%s/SK_%s" % (BOX20, name)))
+        a.set_editor_property("idle", unreal.load_asset("%s/Animations/A_%s_Idle" % (BOX20, name)))
+        a.set_editor_property("idle_offset", offset)
+        grooms = [("Crest", BOX20 + "/Grooms/GR_GuardC_Crest", BOX20 + "/Grooms/GB_GuardC_Crest", None)] if name == "GuardC" else []
+        grooms += [(n, "%s/GroomAssets/%s/%s/%s" % (LIB, kind, n, n), "%s/Grooms/GB_%s_%s" % (BOX20, name, n), st) for kind, n, st in lib]
+        for g, ga_path, gb_path, style in grooms:
+            ga, gb = unreal.load_asset(ga_path), unreal.load_asset(gb_path)
+            ga_actor = actors.spawn_actor_from_class(unreal.GroomActor, loc, rot)
+            ga_actor.set_actor_label("Figure_%s_%s" % (name, g))
+            gc = ga_actor.get_component_by_class(unreal.GroomComponent)
+            gc.set_editor_property("binding_asset", gb)
+            gc.set_groom_asset(ga)
+            if style is None:
+                d = unreal.HairGroupDesc()
+                for k, v in (("hair_width", WIDTH[g]), ("hair_width_override", True), ("hair_root_scale", 1.0), ("hair_root_scale_override", True),
+                             ("hair_tip_scale", 0.35), ("hair_tip_scale_override", True)):
+                    d.set_editor_property(k, v)
+                gc.set_editor_property("groom_groups_desc", [d] * max(1, len(gc.get_editor_property("groom_groups_desc"))))
+            else:
+                for i, m in enumerate(lib_materials(ga, BOX20, name, style)):
+                    gc.set_material(i, m)
+            if gc.get_editor_property("binding_asset") is None:
+                finish_compiling()
+                gc.set_binding_asset(gb)
+            if gc.get_editor_property("binding_asset") is None:
+                raise RuntimeError("groom %s of %s has no binding" % (g, name))
+            ga_actor.attach_to_actor(a, "", unreal.AttachmentRule.KEEP_WORLD, unreal.AttachmentRule.KEEP_WORLD, unreal.AttachmentRule.KEEP_WORLD, False)
+        if name == "Vestal":
+            t = actors.spawn_actor_from_class(unreal.StaticMeshActor, unreal.Vector(x * 100, -y * 100, 480.0), rot)
+            t.set_actor_label("Figure_Vestal_Seat")
+            c = t.get_component_by_class(unreal.StaticMeshComponent)
+            c.set_editor_property("mobility", unreal.ComponentMobility.STATIC)
+            c.set_static_mesh(unreal.load_asset(BOX20 + "/SM_VestalSeat"))
+        b = a.get_actor_bounds(False)
+        lo, hi = b[0] - b[1], b[0] + b[1]
+        log("%s at (%.2f, %.2f, %.2f) m, %d grooms; Blender bounds x %.2f..%.2f, y %.2f..%.2f, z %.2f..%.2f" % (
+            name, x, y, z, len(grooms), lo.x / 100, hi.x / 100, -hi.y / 100, -lo.y / 100, lo.z / 100, hi.z / 100))
 
 
 def set_groom_material(ga, mat):
@@ -493,25 +662,26 @@ def set_groom_material(ga, mat):
     EAL.save_loaded_asset(ga)
 
 
-def lib_materials(ga, style):
-    """our instances in place of a library groom's shipped materials, slot by slot"""
+def lib_materials(ga, folder, fig, style):
+    """our instances (library()) in place of a library groom's shipped materials, slot by slot"""
     out = []
     for hm in ga.get_editor_property("hair_groups_materials"):
         m = hm.get_editor_property("material")
         pn = m.get_name() if m else ""
-        p = EMP + "/Materials/MI_Hadrian_Lib_" + ("PeachFuzz" if pn == "MI_PeachFuzz" else "%s_%s" % (style, pn[3:]))
+        p = "%s/Materials/MI_%s_Lib_" % (folder, fig) + ("PeachFuzz" if pn == "MI_PeachFuzz" else "%s_%s" % (style, pn[3:]))
         out.append(unreal.load_asset(p) if EAL.does_asset_exist(p) else m)
     return out
 
 
 def emperor_assets():
-    for d in (EMP, GUARDS):
+    for d in (EMP, GUARDS, BOX20):
         if EAL.does_directory_exist(d):
             EAL.delete_directory(d)
     unreal.SystemLibrary.execute_console_command(None, "Interchange.FeatureFlags.Import.FBX 0")    # the FBX importer's options above
     try:
         hadrian()
         guards()
+        box20()
     finally:
         unreal.SystemLibrary.execute_console_command(None, "Interchange.FeatureFlags.Import.FBX 1")
     check_references()
@@ -522,12 +692,12 @@ def check_references():
     reg = unreal.AssetRegistryHelpers.get_asset_registry()
     opts = unreal.AssetRegistryDependencyOptions(include_soft_package_references=True, include_hard_package_references=True)
     bad, n = set(), 0
-    for d in (EMP, GUARDS):
+    for d in (EMP, GUARDS, BOX20):
         for path in EAL.list_assets(d, recursive=True, include_folder=False):
             n += 1
             for dep in reg.get_dependencies(path.split(".")[0], opts) or []:
                 dep = str(dep)
-                if not dep.startswith((EMP, GUARDS, MH + "/", "/Engine/", "/Script/", "/HairStrands/")):
+                if not dep.startswith((EMP, GUARDS, BOX20, MH + "/", "/Engine/", "/Script/", "/HairStrands/")):
                     bad.add("%s -> %s" % (path, dep))
     if bad:
         raise RuntimeError("figures reference outside assets: " + "; ".join(sorted(bad)))
@@ -536,8 +706,10 @@ def check_references():
 
 def place_emperor(actors):
     """Hadrian on his throne and the guards behind him, as AColosseumFigure actors with their grooms attached."""
-    for kind, name, st in LIB_GROOMS:
-        unreal.load_asset("%s/Grooms/Lib/GB_Hadrian_%s" % (EMP, name))     # load every binding and let it build first
+    for name, folder, _, _, _ in FIGURES:
+        for kind, n, st in LIB_GROOMS[name]:
+            if EAL.does_asset_exist("%s/Grooms/GB_%s_%s" % (folder, name, n)):
+                unreal.load_asset("%s/Grooms/GB_%s_%s" % (folder, name, n))     # load every binding and let it build first
     finish_compiling()
     for name, folder, (x, y, z), own, offset in FIGURES:
         loc, rot = unreal.Vector(x * 100, -y * 100, z * 100), unreal.Rotator(0, 0, YAW)
@@ -551,9 +723,11 @@ def place_emperor(actors):
             a.set_editor_property("salute", unreal.load_asset(EMP + "/Animations/A_Hadrian_Salute"))
         a.set_editor_property("idle_offset", offset)
         grooms = [(g, "%s/Grooms/GR_%s_%s" % (folder, name, g), "%s/Grooms/GB_%s_%s" % (folder, name, g), None) for g in own]
-        if name == "Hadrian":
-            grooms += [(n, "%s/GroomAssets/%s/%s/%s" % (LIB, kind, n, n), "%s/Grooms/Lib/GB_Hadrian_%s" % (EMP, n), st) for kind, n, st in LIB_GROOMS]
+        grooms += [(n, "%s/GroomAssets/%s/%s/%s" % (LIB, kind, n, n), "%s/Grooms/GB_%s_%s" % (folder, name, n), st) for kind, n, st in LIB_GROOMS[name]]
         for g, ga_path, gb_path, style in grooms:
+            if not EAL.does_asset_exist(gb_path):           # content older than this script: `ue/build.sh emperor` binds it
+                log("WARNING: %s of %s not bound yet (ue/build.sh emperor), left out" % (g, name))
+                continue
             ga, gb = unreal.load_asset(ga_path), unreal.load_asset(gb_path)
             ga_actor = actors.spawn_actor_from_class(unreal.GroomActor, loc, rot)
             ga_actor.set_actor_label("Figure_%s_%s" % (name, g))
@@ -568,7 +742,7 @@ def place_emperor(actors):
                     d.set_editor_property(k, v)
                 gc.set_editor_property("groom_groups_desc", [d] * max(1, len(gc.get_editor_property("groom_groups_desc"))))
             else:
-                for i, m in enumerate(lib_materials(ga, style)):
+                for i, m in enumerate(lib_materials(ga, folder, name, style)):
                     gc.set_material(i, m)
             if gc.get_editor_property("binding_asset") is None:     # dropped while it was still building: again
                 finish_compiling()
@@ -587,3 +761,4 @@ def place_emperor(actors):
         lo, hi = b[0] - b[1], b[0] + b[1]
         log("%s at (%.2f, %.2f, %.2f) m, %d grooms; Blender bounds x %.2f..%.2f, y %.2f..%.2f, z %.2f..%.2f" % (
             name, x, y, z, len(grooms), lo.x / 100, hi.x / 100, -hi.y / 100, -lo.y / 100, lo.z / 100, hi.z / 100))
+    place_box20(actors)

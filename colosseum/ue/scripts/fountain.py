@@ -122,6 +122,54 @@ float bi = floor(ang / 6.2831853 * NT);
 float2 g = float2(0.0, 0.0);
 float foam = 0.0;
 float fine = saturate(1.3 - px * KW / 2.0);                  // rings finer than a pixel would glitter
+float aer = 0.0, foamM = 0.0, envI = 0.0;
+float lr = length(p), ls = atan2(p.y, p.x) * RI, ld = lr - RI, ldd = max(ld, 0.0);
+// the fine noise, at the level for a tile L metres across (a level from the pixel size, not from derivatives, which jump
+// where atan2 wraps); the scales along the line divide its length (2 pi RI), so the pattern closes without a seam
+#define N2(u, v, L) (Texture2DSampleLevel(F, FSampler, float2(u, v), max(0.0, log2(px * 1024.0 / (L)))).a - 0.5)
+if (Mac > 0.5)
+{
+    // the desktop app (custom data "Mac", set by AColosseumDesktopWater): its falls are sheets, so the water is struck
+    // along the whole landing line, not at the threads' points. ls: metres along that line, ld: metres out from it
+    float2 rad = p / max(lr, 0.1), tng = float2(-rad.y, rad.x);
+    // waves running out from the line: three trains at deep-water speeds (12, 6 and 25 cm), their crests bent and their
+    // strength changing along the line and in time, so they never line up into rings
+    float ph = N2(ls * 0.36378, T * 0.05, 2.7) * 7.0, am = N2(ls * 0.24252 + 0.4, T * 0.13, 4.1) + 0.5;
+    float fineM = saturate(1.3 - px * 105.0 / 2.0);
+    float env = exp(-ldd / 1.1) * smoothstep(-0.03, 0.08, ld);
+    // the struck water: 0-1.5 m out the surface is torn up (chop, steeper trains, churn), calming to the trains by 2 m
+    envI = exp(-ldd / 0.50) * smoothstep(-0.03, 0.05, ld);
+    float sl = 0.03 * am * sin(ldd * 52.0 - T * 22.6 + ph) + 0.02 * fineM * sin(ldd * 105.0 - T * 32.1 + ph * 1.7 + 1.3)
+             + 0.025 * (1.0 - am * 0.5) * sin(ldd * 25.0 - T * 15.7 + ph * 0.6 + 2.1);
+    g += (rad + tng * ph * 0.04) * sl * env * (1.0 + 2.0 * envI);
+    // and over them a choppy, broken surface carried outward (the trains alone read as ruled lines)
+    float envC = exp(-ldd / 1.6) * smoothstep(-0.03, 0.08, ld);
+    float2 c1 = float2(N2(ls / 0.24252 + 0.11, (ld - T * 0.50) / 0.2425 + T * 0.07, 0.2425), N2(ls / 0.24252 + 0.53, (ld - T * 0.50) / 0.2425 - T * 0.05, 0.2425));
+    float2 c2 = float2(N2(ls / 0.089883 + 0.29, (ld - T * 0.62) / 0.0899 + T * 0.3, 0.0899), N2(ls / 0.089883 + 0.71, (ld - T * 0.62) / 0.0899 - T * 0.3, 0.0899));
+    g += (c1 * 0.30 + c2 * 0.22 * saturate(1.3 - px * 9.0 / 0.0899 / 2.0)) * envC * (1.0 + 1.5 * envI);
+    float2 c3 = float2(N2(ls / 0.035673 + 0.13, (ld - T * 0.70) / 0.0357 + T * 0.9, 0.0357), N2(ls / 0.035673 + 0.47, (ld - T * 0.70) / 0.0357 - T * 0.8, 0.0357));
+    g += c3 * 0.45 * envI * saturate(1.3 - px * 9.0 / 0.0357 / 2.0);
+    // the churn: the surface boiling where the sheet goes in, fine and fast, carried outward
+    float band = exp(-abs(ld) / 0.45);
+    float2 b1 = float2(N2(ls / 0.31120, (ld - T * 0.35) / 0.3112, 0.3112), N2(ls / 0.31120 + 0.37, (ld - T * 0.35) / 0.3112 + 0.61, 0.3112));
+    float2 b2 = float2(N2(ls / 0.10996 + 0.5, (ld - T * 0.45) / 0.11 + T * 0.4, 0.11), N2(ls / 0.10996 + 0.83, (ld - T * 0.45) / 0.11 - T * 0.4, 0.11));
+    g += (b1 * 0.80 + b2 * 0.60 * saturate(1.3 - px * 9.0 / 0.11 / 2.0)) * band;
+    // foam: white where the sheet strikes, carried out on the water and breaking into lace as it goes; bubbles under it
+    // lighten the water round the line
+    float fo1 = N2(ls / 0.45188, (ld - T * 0.22) / 0.45, 0.45), fo2 = N2(ls / 0.16013 + 0.2, (ld - T * 0.27) / 0.16 - T * 0.12, 0.16);
+    float fo3 = N2(ls / 0.054979 + 0.7, (ld - T * 0.30) / 0.055 + T * 0.5, 0.055);
+    float core = exp(-ld * ld / 0.0050);
+    float tail = exp(-ldd / 0.55) * smoothstep(-0.03, 0.05, ld);     // foam carried out 0.5-1 m (fount37)
+    // inside the line, between the sheets and the drum, the water churns all the way in: without it the plinth's wall
+    // seen through clear water read as a dark trough under the falls
+    float inner = exp(min(ld, 0.0) / 0.60) * step(ld, 0.0);
+    float cover = saturate(core * 1.15 + tail * 0.8 + inner * 0.95);
+    float tex = 0.5 + fo1 * 1.1 + fo2 * 0.6 + fo3 * 0.35 * saturate(1.3 - px * 9.0 / 0.055 / 2.0);
+    foamM = saturate((tex - (1.0 - cover) * 0.85 - 0.20) * 2.6) * saturate(cover * 3.0);
+    aer = cover * (0.75 + 0.5 * fo1);
+}
+else
+{
 [unroll] for (int k = -3; k <= 3; k++)
 {
     float i = bi + k;
@@ -142,6 +190,7 @@ float fine = saturate(1.3 - px * KW / 2.0);                  // rings finer than
     mirror += fl * step(0.0, al) * step(zr, FALLH) * exp(-ac * ac / (0.0012 + 0.0015 * al)) * (0.55 + 0.45 * sin(zr * 7.0 + T * 11.0 + i * 1.9));
 }
 g *= 0.075 * fine;
+}
 // a slow swell out from the falls' ring and back from the walls, and a light chop everywhere
 float sw = sin((length(p) - RI) * 7.0 - T * 2.6) * 0.012 + sin((rout - length(p)) * 5.3 - T * 2.1 + 1.0) * 0.008;
 g += sw * p / max(length(p), 0.1);
@@ -149,6 +198,23 @@ float2 c1 = Texture2DSample(F, FSampler, p / 6.1 + T * float2(0.011, 0.007)).bg;
 float2 c2 = Texture2DSample(F, FSampler, p.yx / 4.3 - T * float2(0.009, 0.012)).bg;
 g += float2(c2.x - 0.5, c1.x - 0.5) * 0.11 * Chop;
 float3 nb = normalize(float3(-g, 1.0));
+if (Mac > 0.5)
+{
+    // the sheets mirrored, as one curtain: the eye'ls ray thrown back up by the rippled surface meets the ring the sheets
+    // stand on (radius RI) at height zr; the sheets' strands run down it (the falls are not in the ray-traced scene)
+    float3 rv = reflect(vb, nb);
+    float pd = dot(p, rv.xy), qa2 = max(dot(rv.xy, rv.xy), 1e-5);
+    float disc = pd * pd - qa2 * (lr * lr - RI * RI);
+    if (lr > RI && disc > 0.0 && pd < 0.0)
+    {
+        float th = (-pd - sqrt(disc)) / qa2;
+        float zr = th * rv.z;
+        float2 hp = p + rv.xy * th;
+        float sh = atan2(hp.y, hp.x) * RI;
+        float st = 0.55 + 0.9 * N2(sh / 0.089883, zr * 0.12 - T * 1.1, 0.09) + 0.5 * N2(sh / 0.035018 + 0.3, zr * 0.3 - T * 2.3, 0.035);
+        mirror = saturate(st) * smoothstep(0.0, 0.12, zr) * (1.0 - smoothstep(FALLH - 0.35, FALLH, zr)) * step(0.0, th);
+    }
+}
 // what lies under the surface: the floor DEPTH down, the parapet's wall, the plinth's
 float3 d = refract(vb, nb, 0.75);
 d.z = min(d.z, -0.05);
@@ -194,14 +260,33 @@ float3 col = under * exp(-t * float3(0.36, 0.09, 0.14)) + float3(0.009, 0.032, 0
 float cosv = saturate(dot(nb, -vb));
 col *= 1.0 - (0.02 + 0.98 * pow(1.0 - cosv, 5.0));           // what the surface throws back does not come through
 float fn = Texture2DSample(F, FSampler, p / 0.61 + T * float2(0.07, 0.23)).a * Texture2DSample(F, FSampler, p.yx / 0.43 - T * float2(0.19, 0.05)).a;
-foam = saturate(foam * fn * 5.0 - 0.30) * Foam;                // broken white where a fall lands, never a disc
+foam = (Mac > 0.5 ? foamM : saturate(foam * fn * 5.0 - 0.30)) * Foam;   // broken white where a fall lands, never a disc
+col = lerp(col, float3(0.46, 0.60, 0.58), saturate(aer) * 0.45);           // the bubbles under the foam line (Mac)
+col = lerp(col, float3(0.50, 0.62, 0.60), Mac > 0.5 ? saturate(-ld / 0.10) * 0.55 : 0.0);   // milky behind the sheets
 col = lerp(col, float3(0.74, 0.79, 0.79), foam * 0.8);
-col = lerp(col, float3(0.74, 0.80, 0.83), saturate(mirror) * 0.32);
+col = lerp(col, float3(0.74, 0.80, 0.83), saturate(mirror) * 0.32 * (1.0 - 0.6 * envI));
 // ripples too small to draw at this distance still scatter what the surface mirrors
 float rgh = saturate(Rough + 0.30 * saturate(px * 9.0));
 #undef LOD
+#undef N2
 """
-WATER_COLOUR = WATER + "return float4(saturate(col), lerp(rgh, 0.55, foam));"
+WATER_COLOUR = WATER + "return float4(saturate(col), lerp(saturate(rgh + 0.25 * saturate(aer) * envI), 0.55, foam));"   # bubbles break the mirror
+
+# the struck water's displacement (fount37, desktop only): on the dense ring over the pool (AColosseumDesktopWater
+# RingMesh) the surface heaves in the waves running out from the line and the chop over them, 0-1.5 m out, and lies flat
+# again by 2 m; cm up, never below the pool's own surface by more than the ring's lift
+WATER_WPO = """
+float2 p = UV0;
+float lr = length(p), ld = lr - RI, ldd = max(ld, 0.0);
+if (Mac < 0.5 || ld < -0.25 || ld > 2.2) return float3(0.0, 0.0, 0.0);
+float ls = atan2(p.y, p.x) * RI;
+float env = exp(-ldd / 0.55) * smoothstep(-0.20, 0.02, ld) * smoothstep(2.1, 1.4, ld);
+float am = Texture2DSampleLevel(F, FSampler, float2(ls * 0.06, T * 0.05), 0.0).a;
+float h = 0.9 * sin(ldd * 25.0 - T * 15.7 + am * 6.0) + 0.6 * sin(ldd * 52.0 - T * 22.6 + am * 9.0);
+float n1 = Texture2DSampleLevel(F, FSampler, float2(ls / 0.30, (ld - T * 0.50) / 0.30), 0.0).a - 0.5;
+float n2 = Texture2DSampleLevel(F, FSampler, float2(ls / 0.12 + 0.3, (ld - T * 0.60) / 0.12 + T * 0.3), 0.0).a - 0.5;
+return float3(0.0, 0.0, env * (h * 0.8 + n1 * 3.0 + n2 * 1.6 + 1.6));
+"""
 WATER_NORMAL = WATER + "return float3(nb.x, -nb.y, nb.z);"
 
 FALL = """
@@ -212,6 +297,8 @@ float3 dark = float3(0.42, 0.50, 0.55), bright = float3(0.97, 0.98, 0.99);
 float3 col = bright; float alpha = 0.0;
 // the desktop app draws its own falls and veil (AColosseumDesktopWater sets the custom data): only mist and spouts stay
 if (Desk > 0.5 && kind < 2.5 && UV1.x < 199.5) return float4(col, 0.0);
+// and on the desktop app (custom data 1, "Mac") the dithered mist goes too: its splash system has drops and soft mist
+if (Mac > 0.5 && kind > 2.5) return float4(col, 0.0);
 #define NOISE(u, v) Texture2DSampleLevel(F, FSampler, float2(u, v), 0.0)
 if (kind > 2.5)
 {
@@ -317,7 +404,11 @@ def build_water(path, flow):
            "T": (g.expr(unreal.MaterialExpressionTime, -1400, 300), ""),
            "F": (ml.tex_param(g, "Flow", flow, ml.ST.SAMPLERTYPE_LINEAR_COLOR, -1400, 400), ""),
            "NT": (g.const(float(FACTS["threads"]), -1400, 500), ""), "RI": (g.const(FACTS["impact"], -1400, 560), ""),
-           "DEPTH": (g.const(FACTS["depth"], -1400, 620), "")}
+           "DEPTH": (g.const(FACTS["depth"], -1400, 620), ""),
+           # custom primitive data 0, set by AColosseumDesktopWater (desktop app only): the sheets' foam, waves and
+           # mirror in place of the threads' rings (fount37)
+           "Mac": (g.expr(unreal.MaterialExpressionScalarParameter, -1400, 740, parameter_name="Mac", default_value=0.0,
+                          use_custom_primitive_data=True, primitive_data_index=0), "")}
     for i, (name, param, v) in enumerate((("KW", "RingWaveNumber", 36.0), ("Chop", "Chop", 1.0), ("Caustic", "Caustics", 0.18),
                                           ("Foam", "Foam", 1.0), ("Rough", "Roughness", 0.10))):
         ins[name] = (g.scalar(param, v, -1700, 100 * i), "")
@@ -325,6 +416,8 @@ def build_water(path, flow):
     g.out(g.mask(col, -500, 0, r=True, g=True, b=True), MP.MP_BASE_COLOR)
     g.out(ml._alpha(g, col, -500, 120), MP.MP_ROUGHNESS)
     g.out(ml.custom_node(g, WATER_NORMAL, ml.F3, ins, -800, 500, "PoolNormal"), MP.MP_NORMAL)
+    wpo = {k: ins[k] for k in ("UV0", "T", "F", "RI", "Mac")}
+    g.out(ml.custom_node(g, WATER_WPO, ml.F3, wpo, -800, 800, "PoolHeave"), MP.MP_WORLD_POSITION_OFFSET)
     g.out(g.const(0.255, -500, 240), MP.MP_SPECULAR)             # water: 2% thrown back at a square look
     return ml.finish(mat)
 
@@ -349,7 +442,9 @@ def build_fall(path, flow):
            "Veil": (g.scalar("Veil", 1.0, -1400, 600), ""), "Mist": (g.scalar("Mist", 1.0, -1400, 700), ""),
            # custom primitive data 0 (UE 5.9 has no CustomPrimitiveData node: a scalar parameter reads it)
            "Desk": (g.expr(unreal.MaterialExpressionScalarParameter, -1400, 800, parameter_name="Desk", default_value=0.0,
-                           use_custom_primitive_data=True, primitive_data_index=0), "")}
+                           use_custom_primitive_data=True, primitive_data_index=0), ""),
+           "Mac": (g.expr(unreal.MaterialExpressionScalarParameter, -1400, 900, parameter_name="Mac", default_value=0.0,
+                          use_custom_primitive_data=True, primitive_data_index=1), "")}
     col = ml.custom_node(g, FALL, ml.F4, ins, -800, 0, "FallColour")
     g.out(g.mask(col, -500, 0, r=True, g=True, b=True), MP.MP_BASE_COLOR)
     g.out(ml._alpha(g, col, -500, 120), MP.MP_OPACITY_MASK)
@@ -522,6 +617,11 @@ def _system(path, mi, spawn_rate, life, size, shape, velocity, gravity=-980.0, d
             if velocity[0] == "point":
                 m.set_editor_property("velocity_type", unreal.NSM_VelocityType.FROM_POINT)
                 _set(m, "point_velocity_distribution", _f(velocity[1], velocity[2]))
+                if len(velocity) > 3:        # from a point under the axis: out from the ring and up at a set angle
+                    try:
+                        m.set_editor_property("point_origin", unreal.Vector3f(0.0, 0.0, -float(velocity[3])))
+                    except Exception as ex:
+                        ml.log("fountain: point_origin not set (%s)" % ex)
             else:
                 m.set_editor_property("velocity_type", unreal.NSM_VelocityType.IN_CONE)
                 _set(m, "cone_direction", _v(0.0, 0.0, 1.0))
@@ -582,6 +682,150 @@ def particles():
     return out
 
 
+MIST = r"""
+// a soft puff of spray: round, broken by the noise picture (each sprite its own patch of it, drifting), thinning to its edge
+float2 d = UV * 2.0 - 1.0;
+float r2 = dot(d, d);
+float n = Texture2DSampleLevel(F, FSampler, UV * 0.35 + Seed * float2(0.37, 0.61) + T * float2(0.010, -0.025), 2.0).a;
+float m = saturate(1.0 - r2) * saturate(1.0 - r2);
+return m * saturate(n * 1.8 - 0.35) * ColA * Alpha;
+"""
+
+
+def _mist_material(path):
+    """The splash's mist (fount37): translucent, lit from the translucency volume without direction (cheap, and it never
+    goes black in shade the way surface-lit translucency did here), soft against what it meets (depth fade)."""
+    mat = ml.fresh_material(path)
+    mat.set_editor_property("blend_mode", unreal.BlendMode.BLEND_TRANSLUCENT)
+    for k, v in (("translucency_lighting_mode", unreal.TranslucencyLightingMode.TLM_VOLUMETRIC_NON_DIRECTIONAL),
+                 ("used_with_niagara_sprites", True), ("cast_ray_traced_shadows", False)):
+        try:
+            mat.set_editor_property(k, v)
+        except Exception as e:
+            ml.log("fountain: %s not set (%s)" % (k, e))
+    g = ml.Graph(mat)
+    col = g.expr(unreal.MaterialExpressionParticleColor, -1200, 0)
+    flow = unreal.load_asset("/Game/Textures/Fountain/FountainFlow")
+    rnd = g.expr(unreal.MaterialExpressionParticleRandom, -1200, 500)
+    ins = {"UV": (g.expr(unreal.MaterialExpressionTextureCoordinate, -1200, -200, coordinate_index=0), ""),
+           "ColA": (col, "A"), "Alpha": (g.scalar("Alpha", 1.0, -1200, 300), ""),
+           "T": (g.expr(unreal.MaterialExpressionTime, -1200, 400), ""), "Seed": (rnd, ""),
+           "F": (ml.tex_param(g, "Flow", flow, ml.ST.SAMPLERTYPE_LINEAR_COLOR, -1200, 600), "")}
+    c = ml.custom_node(g, MIST, ml.F1, ins, -800, 0, "Mist")
+    fade = g.expr(unreal.MaterialExpressionDepthFade, -500, 250)
+    g.connect(c, "", fade, "Opacity")
+    g.connect(g.scalar("FadeDistance", 35.0, -800, 350), "", fade, "FadeDistance")
+    g.out(fade, MP.MP_OPACITY)
+    g.out(g.mul(g.vector("Tint", (0.82, 0.86, 0.88), -800, 300), col, -500, 400), MP.MP_BASE_COLOR)
+    g.out(g.const(1.0, -500, 500), MP.MP_ROUGHNESS)
+    g.out(g.const(0.0, -500, 600), MP.MP_SPECULAR)
+    return ml.finish(mat)
+
+
+WHITE = r"""
+// white water where a sheet strikes: a churning puff, torn by a fast-moving patch of the noise picture (flicker), and
+// clumped along the line by a slow one in world space, so the band comes and goes in broken stretches, never a ring
+float2 d = UV * 2.0 - 1.0;
+float r2 = dot(d, d);
+float n = Texture2DSampleLevel(F, FSampler, UV * 0.45 + Seed * float2(0.37, 0.61) + T * float2(0.07, -0.21), 1.0).a;
+float c = Texture2DSampleLevel(F, FSampler, WP.xy / 260.0 + T * float2(0.035, -0.02), 3.0).a;
+float m = saturate(1.0 - r2);
+m *= m;
+return m * saturate(n * 2.4 - 0.75) * saturate(c * 2.2 - 0.45) * ColA * Alpha;
+"""
+
+
+def _white_material(path):
+    """The splash's white water (fount37): like the mist, translucent and lit from the translucency volume (the sun
+    included, never black in shade), broken by the noise picture and clumped along the line; bright, soft at the water."""
+    mat = ml.fresh_material(path)
+    mat.set_editor_property("blend_mode", unreal.BlendMode.BLEND_TRANSLUCENT)
+    for k, v in (("translucency_lighting_mode", unreal.TranslucencyLightingMode.TLM_VOLUMETRIC_NON_DIRECTIONAL),
+                 ("used_with_niagara_sprites", True), ("cast_ray_traced_shadows", False)):
+        try:
+            mat.set_editor_property(k, v)
+        except Exception as e:
+            ml.log("fountain: %s not set (%s)" % (k, e))
+    g = ml.Graph(mat)
+    col = g.expr(unreal.MaterialExpressionParticleColor, -1200, 0)
+    flow = unreal.load_asset("/Game/Textures/Fountain/FountainFlow")
+    ins = {"UV": (g.expr(unreal.MaterialExpressionTextureCoordinate, -1200, -200, coordinate_index=0), ""),
+           "ColA": (col, "A"), "Alpha": (g.scalar("Alpha", 1.0, -1200, 300), ""),
+           "T": (g.expr(unreal.MaterialExpressionTime, -1200, 400), ""),
+           "Seed": (g.expr(unreal.MaterialExpressionParticleRandom, -1200, 500), ""),
+           "WP": (g.expr(unreal.MaterialExpressionWorldPosition, -1200, 700), ""),
+           "F": (ml.tex_param(g, "Flow", flow, ml.ST.SAMPLERTYPE_LINEAR_COLOR, -1200, 600), "")}
+    c = ml.custom_node(g, WHITE, ml.F1, ins, -800, 0, "White")
+    fade = g.expr(unreal.MaterialExpressionDepthFade, -500, 250)
+    g.connect(c, "", fade, "Opacity")
+    g.connect(g.scalar("FadeDistance", 12.0, -800, 350), "", fade, "FadeDistance")
+    g.out(fade, MP.MP_OPACITY)
+    g.out(g.mul(g.vector("Tint", (0.92, 0.94, 0.94), -800, 300), col, -500, 400), MP.MP_BASE_COLOR)
+    g.out(g.const(1.0, -500, 500), MP.MP_ROUGHNESS)
+    g.out(g.const(0.0, -500, 600), MP.MP_SPECULAR)
+    return ml.finish(mat)
+
+
+def splash():
+    """The desktop app's splash where the sheets strike the pool (fount37), stateless systems on the ring of radius
+    FACTS["impact"] round the axis (all sixteen wedges' landing line), made at play by the first wedge
+    (AColosseumDesktopWater SplashSystems). As at a curtain fountain or a weir's foot: broken white water churning up
+    20-40 cm along the line and flickering (M_FountainWhite), spray thrown up and out 0.3-1 m that falls back (the drop
+    material, stretched by its speed, glinting), and a fine mist drifting up off it (M_FountainMist). The pool's own
+    material draws the foam carried out on the water and the rings (MetaWater, custom data "Mac")."""
+    E = os.environ.get
+    base = unreal.load_asset("/Game/Fountain/M_FountainDrop") or _drop_material("/Game/Fountain/M_FountainDrop")
+    drop = _instance("FountainSplashDrop", base)
+    for k, v in {"Soft": 0.45, "Alpha": float(E("FOUNTAIN_SPRAY_ALPHA", "0.85")), "Specular": 1.0, "Roughness": 0.05}.items():
+        mel.set_material_instance_scalar_parameter_value(drop, k, v)
+    mel.set_material_instance_vector_parameter_value(drop, "Tint", unreal.LinearColor(0.86, 0.89, 0.90, 1))
+    mel.update_material_instance(drop)
+    assets.save_loaded_asset(drop)
+    mist = _instance("FountainSplashMist", _mist_material("/Game/Fountain/M_FountainMist"))
+    mel.set_material_instance_scalar_parameter_value(mist, "Alpha", float(E("FOUNTAIN_MIST_ALPHA", "0.24")))
+    mel.update_material_instance(mist)
+    assets.save_loaded_asset(mist)
+    white = _instance("FountainSplashWhite", _white_material("/Game/Fountain/M_FountainWhite"))
+    mel.set_material_instance_scalar_parameter_value(white, "Alpha", float(E("FOUNTAIN_WHITE_ALPHA", "0.9")))
+    mel.update_material_instance(white)
+    assets.save_loaded_asset(white)
+    ri = FACTS["impact"]
+    import math
+    under = lambda deg: ri * 100.0 * math.tan(math.radians(deg))    # the point under the axis that throws at deg degrees
+    return [
+        # white water: thrown out low (25 degrees) off the line, 0.2-0.6 m, churning on the surface; puffs 8-24 cm
+        _system("/Game/Fountain/NS_MacSplashWhite", white, float(E("FOUNTAIN_WHITE_RATE", "9000")), (0.30, 0.60),
+                ((8, 8), (24, 24)), (ri + 0.06, 0.20), ("point", 150, 260, under(25)), drag=0.9, fade=True, aligned=False,
+                bounds=((-680, -680, -20), (680, 680, 70))),
+        # spray: out and away from the drum at 22 and 40 degrees, 0.3-1.2 m, falling back onto the pool
+        _system("/Game/Fountain/NS_MacSplashDrops", drop, float(E("FOUNTAIN_DROPS_RATE", "3200")), (0.35, 0.75),
+                ((0.6, 1.0), (1.4, 2.4)), (ri + 0.07, 0.12), ("point", 200, 390, under(22)), drag=0.2, stretch=3.0,
+                bounds=((-700, -700, -20), (700, 700, 80))),
+        _system("/Game/Fountain/NS_MacSplashSpray", drop, float(E("FOUNTAIN_SPRAY_RATE", "2400")), (0.40, 0.95),
+                ((0.6, 1.0), (1.4, 2.4)), (ri + 0.07, 0.12), ("point", 180, 350, under(40)), drag=0.2, stretch=3.0,
+                bounds=((-700, -700, -20), (700, 700, 110))),
+        _system("/Game/Fountain/NS_MacSplashMist", mist, float(E("FOUNTAIN_MIST_RATE", "260")), (2.0, 3.4),
+                ((50, 50), (140, 140)), (ri + 0.25, 0.6), ("cone", 12, 45, 70), gravity=8.0, drag=0.8, fade=True, aligned=False,
+                bounds=((-760, -760, -20), (760, 760, 260))),
+    ]
+
+
+RING = "/Game/Fountain/SM_PoolImpactRing"
+
+
+def impact_ring():
+    """The pool's surface where the sheets strike it, dense enough for the water material's displacement (fount37):
+    5.0-7.2 m from the axis, 48 rows by 1024; the first wedge lays it over the pool with the splash."""
+    if assets.does_asset_exist(RING) and os.environ.get("FOUNTAIN_RING_REBUILD", "0") != "1":
+        return unreal.load_asset(RING)            # made once (rebuilding over a saved one does not save)
+    pool = unreal.load_asset("/Game/Architecture/Past/Past_MetaSudansWater")
+    mat = pool.get_material(0)
+    ok = unreal.ColosseumDesktopWater.build_ring_mesh(RING, mat, FACTS["impact"] - 0.25, FACTS["impact"] + 1.95, 48, 1024,
+                                                      8.8 / 2 + 0.38, 16.0 / 2)
+    unreal.log_warning("[colosseum] fountain: impact ring %s (%s)" % (ok, mat.get_path_name() if mat else None))
+    return unreal.load_asset(RING) if ok else None
+
+
 def place_water(actors):
     """The systems in the past's map, each where its water starts: the drip edge, the pool's surface where the falls
     strike it, the finial's spouts. Heights from the fountain's own meshes (they stand in world space)."""
@@ -619,6 +863,17 @@ WEDGES = 16
 LIVE = "/Game/Fountain/Live/NS_FlipFall"
 LIVE_CM = float(os.environ.get("FOUNTAIN_LIVE", "2500"))
 LIVE_FADE = (2000.0, 2350.0)
+# fount37: at most LIVE_MAX wedges live at once, those nearest the middle of the view (the others show their cache, or
+# stay parked with their water kept), and the live falls simulated at about LIVE_HZ, taking turns (AColosseumDesktopWater
+# MaxLive, SimHz); SPLASH: the Mac's splash systems (splash()). FOUNTAIN_MAX_LIVE=0 / FOUNTAIN_SIM_HZ=0: no limit.
+LIVE_MAX = int(os.environ.get("FOUNTAIN_MAX_LIVE", "0"))
+LIVE_HZ = float(os.environ.get("FOUNTAIN_SIM_HZ", "0"))
+SPLASH = os.environ.get("FOUNTAIN_SPLASH", "1") == "1"
+# fount37: the live fall recorded offline at a finer quality (NS_FlipFall_HQ through AColosseumDesktopWater's
+# -FountainRecord: a vertex-animation texture of its surface, a slot mesh and an M_FlipWaterVAT instance) and replayed on
+# every wedge in place of the live simulation (ReplayMesh; each wedge starts at its own point of the loop).
+# FOUNTAIN_REPLAY=none: live.
+REPLAY = os.environ.get("FOUNTAIN_REPLAY", "/Game/Fountain/Live/SM_FlipFallHQ")
 
 
 def _liquid_material(path):
@@ -687,6 +942,8 @@ def place_baked(actors):
     water = unreal.load_asset("/Game/Architecture/Past/Past_MetaSudansWater").get_bounding_box()
     cx, cy, zw = (water.min.x + water.max.x) / 2, (water.min.y + water.max.y) / 2, water.max.z
     fall = unreal.load_asset("/Game/Architecture/Past/Past_MetaSudansFall")
+    pool = unreal.load_asset("/Game/Architecture/Past/Past_MetaSudansWater")
+    replay = unreal.load_asset(REPLAY) if REPLAY != "none" and assets.does_asset_exist(REPLAY) else None
     for k in range(WEDGES):
         th = 360.0 * k / WEDGES
         loc = unreal.Vector(cx + DRIP_R * 100 * math.cos(math.radians(th)), cy + DRIP_R * 100 * math.sin(math.radians(th)), zw)
@@ -700,15 +957,26 @@ def place_baked(actors):
                      ("cast_shadow", False), ("ld_max_draw_distance", CULL_M * 100)):
             c.set_editor_property(p, v)
         if k == 0:
-            a.set_editor_property("hide_mesh", fall)          # its falls and veil; the mist and spouts stay
+            a.set_editor_property("hide_mesh", fall)          # its falls and veil; the spouts stay
             a.set_editor_property("hide_mesh_data_index", 0)
+            # fount37: the dithered mist goes too (custom data 1 on the falls), the pool draws the sheets' foam line,
+            # waves and mirror (custom data 0 on the pool), and the splash systems take the mist's place
+            a.set_editor_property("mac_data_index", 1)
+            a.set_editor_property("pool_mesh", pool)
+            a.set_editor_property("pool_data_index", 0)
+            if SPLASH:
+                a.set_editor_property("splash_systems", splash())
+                a.set_editor_property("ring_mesh", impact_ring())
         if live and LIVE_CM > 0:
             for p, v in (("live_system", live), ("live_distance", LIVE_CM), ("axis_radius", DRIP_R * 100),
                          ("live_extents", unreal.Vector(80.0, 195.0, 450.0)), ("live_offset", unreal.Vector(0.0, 0.0, -12.0)),
-                         ("live_yaw", 90.0)):
+                         ("live_yaw", 90.0), ("max_live", LIVE_MAX), ("sim_hz", LIVE_HZ), ("live_hide_index", 0)):
                 a.set_editor_property(p, v)
+            if replay:
+                for p, v in (("replay_mesh", replay), ("replay_phase", ((k * 7) % WEDGES) / WEDGES)):
+                    a.set_editor_property(p, v)
         a.tags = ["FountainWater"]
-    unreal.log_warning("[colosseum] fountain: %d liquid wedges (live %s) round %.0f %.0f at %.0f cm" % (WEDGES, bool(live), cx, cy, zw))
+    unreal.log_warning("[colosseum] fountain: %d liquid wedges (live %s, replay %s) round %.0f %.0f at %.0f cm" % (WEDGES, bool(live), bool(replay), cx, cy, zw))
 
 
 def place_all(actors):

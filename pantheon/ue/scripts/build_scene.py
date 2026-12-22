@@ -664,7 +664,7 @@ def set_collision(meshes):
 
 # Clouds: the engine's own volumetric cloud material (user, 2026-11-25: "sky needs clouds - don't
 # generate them, use assets"), lit by the sun and the sky atmosphere, seen through the oculus too
-CLOUD_MATERIAL = "/Engine/EngineSky/VolumetricClouds/m_SimpleVolumetricCloud_Inst"
+# (add_clouds below; shared/ue/scripts/volumetric_clouds.py, the material, layer and sun settings)
 
 
 # The streets: the Ground plane (no UVs, out to the city's edge) paved with Flagstone Floor vhogcgc at 4K (user's
@@ -705,29 +705,9 @@ def pave_roads(actors, ground_mesh):
 
 
 def add_clouds(actors, sun=None):
-    cloud = actors.spawn_actor_from_class(unreal.VolumetricCloud, unreal.Vector(0, 0, 0))
-    cloud.set_actor_label("Clouds")
-    comp = cloud.get_component_by_class(unreal.VolumetricCloudComponent)
-    mat = unreal.load_asset(CLOUD_MATERIAL)
-    if mat is not None:
-        comp.set_editor_property("material", mat)
-    else:
-        log("cloud material %s not found" % CLOUD_MATERIAL)
-    for prop, value in (("layer_bottom_altitude", 2.0), ("layer_height", 8.0)):
-        try:
-            comp.set_editor_property(prop, value)
-        except Exception as exc:  # noqa: BLE001
-            log("cloud property %s skipped: %s" % (prop, exc))
-    if sun is not None:
-        lc = sun.get_component_by_class(unreal.DirectionalLightComponent)
-        # soft moving patches of cloud shadow on the city and the forecourt
-        for prop, value in (("cast_cloud_shadows", True), ("cloud_shadow_strength", 0.6),
-                            ("cast_shadows_on_clouds", True)):
-            try:
-                lc.set_editor_property(prop, value)
-            except Exception as exc:  # noqa: BLE001
-                log("sun property %s skipped: %s" % (prop, exc))
-    return cloud
+    # the builder is shared with the Colosseum's Mac sky (shared/ue/scripts/volumetric_clouds.py)
+    import volumetric_clouds
+    return volumetric_clouds.add(actors, sun, log)
 
 
 def add_lighting(actors):

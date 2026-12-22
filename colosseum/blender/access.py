@@ -30,6 +30,12 @@ GALLERY_STAIRS = (3, 7, 13, 17, 23, 27, 33, 37, 43, 47, 53, 57, 63, 67, 73, 77)
 GALLERY_CUT = -1.50                       # true metres from the bay's middle: the ceiling and the gallery floor open beyond it
 GALLERY_V = (12.40, 13.80)                # the flight's strip in the inner corridor, outer frame
 UPPER_STAIR_BAY = 10                      # ruin: standing, uncovered, even (a doorway in the third storey)
+# 130 AD: timber stairs from the walkway behind the gallery's top row up onto the colonnade's roof (the highest standing
+# room, where the velarium's sailors worked): four, symmetric about both axes (choice; reference/circulation.md)
+ROOF_STAIRS = (9, 31, 49, 71)
+ROOF_U = (-3.10, -1.90, 2.15)             # true metres along the bay: the landing's far end, the landing, the flights' far end
+ROOF_D = (48.20, 49.30, 49.40, 50.58)     # across, from the arena's edge: lower flight, partition, upper flight to the attic
+ROOF_RISERS = 15                          # per flight: 0.19 m risers, 0.27 m treads
 
 
 def edge_y(x, d):
@@ -94,7 +100,42 @@ def gallery_stair(bay):
     f = outer(bay)
     v = sum(GALLERY_V) / 2
     m = part("Floors", bay, "Floor", joints=1.0)
-    flight(m, f, "u", f.true(-4.5, v), f.true(2.86, v), *GALLERY_V, G.FLOORS[2], G.GALLERY_Z, 27)
+    # the last tread 5 mm under the gallery's floor, which covers its end (level, they flickered: flick37)
+    flight(m, f, "u", f.true(-4.5, v), f.true(2.86, v), *GALLERY_V, G.FLOORS[2], G.GALLERY_Z - .005, 27)
+
+
+def roof_stair(bay):
+    """130 AD: from the walkway behind the gallery's top row (33.80) up to the roof over the colonnade (39.50), against
+    the attic: a flight along the walkway to a landing, and a flight back along the attic's inner face, which comes up
+    through an opening in the roof (build_colosseum.gallery leaves it, and rails it on the roof). Solid timber down to
+    the walkway, so nothing opens underneath; a rail on the open side and round the landing."""
+    f = inner(bay)
+    m = part("GalleryWood", bay, "Wood", bevel=0.0, joints=False)
+    r = part("Railing", bay, "Bronze", joints=False)
+    z0 = G.GALLERY_Z + G.GALLERY_ROWS * G.GALLERY_H
+    zl = z0 + (G.ROOF_Z - z0) / 2
+    (ua, ul, ut), (d0, d1, d2, d3) = ROOF_U, ROOF_D
+    n, foot = ROOF_RISERS, z0 - .05
+
+    def u(metres, d):
+        return f.true(metres, d)
+
+    for i in range(n):                            # the last tread of each flight is level with the landing or the roof
+        za, zb = z0 + (zl - z0) * (i + 1) / n, zl + (G.ROOF_Z - zl) * (i + 1) / n
+        a, b = ut + (ul - ut) * i / n, ut + (ul - ut) * (i + 1) / n
+        v = (d0 + d1) / 2
+        m.box(f, u(min(a, b), v), u(max(a, b), v), d0, d1, foot, za)
+        a, b = ul + (ut - ul) * i / n, ul + (ut - ul) * (i + 1) / n
+        v = (d2 + d3) / 2
+        m.box(f, u(a, v), u(b, v), d2, d3, foot, zb)
+    v = (d0 + d3) / 2
+    m.box(f, u(ua, v), u(ul, v), d0, d3, foot, zl)                               # the landing
+    # the partition between the flights, up to the ceiling
+    v = (d1 + d2) / 2
+    m.box(f, u(ul, v), u(ut, v), d1, d2, foot, G.ROOF_Z - .6)
+    # rails: the lower flight's open side, round the landing
+    pts = [f(u(ut + (ul - ut) * k / 6, d0 + .05), d0 + .05, z0 + (zl - z0) * k / 6) for k in range(7)]
+    rail(r, pts + [f(u(ua + .05, d0 + .05), d0 + .05, zl), f(u(ua + .05, d3 - .05), d3 - .05, zl)])
 
 
 def upper_stair(sill):
@@ -190,13 +231,14 @@ def media_stair(bay):
     z0, z1 = G.FLOORS[1], G.WALKS[1][2]
     d_foot, d_land, d_back = 23.3, 35.3, 36.4
     _steps(m, f, d_foot, d_land, z0, z1, 42, -1.45, -.2, floor=z0)
-    for a, b, u0, u1 in ((d_land, d_back, -1.45, 1.45), (G.WALKS[1][1] - .02, d_land, .2, 1.45)):
+    # the passage meets the walkway's slab end to end (it ran 0.12 m over it, level, and flickered: flick37)
+    for a, b, u0, u1 in ((d_land, d_back, -1.45, 1.45), (G.WALKS[1][1] + .1, d_land, .2, 1.45)):
         v = (a + b) / 2
         m.box(f, f.true(u0, v), f.true(u1, v), a, b, z1 - .40, z1)
     # the wall that carries the passage, from the second floor up to its underside, and a marble parapet on it
     # along the flight (the parapets of reference/circulation.md)
     v = (G.WALKS[1][1] + d_back) / 2
-    w.box(f, f.true(-.2, v), f.true(.2, v), G.WALKS[1][1], d_back, z0, z1 - .40)
+    w.box(f, f.true(-.2, v), f.true(.2, v), G.WALKS[1][1] + .01, d_back, z0, z1 - .40)     # 1 cm behind the tier's front
     r = part("StairParapet", bay, "Marble", bevel=0.01, joints=False)
     a, b = G.WALKS[1][1] + .3, d_land
     r.box(f, f.true(-.09, a), f.true(.09, a), a, b, z1, z1 + .87)

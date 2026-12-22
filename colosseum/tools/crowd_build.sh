@@ -19,4 +19,6 @@ tools/polychromy_venv/bin/python tools/crowd_atlas_mh.py | tail -3
 tools/polychromy_venv/bin/python tools/crowd_atlas_mh.py --rise | tail -3
 # how they sit: groups, shifts, empty places (ue/Colosseum/Content/Data/crowd_places.bin)
 tools/polychromy_venv/bin/python tools/crowd_places.py | tail -1
+# the near figures' heads at full detail and the skin's fine relief (near/Fig<NN>_H.png, skin_detail.png; the Mac only)
+tools/polychromy_venv/bin/python tools/crowd_heads.py | tail -1
 echo ready > "$OUT/state"

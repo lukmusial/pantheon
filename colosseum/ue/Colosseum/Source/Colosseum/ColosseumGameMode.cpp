@@ -31,6 +31,13 @@
 #include "RHIStats.h"
 #include "RenderTimer.h"
 #include "UnrealClient.h"
+#include "Components/DirectionalLightComponent.h"
+#include "Components/VolumetricCloudComponent.h"
+#include "ContentStreaming.h"
+#if WITH_EDITOR
+#include "ShaderCompiler.h"
+#include "TextureCompiler.h"
+#endif
 
 namespace
 {
@@ -53,6 +60,40 @@ AColosseumGameMode::AColosseumGameMode()
 	PrimaryActorTick.bCanEverTick = true;
 	DefaultPawnClass = ADefaultPawn::StaticClass();
 }
+
+
+#if !UE_BUILD_SHIPPING
+// Colosseum.CloudTest <cloud shadow strength> <clouds in the sky light's capture 0|1>: what the Pantheon's clouds
+// (shared/ue/scripts/volumetric_clouds.py: 0.6 and 1) cost, measured in one run (bench view files' "exec" lines)
+static FAutoConsoleCommandWithWorldAndArgs GColosseumCloudTest(TEXT("Colosseum.CloudTest"),
+	TEXT("Colosseum.CloudTest <cloud shadow strength> <clouds in the sky light capture 0|1>"),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+	{
+		const float Strength = Args.Num() > 0 ? FCString::Atof(*Args[0]) : 0.6f;
+		const bool bCapture = Args.Num() > 1 ? FCString::Atoi(*Args[1]) != 0 : true;
+		int32 Suns = 0, Clouds = 0;
+		for (TObjectIterator<UDirectionalLightComponent> It; It; ++It)
+		{
+			if (It->GetWorld() == World && It->IsUsedAsAtmosphereSunLight())
+			{
+				It->bCastCloudShadows = Strength > 0.0f;   // 0: as the shadows-off sample (volumetric_clouds.set_sun), no cloud shadow map
+				It->CloudShadowStrength = Strength;
+				It->MarkRenderStateDirty();
+				++Suns;
+			}
+		}
+		for (TObjectIterator<UVolumetricCloudComponent> It; It; ++It)
+		{
+			if (It->GetWorld() == World)
+			{
+				It->SetVisibleInRealTimeSkyCaptures(bCapture);
+				++Clouds;
+			}
+		}
+		UE_LOG(LogTemp, Display, TEXT("Colosseum.CloudTest: cloud shadow strength %.2f on %d sun(s), clouds in the capture %d on %d"),
+			Strength, Suns, bCapture ? 1 : 0, Clouds);
+	}));
+#endif
 
 void AColosseumGameMode::InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage)
 {
@@ -242,11 +283,19 @@ void AColosseumGameMode::BeginPlay()
 	FString ViewFile;
 	if (FParse::Value(FCommandLine::Get(), TEXT("ColosseumViews="), ViewFile))
 	{
-		// one view a line: name past|ruin ghosts(0/1) eye x y z, target x y z (Blender metres), field of view[, quality 1-3]
+		// one view a line: name past|ruin ghosts(0/1) eye x y z, target x y z (Blender metres), field of view[, quality 1-3];
+		// "exec <console command>" runs that command as the next view is taken up (e.g. Colosseum.CloudTest, above)
 		TArray<FString> Lines;
 		FFileHelper::LoadFileToStringArray(Lines, *ViewFile);
+		FString Exec;
 		for (const FString& Line : Lines)
 		{
+			if (Line.StartsWith(TEXT("exec ")))
+			{
+				// several exec lines before one view all run, in order (crowd38: screen percentage and crowd faces)
+				Exec = Exec.IsEmpty() ? Line.Mid(5).TrimStartAndEnd() : Exec + TEXT("\n") + Line.Mid(5).TrimStartAndEnd();
+				continue;
+			}
 			TArray<FString> W;
 			const int32 N = Line.ParseIntoArrayWS(W);
 			if ((N == 10 || N == 11) && !Line.StartsWith(TEXT("#")))
@@ -255,6 +304,8 @@ void AColosseumGameMode::BeginPlay()
 					FVector(FCString::Atod(*W[6]), FCString::Atod(*W[7]), FCString::Atod(*W[8])), W[1] == TEXT("past"), W[2] == TEXT("1")};
 				Step.Fov = FCString::Atof(*W[9]);
 				Step.Quality = N == 11 ? FCString::Atoi(*W[10]) : 3;   // optional: the crowd's quality, 1-3
+				Step.Exec = MoveTemp(Exec);
+				Exec.Reset();
 				Steps.Add(Step);
 			}
 		}
@@ -706,6 +757,33 @@ void AColosseumGameMode::TickBench(float DeltaSeconds)
 		{
 			return;
 		}
+		// -ColosseumBenchSettle (crowd38): a view is measured and taken only once no shader or texture is compiling and
+		// no texture is streaming in, and 3 s after that (at most 180 s of waiting for the first view, 20 s for the
+		// others), so no placeholder shows
+		static const bool bSettle = FParse::Param(FCommandLine::Get(), TEXT("ColosseumBenchSettle"));
+		static int32 SettleStep = -1;
+		static float SettleWaited = 0.0f;
+		static bool bSettledOnce = false;
+		if (bSettle && SettleStep != StepIndex)
+		{
+			int32 Busy = IStreamingManager::Get().GetNumWantingResources();
+#if WITH_EDITOR
+			Busy += GShaderCompilingManager ? GShaderCompilingManager->GetNumRemainingJobs() : 0;
+			Busy += FTextureCompilingManager::Get().GetNumRemainingTextures();
+#endif
+			if (Busy > 0 && SettleWaited < (bSettledOnce ? 20.0f : 180.0f))
+			{
+				SettleWaited += DeltaSeconds;
+				StepTime = WarmSeconds - 3.0f;   // placed again, and 3 s more once all is in
+				return;
+			}
+			UE_LOG(LogTemp, Display, TEXT("UE_RUN SETTLED %s after %.1f s (%d busy)"), *Tag, SettleWaited, Busy);
+			SettleStep = StepIndex;
+			SettleWaited = 0.0f;
+			bSettledOnce = true;
+			StepTime = WarmSeconds - 3.0f;
+			return;
+		}
 		if (S.bSwitch)
 		{
 			if (SwitchShot == 0)
@@ -771,6 +849,15 @@ void AColosseumGameMode::TickBench(float DeltaSeconds)
 	bProfiled = false;
 	bEarlyShot = false;
 	SwitchShot = 0;
+	if (!Steps[StepIndex].Exec.IsEmpty())
+	{
+		TArray<FString> Commands;
+		Steps[StepIndex].Exec.ParseIntoArray(Commands, TEXT("\n"));
+		for (const FString& Command : Commands)
+		{
+			GEngine->Exec(GetWorld(), *Command);
+		}
+	}
 	Time->SetPast(Steps[StepIndex].bPast);
 	Time->SetGhosts(Steps[StepIndex].bGhosts);
 	SetQuality(Steps[StepIndex].Quality);

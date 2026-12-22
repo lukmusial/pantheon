@@ -82,6 +82,7 @@ private:
 	void BuildNearFull(UMaterialInterface* Base);
 	float CheerOf(float Random, float Azimuth, float Lag, int32 Class) const;
 	void UpdateKept(const FVector& Camera, float Scale, float MeshFade, float DeltaSeconds);
+	void UpdateGrooms(const TArray<TPair<float, int32>>& Found, const TArray<float>& Cheers, float DeltaSeconds);
 
 	struct FNearSeat
 	{
@@ -103,6 +104,42 @@ private:
 	int32 NearSteadyFrames = 0;                   // the camera stayed (IsNearSettled; read by test modes only)
 	FVector NearCamera = FVector::ZeroVector;
 	uint64 NearFrame = 0;
+
+	// The front rows' grooms (the Mac by default since 2026-12-22, -ColosseumCrowdNoGrooms without; not on the web): the few figures at rest
+	// nearest the camera get the MetaHuman library's beard, brows and (men) short hair, re-rooted onto their own faces
+	// (blender/crowd_grooms.py), as groom components at their seats. Their sway eases off first (GroomEase, given to the
+	// mesh as weight 1 + ease), then the groom shows and the texture's beard and brows go (crowd_look.py).
+	bool bGrooms = false;
+	UPROPERTY()
+	TArray<TObjectPtr<class UGroomAsset>> FigureGrooms;          // per figure in the list (null: none)
+	UPROPERTY()
+	TMap<int32, TObjectPtr<class UGroomComponent>> GroomShown;  // seat: its groom
+	TMap<int32, float> GroomEase;                                // seat: 0-1
+	// -ColosseumCrowdMHHeads (a sample beside the grooms, 2026-12-22): the same few figures get a MetaHuman preset's head
+	// fitted to theirs (blender/crowd_mhheads.py: /Game/Runtime/MHHeads/SM_Fig<NN>_MH, its grooms GR_MHFig<NN>); the
+	// mesh is given 3 + ease, and hides its own head above the head's cut (the head mesh's sockets Cut and CutN)
+	bool bMHHeads = false;
+	UPROPERTY()
+	TArray<TObjectPtr<class UStaticMesh>> FigureHeads;           // per figure in the list (null: none)
+	// -ColosseumCrowdFaceTest: both sets loaded, and the console's Colosseum.CrowdFaces 0/1/2 (none, grooms, MetaHuman
+	// heads) switches between them in one run (face sheet stills by "exec" lines in the view file)
+	UPROPERTY()
+	TArray<TObjectPtr<class UGroomAsset>> FigureGroomsPlain;
+	UPROPERTY()
+	TArray<TObjectPtr<class UGroomAsset>> FigureGroomsMH;
+	// a veiled figure's rest mesh with its veil draped onto the MetaHuman head (blender/crowd_veils.py:
+	// /Game/Runtime/MHHeads/SM_Fig<NN>_Rest): its own component (index into NearKinds, or -1), used on the seats that
+	// show the head; every other seat keeps the figure's own rest mesh
+	TArray<int32> FigureRestKind;
+	int32 FaceMode = -1;
+	static void GroomColour(class UGroomComponent* G, float Random);
+	int32 ForcedFig = -1;           // Colosseum.CrowdFig: the figure every near seat is given (-1: none)
+	TArray<int32> KindOwn;          // the seats' own figures while one is forced
+	UPROPERTY()
+	TMap<int32, TObjectPtr<class UStaticMeshComponent>> HeadShown;
+	static constexpr int32 MaxGroomed = 8;
+	static constexpr float GroomReach = 300.0f;                  // cm from the camera
+	static constexpr float GroomEaseTime = 0.6f;                 // s
 
 	// the full look's figures: number (for the assets' names) and class, in the atlas's order
 	TArray<int32> FigureNumber, FigureClass;

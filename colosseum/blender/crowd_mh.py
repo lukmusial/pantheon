@@ -60,7 +60,8 @@ ROMAN = 0.955                  # the figures are a little smaller than MakeHuman
 HAIR_TOP, SKIN, EYE, OWN, GARMENT, OUTER = 0.15, 0.2, 0.3, 0.4, 0.7, 1.0
 WOOL = (0.80, 0.78, 0.72)
 PURPLE = (0.22, 0.035, 0.11)
-LEATHER = {"brown": (0.20, 0.12, 0.07), "red": (0.42, 0.07, 0.05), "black": (0.05, 0.045, 0.04), "pale": (0.42, 0.30, 0.20)}
+LEATHER = {"brown": (0.20, 0.12, 0.07), "red": (0.42, 0.07, 0.05), "black": (0.05, 0.045, 0.04), "pale": (0.42, 0.30, 0.20),
+           "bare": (0.36, 0.23, 0.16)}       # bare: the sailors' bare feet (blender/sailors.py), skin with the dust of the decks
 TEX_W, TEX_H = 2048, 1024
 # the texture's layout: (x, y, w, h) in pixels from the top left
 LAYOUT = {"face": (0, 0, 448, 1024), "skin": (448, 0, 512, 512), "Hair": (960, 0, 512, 512), "Beard": (1472, 0, 512, 512),
@@ -69,6 +70,34 @@ LAYOUT = {"face": (0, 0, 448, 1024), "skin": (448, 0, 512, 512), "Hair": (960, 0
 FACE_UV = (0.615, 0.03, 1.0, 0.97)       # the head's part of MakeHuman's skin layout (u0, v0, u1, v1)
 PAD = 8
 HAIRLIKE = ("Hair", "Beard", "Brows", "Lashes")
+
+# Irises (2026-12-22): MakeHuman's "brown" eye texture has a red iris. Its iris recoloured, by luminance, to a natural
+# colour picked per figure: dark brown and brown mostly, some hazel, a few grey (MakeHuman's sclera keeps its own).
+IRIS_TONES = ((0.16, 0.085, 0.040), (0.26, 0.15, 0.070), (0.30, 0.24, 0.10), (0.27, 0.31, 0.35))
+IRIS_SHARE = (0.45, 0.30, 0.15, 0.10)
+
+
+def iris_tone(rgba, n):
+    """An eye texture (RGBA floats, sRGB as stored) with its red iris in figure n's natural colour; idempotent (a
+    recoloured iris is not red any more)."""
+    import numpy as _np
+    rgb = rgba[..., :3]
+    lin = _np.where(rgb <= 0.04045, rgb / 12.92, ((rgb + 0.055) / 1.055) ** 2.4)
+    r, g, b = lin[..., 0], lin[..., 1], lin[..., 2]
+    lum = 0.3 * r + 0.59 * g + 0.11 * b
+    red = (r - 0.5 * (g + b)) / _np.maximum(r, 1e-4)
+    w = _np.clip((red - 0.35) / 0.2, 0.0, 1.0) * _np.clip((0.35 - lum) / 0.1, 0.0, 1.0)
+    if not (w > 0.5).any():
+        return rgba
+    k = int(_np.searchsorted(_np.cumsum(IRIS_SHARE), ((n * 0.6180339) % 1.0) * 0.9999, side="right"))
+    tone = _np.array(IRIS_TONES[min(k, len(IRIS_TONES) - 1)])
+    mean = float(lum[w > 0.5].mean())
+    new = tone[None, None, :] * _np.clip(lum / max(mean, 1e-4), 0.0, 2.5)[..., None]
+    new = _np.clip(new, 0.0, 1.0)
+    out_lin = lin * (1.0 - w[..., None]) + new * w[..., None]
+    out = rgba.copy()
+    out[..., :3] = _np.where(out_lin <= 0.0031308, out_lin * 12.92, 1.055 * out_lin ** (1 / 2.4) - 0.055)
+    return out
 # triangles each garment keeps on the near figure
 CLOTH_FACES = {"Tunic": 7000, "Cloak": 5000, "Palla": 5000, "Hood": 2500, "Toga": 9000}
 
@@ -199,6 +228,11 @@ def pose(arm, steps, share=1.0, reset=True):
         update()
     for step in steps:
         pb = arm.pose.bones[step[0]]
+        if step[1] == "curl":
+            # about the bone's own X axis (the fingers: positive closes them; blender/sailors.py)
+            pb.matrix_basis = pb.matrix_basis @ Matrix.Rotation(math.radians(step[3]) * share, 4, "X")
+            update()
+            continue
         world = arm.matrix_world @ pb.matrix
         at = world.translation.copy()
         if step[1] == "move":
@@ -435,7 +469,7 @@ def tunic(L, length, wide=1.0, stripes=0.0, stola=False):
     rx, ry = (half + 0.075) * wide, 0.165 * wide
     knee = (L["calf_l"].z + L["calf_r"].z) / 2
     ankle = (L["foot_l"].z + L["foot_r"].z) / 2
-    hem = {"knee": knee - 0.04, "calf": (knee + ankle) / 2 - 0.02, "foot": ankle - 0.01}[length]
+    hem = {"thigh": knee + 0.07, "knee": knee - 0.04, "calf": (knee + ankle) / 2 - 0.02, "foot": ankle - 0.01}[length]
     waist = L["spine_03"].z - 0.02 if stola else L["spine_01"].z + 0.01
     armpit = top - 0.24
     around, rings = 112, 6

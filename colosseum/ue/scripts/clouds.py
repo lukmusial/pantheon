@@ -1,10 +1,17 @@
-"""The clouds over the shared level (build_scene.shared_map): the game's sky, built with CLOUDS unset or CLOUDS=current.
-User decision 2026-12-21: the Mac app is back to these volumetric clouds (as in film 7); the photographed sky "b" of
-clouds_options.py, the default from 2026-12-19 to 2026-12-21, is now built only with CLOUDS=b. The browser version
-does not draw volumetric clouds: its own copy of the shared map (/Game/Web/Maps/Colosseum, CLOUDS=web) has procedural
-clouds drawn by a sky-dome material that copies these (clouds_options.py, "web").
+"""The clouds over the shared level (build_scene.shared_map): the game's sky.
+User decision 2026-12-22 ("the clouds in the pantheon are perfect - you should use exactly the same ones for
+colosseum"): with CLOUDS unset (or CLOUDS=pantheon) the Mac app draws the Pantheon's clouds, built by the script both
+projects share (shared/ue/scripts/volumetric_clouds.py: the engine's cloud material, layer 2-10 km, cloud shadows from
+the sun, the sky light's capture sees them), except that here the clouds cast no shade on the ground (the user,
+2026-12-22: cloud shadows cost about 5.7 ms of GPU time a frame on the Mac at 1920x1080, the capture under 1 ms;
+flick37 bench). COLOSSEUM_CLOUD_SHADOWS=1 builds them with the Pantheon's shade (strength 0.6). The browser version
+keeps its procedural clouds (CLOUDS=web, clouds_options.py), which copy the cumulus below.
 
-A Volumetric Cloud actor, as the Pantheon's sky
+CLOUDS=current builds the cumulus this file drew from 2026-12-18 (film 7) and again from 2026-12-21 to 2026-12-22 (they
+flickered in the app: its quarter-resolution clouds are reprojected from frame to frame). The photographed sky "b" of
+clouds_options.py was the default from 2026-12-19 to 2026-12-21.
+
+The cumulus ("current"): A Volumetric Cloud actor, as the Pantheon's sky
 (ue/scripts/add_clouds.py there), with a material of our own for a fair summer morning over Rome: scattered
 fair-weather cumulus with flat bases, and a thin, streaky higher layer above them, drifting on a light wind.
 
@@ -159,10 +166,20 @@ def material(params, advanced, sun_dir):
 
 def add(actors, sun):
     """Spawn the sky's clouds into the open (shared) map; sun: its DirectionalLightComponent.
-    The default (CLOUDS unset or "current") is these volumetric clouds (film 7; user decision 2026-12-21). "b" is the
+    The default (CLOUDS unset or "pantheon") is the Pantheon's clouds (user decision 2026-12-22); "current" the cumulus
+    here (film 7). "b" is the
     photographed sky of clouds_options.py (the default 2026-12-19 to 2026-12-21, PLAN.md "Photo sky B as default"),
     "web" the browser version's procedural sky, "a" and "stock" the other skies kept from the comparison (renders/clouds2)."""
-    style = os.environ.get("CLOUDS", "current") or "current"
+    style = os.environ.get("CLOUDS", "pantheon") or "pantheon"
+    if style == "pantheon":
+        import volumetric_clouds         # shared/ue/scripts, on the path since material_lib's import above
+        shadows = os.environ.get("COLOSSEUM_CLOUD_SHADOWS", "0") == "1"      # off by default (the user, 2026-12-22)
+        a = volumetric_clouds.add(actors, sun, _log, cloud_shadows=shadows)
+        if os.environ.get("COLOSSEUM_CLOUD_CAPTURE", "1") == "0":   # a cost measurement only: the sky light without them
+            a.get_component_by_class(unreal.VolumetricCloudComponent).set_editor_property("visible_in_real_time_sky_captures", False)
+        _log("clouds: the Pantheon's (%s, cloud shadows %s, in the sky light's capture %s)" % (
+            volumetric_clouds.MATERIAL, "on" if shadows else "off", os.environ.get("COLOSSEUM_CLOUD_CAPTURE", "1") != "0"))
+        return a
     if style != "current":
         import clouds_options
         return clouds_options.add(style, actors, sun, _log)

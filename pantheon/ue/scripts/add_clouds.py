@@ -7,12 +7,15 @@ the sun. CLOUDS=off removes them.
 """
 
 import os
+import sys
 
 import unreal
 
+# the builder is shared with the Colosseum's Mac sky (shared/ue/scripts/volumetric_clouds.py)
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "shared", "ue", "scripts"))
+import volumetric_clouds  # noqa: E402
+
 MAP = "/Game/Maps/Pantheon"
-# keep in step with build_scene.CLOUD_MATERIAL and add_clouds
-CLOUD_MATERIAL = "/Engine/EngineSky/VolumetricClouds/m_SimpleVolumetricCloud_Inst"
 
 
 def main():
@@ -26,17 +29,9 @@ def main():
             sun = a
     on = os.environ.get("CLOUDS", "on") != "off"
     if on:
-        cloud = actors.spawn_actor_from_class(unreal.VolumetricCloud, unreal.Vector(0, 0, 0))
-        cloud.set_actor_label("Clouds")
-        comp = cloud.get_component_by_class(unreal.VolumetricCloudComponent)
-        comp.set_editor_property("material", unreal.load_asset(CLOUD_MATERIAL))
-        comp.set_editor_property("layer_bottom_altitude", 2.0)
-        comp.set_editor_property("layer_height", 8.0)
-    if sun is not None:
-        lc = sun.get_component_by_class(unreal.DirectionalLightComponent)
-        lc.set_editor_property("cast_cloud_shadows", on)
-        lc.set_editor_property("cloud_shadow_strength", 0.6)
-        lc.set_editor_property("cast_shadows_on_clouds", on)
+        volumetric_clouds.add(actors, sun, unreal.log_warning)
+    else:
+        volumetric_clouds.set_sun(sun, False)
     world = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_world()
     if not unreal.EditorLoadingAndSavingUtils.save_map(world, MAP):
         raise RuntimeError("could not save " + MAP)

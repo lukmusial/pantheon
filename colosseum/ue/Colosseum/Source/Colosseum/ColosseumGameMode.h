@@ -46,6 +46,7 @@ private:
 		float Fov = 90.0f;
 		int32 Quality = 3;
 		float Roll = 0.0f;  // degrees, the film's banking into turns
+		FString Exec;       // a console command run as the view is taken up (bench view files: "exec <command>" lines)
 	};
 
 	void Place(const FStep& Step) const;

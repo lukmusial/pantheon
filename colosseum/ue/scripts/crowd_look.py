@@ -43,6 +43,26 @@ import material_lib as ml  # noqa: E402
 assets = ml.assets
 F1, F2, F3, F4 = (getattr(unreal.CustomMaterialOutputType, "CMOT_FLOAT%d" % i) for i in (1, 2, 3, 4))
 DEST = "/Game/Runtime/Crowd"
+# The heads at full detail (tools/crowd_heads.py: Fig<NN>_H, 2048 x 2048): a texel of the figure's own texture (2048 x
+# 1024, blender/crowd_mh.py LAYOUT, 8 texels of margin) in the face, the hair, the eyes, the brows or the lashes is the
+# same point of the head's texture (16 of margin). DETAIL: skin_detail.png's tiles per unit of UV (one tile 25 mm of
+# skin; the face 0.53 mm a head texel, the body's skin 3.54 mm a texel of its own texture).
+HEAD_PARTS = (((0, 0, 448, 1024), (0, 0, 864, 2048)), ((960, 0, 512, 512), (864, 0, 1024, 1024)),
+              ((448, 512, 256, 256), (864, 1024, 512, 512)), ((704, 512, 256, 128), (1376, 1024, 512, 256)),
+              ((704, 640, 256, 128), (1376, 1280, 512, 256)), ((1472, 0, 512, 512), (864, 1536, 1024, 512)))
+DETAIL_FACE, DETAIL_BODY = 2048 * 0.533 / 25.0, (2048 * 3.54 / 25.0, 1024 * 3.54 / 25.0)
+
+
+def head_hlsl():
+    """UV (the figure's texture) -> HUV (the head's), In (1 in a part the head holds, 0 else), DUV (skin_detail's UV),
+    Face (1 in the face)."""
+    code = "float2 px = float2(UV.x * 2048.0, UV.y * 1024.0);\nHUV = UV;\nfloat Inside = 0.0;\nFace = 0.0;\n"
+    for k, ((x, y, w, h), (X, Y, W, H)) in enumerate(HEAD_PARTS):
+        code += ("%sif (px.x >= %d.0 && px.x < %d.0 && px.y >= %d.0 && px.y < %d.0) { float2 s = (px - float2(%d.0, %d.0)) / float2(%d.0, %d.0); "
+                 "HUV = (float2(%d.0, %d.0) + s * float2(%d.0, %d.0)) / 2048.0; Inside = 1.0;%s }\n") % (
+                     "else " if k else "", x, x + w, y, y + h, x + 8, y + 8, w - 16, h - 16, X + 16, Y + 16, W - 32, H - 32, " Face = 1.0;" if k == 0 else "")
+    code += "DUV = Face > 0.5 ? HUV * %f : UV * float2(%f, %f);\nreturn Inside;" % (DETAIL_FACE, DETAIL_BODY[0], DETAIL_BODY[1])
+    return code
 
 
 def log(m):
@@ -505,7 +525,9 @@ return base;"""
 def near_material(colour_default):
     mat = ml.fresh_material("/Game/Runtime/M_NearGhost")
     mat.set_editor_property("blend_mode", unreal.BlendMode.BLEND_MASKED)
-    mat.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_DEFAULT_LIT)
+    # skin is lit through (subsurface profile: the engine's default, made for skin), everything else plainly (the
+    # shading model per pixel, below)
+    mat.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_FROM_MATERIAL_EXPRESSION)
     # two-sided: a mirror image's triangles wind the other way, and an instance cannot say so to the culling; the
     # cloth is one sheet. The normal is given in world space from the mesh's own (turned and mirrored here as the
     # instance is), which the engine does not flip for back faces.
@@ -514,8 +536,16 @@ def near_material(colour_default):
     mat.set_editor_property("opacity_mask_clip_value", 0.5)
     mat.set_editor_property("used_with_instanced_static_meshes", True)
     g = ml.Graph(mat)
-    rnd, cls, weight, size, yaw, drop = [g.expr(unreal.MaterialExpressionPerInstanceCustomData, -1600, 100 * i, data_index=i, const_default_value=d)
-                                         for i, d in enumerate((0.0, 0.0, 1.0, 1.0, 0.0, 0.0))]
+    rnd, cls, wraw, size, yaw, drop = [g.expr(unreal.MaterialExpressionPerInstanceCustomData, -1600, 100 * i, data_index=i, const_default_value=d)
+                                       for i, d in enumerate((0.0, 0.0, 1.0, 1.0, 0.0, 0.0))]
+    # the weight; above 1 (AColosseumCrowd::UpdateGrooms, -ColosseumCrowdGrooms) a figure at rest given a groom: 1 + how
+    # far its sway has eased off, and at 1 its groom shows in place of the texture's beard and brows
+    weight = custom(g, "return min(W, 1.0);", F1, {"W": (wraw, "")}, -1450, 200)
+    groomed = custom(g, "return W > 2.5 ? 0.0 : saturate(W - 1.0);", F1, {"W": (wraw, "")}, -1450, 260)
+    # 3 + ease (-ColosseumCrowdMHHeads): a MetaHuman head fitted in its place (blender/crowd_mhheads.py); at 1 the
+    # figure's own head goes above the head's cut (CutP, CutN: the figure's frame, cm; set per figure by AColosseumCrowd)
+    mhead = custom(g, "return W > 2.5 ? saturate(W - 3.0) : 0.0;", F1, {"W": (wraw, "")}, -1450, 320)
+    eased = custom(g, "return max(A, B);", F1, {"A": (groomed, ""), "B": (mhead, "")}, -1300, 290)
     # the crowd's clock (the film's when it renders). Not through a PreviousFrameSwitch for the motion vectors: with
     # one anywhere in the offset, UE 5.9 compiles the material as having none, and the figures stood still (sway,
     # rise and the legs drawn out to the step all lost, 2026-12-18)
@@ -532,7 +562,7 @@ def near_material(colour_default):
 float3 dq = float3(E.x, E.y, F.x), dm = float3(F.y, G.x, G.y);
 float3 r = S * (4.0 * dq - dm) + S * S * (2.0 * dm - 4.0 * dq);
 float calm = 1.0 - S * S * (3.0 - 2.0 * S);
-float3 o = (float3(A.x, A.y, B.x) * w1 + float3(B.y, C.x, C.y) * w2) * calm + r;
+float3 o = (float3(A.x, A.y, B.x) * w1 + float3(B.y, C.x, C.y) * w2) * calm * (1.0 - Gr) + r;
 o = float3(o.x, -o.y * mir, o.z) * 100.0 * Size;
 float cy = cos(Yaw), sy = sin(Yaw);
 float roof = Cls > 5.5 ? 1.0 : 0.0;
@@ -541,10 +571,31 @@ float dz = roof > 0.5 ? 0.0 : lerp(min(z, 0.0) * Drop / 0.44, -Drop * 100.0 * Si
 return float3(o.x * cy - o.y * sy, o.x * sy + o.y * cy, o.z + dz);""", F3,
                  {"A": (uvs[1], ""), "B": (uvs[2], ""), "C": (uvs[3], ""), "E": (uvs[4], ""), "F": (uvs[5], ""), "G": (uvs[6], ""),
                   "Rnd": (rnd, ""), "T": (t, ""), "State": (state, ""), "Size": (size, ""),
-                  "Yaw": (yaw, ""), "Cls": (cls, ""), "Wt": (weight, ""), "P": (rel, ""), "Drop": (drop, "")}, -1000, 760)
+                  "Yaw": (yaw, ""), "Cls": (cls, ""), "Wt": (weight, ""), "P": (rel, ""), "Drop": (drop, ""), "Gr": (eased, "")}, -1000, 760)
     g.out(wpo, unreal.MaterialProperty.MP_WORLD_POSITION_OFFSET)
-    tc = g.expr(unreal.MaterialExpressionTextureSampleParameter2D, -1350, 0, parameter_name="Colour", texture=colour_default,
+    tc0 = g.expr(unreal.MaterialExpressionTextureSampleParameter2D, -1350, 0, parameter_name="Colour", texture=colour_default,
+                 sampler_type=unreal.MaterialSamplerType.SAMPLERTYPE_COLOR)
+    # the head's parts from the head's texture (tools/crowd_heads.py), where the figure has one (HeadOn, set by
+    # AColosseumCrowd); the skin's fine relief and mottling from skin_detail
+    remap = custom(g, head_hlsl(), F1, {"UV": (uvs[0], "")}, -1900, -300, more=(("HUV", F2), ("DUV", F2), ("Face", F1)))
+    th = g.expr(unreal.MaterialExpressionTextureSampleParameter2D, -1650, -400, parameter_name="Head", texture=colour_default,
                 sampler_type=unreal.MaterialSamplerType.SAMPLERTYPE_COLOR)
+    g.connect(remap, "HUV", th, "UVs")
+    # (the material's defaults are the figure's own texture: the heads and the detail are set only by AColosseumCrowd,
+    # on the Mac, so that nothing else brings them into the web's paks)
+    td0 = g.expr(unreal.MaterialExpressionTextureSampleParameter2D, -1650, -200, parameter_name="SkinDetail", texture=colour_default,
+                 sampler_type=unreal.MaterialSamplerType.SAMPLERTYPE_COLOR)
+    g.connect(remap, "DUV", td0, "UVs")
+    td = custom(g, "return DetailOn > 0.5 ? D : float3(0.5, 0.5, 0.5);", F3,
+                {"D": (td0, "RGB"), "DetailOn": (g.scalar("DetailOn", 0.0, -1650, -100), "")}, -1450, -250)
+    tc = custom(g, """
+float use = In * HeadOn > 0.5 ? 1.0 : 0.0;
+float4 c = use > 0.5 ? H : C;
+Paint = c.a;
+Skin = (c.a > 0.16 && c.a < 0.25) ? 1.0 : 0.0;
+FaceOut = Face * use;
+return c.rgb;""", F3, {"C": (tc0, "RGBA"), "H": (th, "RGBA"), "In": (remap, ""), "Face": (remap, "Face"), "HeadOn": (g.scalar("HeadOn", 0.0, -1650, -500), "")},
+                -1350, -150, more=(("Paint", F1), ("Skin", F1), ("FaceOut", F1)))
     shade = g.expr(unreal.MaterialExpressionVertexColor, -1350, 200)
     # What a texel is (blender/crowd_mh.py): hair cards hold their cover below 0.15, 0.2 skin, 0.3 the eyes (their
     # own colour, wet), 0.4 a thing of its own colour, 0.7 the garment, 1 the outer garment. The texture is unshaded:
@@ -553,10 +604,24 @@ return float3(o.x * cy - o.y * sy, o.x * sy + o.y * cy, o.z + dz);""", F3,
 float Dress = Paint < 0.16 ? 0.0 : (Paint < 0.35 && Paint > 0.25 ? 0.4 : Paint);
 """ + DRESS_HLSL + """
 float wet = Paint < 0.35 && Paint > 0.25 ? 1.0 : 0.0;
-Rough = lerp(0.9, 0.18, wet);
-Spec = lerp(0.15, 0.5, wet);
-return Col * tint * (%f + %f * Ao);""" % (0.42, 0.58), F3,
-                  {"Col": (tc, "RGB"), "Paint": (tc, "A"), "Cls": (cls, ""), "Rnd": (rnd, ""), "Ao": (shade, "R")}, -900, 0,
+// skin: a little sheen (rough 0.38-0.62 by skin_detail's B), a faint mottling of its colour (G); eyes wet
+// hair, beards and brows (their cover below 0.16): glints, and their strands' light and dark drawn out (on dark hair
+// the texture's grey alone sank into one flat black)
+float hairy = Paint < 0.16 ? 1.0 : 0.0;
+// (the eyes' wet sheen as occluded as their shade: in a hood's shadow the eye reflected the open sky and glowed,
+// 2026-12-22; the same AO path as the skin)
+float occl = saturate(Ao);
+Rough = Skin > 0.5 ? 0.5 + 0.24 * (D.b - 0.5) : (hairy > 0.5 ? 0.42 : lerp(0.9, lerp(0.45, 0.1, occl), wet));
+Spec = Skin > 0.5 ? 0.38 : (hairy > 0.5 ? 0.45 : lerp(0.15, 0.5 * occl * occl, wet));
+float mottle = Skin > 0.5 ? 0.94 + 0.12 * D.g : 1.0;
+float3 c = hairy > 0.5 ? 2.0 * Col * Col : Col;          // the same middle (0.5), twice the spread round it
+// grey hair (hairTone's two grey bands) without the texture's own warm brown, so it reads grey, not blond, and as the
+// seat's groom strands do (AColosseumCrowd::GroomColour; 2026-12-22)
+c = (hairy > 0.5 && h5 >= 0.85 && h5 < 0.96) ? dot(c, float3(0.3, 0.59, 0.11)).xxx : c;
+// (the eyes' white darkens with the shade fully, as the skin's colour does in the subsurface's own light)
+float ao = wet > 0.5 ? %f + %f * Ao : %f + %f * Ao;
+return c * tint * mottle * ao;""" % (0.15, 0.85, 0.42, 0.58), F3,
+                  {"Col": (tc, ""), "Paint": (tc, "Paint"), "Skin": (tc, "Skin"), "D": (td, ""), "Cls": (cls, ""), "Rnd": (rnd, ""), "Ao": (shade, "R")}, -900, 0,
                   more=(("Rough", F1), ("Spec", F1)))
     g.out(base, unreal.MaterialProperty.MP_BASE_COLOR)
     g.out(base, unreal.MaterialProperty.MP_ROUGHNESS, "Rough")
@@ -577,8 +642,42 @@ return normalize(float3(n.x * cy - n.y * sy, n.x * sy + n.y * cy, n.z));""", F3,
                    {"N": (nlocal, ""), "H": (uvs[7], ""), "Yaw": (yaw, ""), "Cls": (cls, ""), "Rnd": (rnd, ""), "State": (state, ""), "Wt": (weight, "")}, -1200, 420)
     ni = g.expr(unreal.MaterialExpressionVertexInterpolator, -900, 420)
     g.connect(nturn, "", ni, "VS")
-    normal = custom(g, "return normalize(N + float3(0.0, 0.0, 1e-5));", F3, {"N": (ni, "")}, -700, 420)
+    # the skin's relief on the mesh's normal, from a height (cm) without tangents: the surface gradient of the height
+    # across the pixel's footprint (ddx, ddy of the camera-relative position): skin_detail's pores and fine lines
+    # (SkinDepth), and on the face the colour's own light and dark as a faint relief (FaceRelief: creases, lips, lids)
+    wp = g.expr(unreal.MaterialExpressionWorldPosition, -1000, 560,
+                world_position_shader_offset=unreal.WorldPositionIncludedOffsets.WPT_CAMERA_RELATIVE)
+    normal = custom(g, """
+float3 n = normalize(N + float3(0.0, 0.0, 1e-5));
+n *= Paint < 0.16 ? 1.0 : TwoSided;
+#if PIXELSHADER && !RAYHITGROUPSHADER
+if (Skin > 0.5)
+{
+    float h = (D.r - 0.5) * Depth + dot(Col, float3(0.3, 0.59, 0.11)) * Relief * Face;
+    float3 dpdx = ddx(P), dpdy = ddy(P);
+    float3 r1 = cross(dpdy, n), r2 = cross(n, dpdx);
+    float det = dot(dpdx, r1);
+    float3 grad = (det < 0.0 ? -1.0 : 1.0) * (ddx(h) * r1 + ddy(h) * r2);
+    float3 m = abs(det) * n - grad;
+    n = dot(m, m) > 1e-20 ? normalize(m) : n;
+}
+#endif
+return n;""", F3,
+                    {"N": (ni, ""), "P": (wp, ""), "D": (td, ""), "Col": (tc, ""), "Skin": (tc, "Skin"), "Face": (tc, "FaceOut"), "Paint": (tc, "Paint"),
+                     "TwoSided": (g.expr(unreal.MaterialExpressionTwoSidedSign, -1000, 760), ""),
+                     "Depth": (g.scalar("SkinDepth", 0.006, -1000, 640), ""), "Relief": (g.scalar("FaceRelief", 0.05, -1000, 700), "")}, -700, 420)
     g.out(normal, unreal.MaterialProperty.MP_NORMAL)
+    # the shading model per pixel: skin through the subsurface profile (scatter 1), the rest default lit
+    sss = g.expr(unreal.MaterialExpressionShadingModel, -700, 820, shading_model=unreal.MaterialShadingModel.MSM_SUBSURFACE_PROFILE)
+    lit = g.expr(unreal.MaterialExpressionShadingModel, -700, 880, shading_model=unreal.MaterialShadingModel.MSM_DEFAULT_LIT)
+    pick = g.expr(unreal.MaterialExpressionIf, -450, 840)
+    g.connect(tc, "Skin", pick, "A")
+    g.connect(g.const(0.5, -700, 940), "", pick, "B")
+    g.connect(sss, "", pick, "AGreaterThanB")
+    g.connect(lit, "", pick, "AEqualsB")
+    g.connect(lit, "", pick, "ALessThanB")
+    g.out(pick, unreal.MaterialProperty.MP_SHADING_MODEL)
+    g.out(g.const(1.0, -450, 960), unreal.MaterialProperty.MP_OPACITY)
     # The cover: the hair cards' from the texture; the figure takes over from its card at once, at the seat's own
     # distance in the hand-over's band (the card makes the same test); half way through a rise the mesh at rest gives
     # way to the standing one (SWAP_HLSL, as the card; the weight is how far the seat has risen, or for the mesh at
@@ -586,15 +685,31 @@ return normalize(float3(n.x * cy - n.y * sy, n.x * sy + n.y * cy, n.z));""", F3,
     mask = custom(g, """
 float fr = Frame;
 float n0 = InterleavedGradientNoise(Parameters.SvPosition.xy, fr);
-float hair = Paint < 0.16 ? saturate(Paint / 0.15) : 1.0;
+// hair-like cards: their cover dithered over a band (the temporal upscaler blends it), so beards, brows and hair end in
+// soft strands, not a cut edge; solid where the cover is
+float cover = Paint < 0.16 ? saturate((saturate(Paint / 0.15) - 0.12) / 0.6) : 1.0;
+float n1 = InterleavedGradientNoise(Parameters.SvPosition.xy + float2(17.0, 43.0), fr);
+float hair = cover >= 0.999 ? 1.0 : (cover > n1 ? 1.0 : 0.0);
+// a groomed figure (its groom shown): the texture's beard and brows go (their places in the figure's texture,
+// blender/crowd_mh.py LAYOUT: Beard 1472-1984 x 0-512, Brows 704-960 x 512-640 of 2048 x 1024)
+float inBeard = (UV.x > 0.71875 && UV.x < 0.96875 && UV.y < 0.5) ? 1.0 : 0.0;
+float inBrows = (UV.x > 0.34375 && UV.x < 0.46875 && UV.y > 0.5 && UV.y < 0.625) ? 1.0 : 0.0;
+hair *= (Gr > 0.999 && Paint < 0.16 && inBeard + inBrows > 0.5) ? 0.0 : 1.0;
+// a MetaHuman head in its place: the figure's own skin and eyes above the cut go, and all its own hair near it
+// (braids down the neck too; not its garments)
+float mirh = (Cls > 2.5 && frac(Rnd * 5.37 + 0.11) > 0.5) ? -1.0 : 1.0;
+float3 lp = P / max(Sz, 0.01);
+float3 fp = float3(lp.x * cos(Yw) + lp.y * sin(Yw), (-lp.x * sin(Yw) + lp.y * cos(Yw)) * mirh, lp.z);
+hair *= (Mh > 0.999 && length(fp - CP) < 40.0 && (Paint < 0.14 || (Paint < 0.35 && dot(fp - CP, CN) > 0.0))) ? 0.0 : 1.0;
 float near = length(C) <= Near + Wd * frac(Rnd * 41.3 + 0.27) ? 1.0 : 0.0;
 float up = State > 0.5 ? Wt : 1.0 - Wt;
 float swap = SWAP;
 float risen = State > 0.5 ? (n0 < swap ? 1.0 : 0.0) : (n0 < swap ? 0.0 : 1.0);
 float thin = Solid * lerp(FeetLow, 1.0, saturate((P.z + 44.0) / 40.0));
 return hair * near * risen * (thin > 0.999 ? 1.0 : (n0 < thin ? 1.0 : 0.0));""".replace("SWAP", SWAP_HLSL % "up"), F1,
-                  {"Frame": (g.scalar("CrowdFrame", 0.0, -1350, 1880), ""), "C": (to_cam, ""), "P": (rel, ""), "Wt": (weight, ""), "State": (state, ""), "Rnd": (rnd, ""), "Paint": (tc, "A"),
-                   "Solid": (g.scalar("Solid", 1.0, -1350, 1580), ""), "FeetLow": (g.scalar("FeetLow", 1.0, -1350, 1700), ""),
+                  {"Frame": (g.scalar("CrowdFrame", 0.0, -1350, 1880), ""), "C": (to_cam, ""), "P": (rel, ""), "Wt": (weight, ""), "State": (state, ""), "Rnd": (rnd, ""), "Paint": (tc, "Paint"),
+                   "Gr": (groomed, ""), "UV": (uvs[0], ""), "Mh": (mhead, ""), "Sz": (size, ""), "Yw": (yaw, ""), "Cls": (cls, ""),
+                   "CP": (g.vector("CutP", (0.0, 0.0, 1.0e6), -1350, 1940), ""), "CN": (g.vector("CutN", (0.0, 0.0, 1.0), -1350, 2000), ""), "Solid": (g.scalar("Solid", 1.0, -1350, 1580), ""), "FeetLow": (g.scalar("FeetLow", 1.0, -1350, 1700), ""),
                    "Near": (g.scalar("NearFade", 250.0, -1350, 1760), ""), "Wd": (g.scalar("NearWidth", 500.0, -1350, 1820), "")}, -900, 1300)
     g.out(mask, unreal.MaterialProperty.MP_OPACITY_MASK)
     return ml.finish(mat)
@@ -662,6 +777,13 @@ def build(root, import_files):
     for f in sorted(glob.glob(os.path.join(full, "near", "Fig*_C.png"))):
         tex = texture(import_files, f, True)
         first = first or tex
+    # the heads at full detail and the skin's fine relief (tools/crowd_heads.py); the Mac app only (the browser's
+    # copies leave the heads out: Platforms/Wasm/Config/WasmPakFileRules.ini, and the figures take their own textures)
+    head = None
+    for f in sorted(glob.glob(os.path.join(full, "near", "Fig*_H.png"))):
+        tex = texture(import_files, f, True)
+        head = head or tex
+    detail = texture(import_files, os.path.join(full, "skin_detail.png"), False) if os.path.exists(os.path.join(full, "skin_detail.png")) else None
     near = near_material(first)
     # the earlier figures' textures (one per state, with normals: blender/crowd_real.py) go, now that the new
     # material no longer refers to them

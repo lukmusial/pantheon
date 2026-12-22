@@ -217,10 +217,20 @@ def paint_cloth(tex, paint, dress):  # noqa: C901
         got = where[y:y + h, x:x + w]
         painted = got[..., 3] > 0
         val = linear(got[..., 0]) / 0.5 - 0.5
-        on = painted & (np.abs(np.abs(val) - paint["apart"]) < paint["width"])
+        # each texel's share of stripe (its edge drawn with coverage: how far inside the stripe, over how much of
+        # "across" one texel spans), so that the edge is straight and smooth, not a staircase of whole texels
+        inside = paint["width"] - np.abs(np.abs(val) - paint["apart"])
+        gy, gx = np.gradient(np.where(painted, val, 0.0))
+        span = np.hypot(gx, gy)
+        span = np.where(painted & (span > 0) & (span < 0.05), span, np.median(span[painted & (span > 0)]) if (painted & (span > 0)).any() else 1e-3)
+        cover = np.where(painted, np.clip(inside / span + 0.5, 0.0, 1.0), 0.0).astype(np.float32)
+        on = cover > 0.0
         block = tex[y:y + h, x:x + w]
-        block[on, :3] = srgb(np.array(C.PURPLE, np.float32) * grain(w, h, 4)[on][:, None])
-        block[on, 3] = C.OWN
+        wool = linear(block[..., :3])
+        purple = np.array(C.PURPLE, np.float32) * grain(w, h, 4)[..., None]
+        mixed = wool * (1.0 - cover[..., None]) + purple * cover[..., None]
+        block[on, :3] = srgb(mixed[on])
+        block[cover >= 0.5, 3] = C.OWN
     x, y, w, h = C.LAYOUT["wool"]
     tex[y:y + h, x:x + w, :3] = srgb(np.array(C.WOOL, np.float32) * grain(w, h, 5)[..., None])
     tex[y:y + h, x:x + w, 3] = C.OUTER
@@ -519,7 +529,7 @@ def export(fig, n, state, want_preview):
             if kind == "hair":
                 paste(tex, C.LAYOUT[name], hair_grey(img))
             else:
-                e = img.copy()
+                e = C.iris_tone(img.copy(), n)
                 e[..., 3] = C.EYE
                 paste(tex, C.LAYOUT[name], e)
     scalp(tex, parts)

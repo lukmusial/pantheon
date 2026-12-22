@@ -63,7 +63,13 @@ public:
 	 * raised in salute, until StartBout; then each pair goes to its own part of the arena and fights. */
 	void HoldSalute(bool bInstant = true);
 	void SetSaluteRaised(bool bRaised);
+	/** The pairs go to their places: the weapons come down first (once the salute's shout is over), and each pair
+	 * sets off half a second after both its men stand at attention again. */
 	void StartBout();
+	/** From the sound: the gladiators' shout starts in Delay seconds and lasts Length; the weapons stay up until it
+	 * ends, and each pair thrusts its weapons on the shout's words: Words, seconds from its start, pair after pair,
+	 * WordsPerPair each. */
+	void SaluteVoices(float Delay, float Length, const TArray<float>& Words, int32 WordsPerPair);
 	/** For the walk-through: the games run on their own, in a loop. The eight walk to the line before the box and
 	 * salute the emperor, who answers; then the pairs fight for some minutes (-ColosseumFightMinutes=, 4 by
 	 * default), and once nobody is on the ground they walk back to the line for the next greeting. */
@@ -90,6 +96,11 @@ public:
 	float GetWaveAngle() const { return WaveAngle; }
 	bool IsSaluting() const { return bSaluting; }
 	bool IsSaluteRaised() const { return bSaluteRaised; }
+	/** The crowd falls quiet when the herald calls the gladiators on (HushCrowd, from AColosseumSound::Announce) or
+	 * the weapons go up, and stays so until the salute's shout ends; then it roars (GetSaluteRoars counts those). */
+	void HushCrowd();
+	bool IsCrowdHushed() const { return bHush; }
+	int32 GetSaluteRoars() const { return SaluteRoars; }
 
 	enum class EKind : uint8 { Murmillo, Thraex, Retiarius, Secutor, Hoplomachus, Provocator };
 	/** Where a blow is aimed on the other man (FMove::Aim); it lands there only when his cover is beaten. */
@@ -357,7 +368,7 @@ private:
 		float ActionClock = 0.0f;
 		FPose Target;                              // this tick, before the springs
 		FEase Recoil;                              // a blow received
-		FEase Salute;                              // the weapon raised to the emperor
+		FEase Salute;                              // the weapon raised to the emperor (0.25 at attention, 1 raised; StepSalute)
 		FEase Appeal;                              // weapon down, a finger raised, on one knee
 		FEase Rest;                                // a pause, weapons lowered
 		int32 Wounds = 0;
@@ -455,7 +466,10 @@ private:
 		FVector2D MidGoal = FVector2D::ZeroVector;
 		float ApproachSpeed = 140.0f;              // cm/s: their jog from the salute line to their place
 		float Pace = 0.0f;                         // cm/s: how fast the planned middle goes there now (it sets off and slows with them)
-		float Depart = 0.0f;                       // seconds after the call that this pair turn to go (the pairs do not all leave at once)
+		float Depart = 0.0f;                       // seconds after the beat that this pair turn to go (the pairs do not all leave at once)
+		float Beat = 0.0f;                         // seconds both stand at attention, the weapons down, before that (after a salute)
+		float AtEase = 0.0f;                       // seconds both have stood at attention since the call
+		bool bGone = false;                        // they have turned to go
 		float Far = 0.0f;                          // cm: how far their place was when they set off
 		float Arc = -1.0f;                         // radians through the quarter turn that ends their way (below 0: not yet turning in)
 		FVector2D ArcDir = FVector2D::ZeroVector;  // the way they were going as they began to turn in
@@ -557,6 +571,22 @@ private:
 	bool bHoldProgramme = false;
 	void TickProgramme(float Dt);
 	bool bSaluteRaised = false;
+	// the salute's times (Clock): the weapons up, StartBout's call to bring them down, the end of the shout (-1: none)
+	float RaisedAt = -1.0f;
+	float LowerAt = -1.0f;
+	float LoweredAt = -1.0f;   // when the weapons were called down (each man follows within 0.2 s: SaluteUp)
+	bool SaluteUp(const FFigure& F) const;
+	float VoicesEnd = -1.0f;
+	bool bPumped = false;      // the crowd has roared back
+	int32 SaluteRoars = 0;
+	bool bHush = false;
+	float HushAt = -1.0f;
+	float RoarHold = -1.0f;    // (Clock) the salute's roar held at its height until then
+	TArray<float> Beats;        // the pumps (Clock), BeatsPerPair for each bout in turn; none: one, a second after the raise
+	int32 BeatsPerPair = 0;
+	float PumpOf(const FFigure& F) const;
+	float RoarTime() const;
+	void StepSalute(FFigure& F, float Dt) const;
 	float Clock = 0.0f;
 	float SolveTime = 0.0f;   // ms a tick the contact solve takes (a running mean)
 	float Excitement = 0.15f;

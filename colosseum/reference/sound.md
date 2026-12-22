@@ -20,11 +20,16 @@ card credits them.
 | `city_modern` | loop | distant traffic of a city | CC0 recording |
 | `fountain` | loop | water falling from many small spouts into a wide stone basin, steady, no birds, no people (the Meta Sudans; the engine only, `tools/film_mix.py` does not use it) | generated effect |
 | `announcer` | voice | the herald's call (script below), about 12 s | paid AI voice, approved per use |
-| `salute` | voice | the gladiators' salute, two voices together, about 3 s | paid AI voice, approved per use |
+| `salute` | voice | the gladiators' salute, "Ave! Imperator! Morituri te salutant!", eight men barking it, about 4.7 s | paid AI voice, approved per use |
 | `call_habet`, `call_verbera`, `call_iugula`, `call_mitte` | voice | single shouts from the crowd, several voices | paid AI voice, approved per use |
 
-Timing: the announcer starts at 24 s, as the camera comes out onto the sand; the salute at 38 s, half a second after
-the swords go up. Both get an arena echo in the mix.
+Timing: the announcer starts at 24 s, as the camera comes out onto the sand; the salute at 37.65 s, 0.15 s after
+the swords go up, so "Ave!" comes as they reach the top. Both get an arena echo in the mix. In the engine the crowd falls
+quiet when the herald calls the gladiators on: the murmur alone, about 18 dB under the cheering bed, through the walk to the line, the
+greeting and the shout (AColosseumArena::HushCrowd; the crowd's excitement settles too). As the shout ends the whole
+cavea roars (all 24 emitters, twice, 2.5 s apart), the excitement goes to its height for 4 s and then dies away as
+after any roar. The weapons stay up until then, with a thrust on each stressed syllable (ColosseumSound.cpp SaluteTakes, ColosseumArena.cpp
+PumpOf), then come down, and each pair sets off half a second after its men stand at attention.
 
 ## Script (Latin)
 
@@ -58,6 +63,12 @@ The raw downloads are in `assets/sound/raw/`.
   `tools/film_mix.py`); `salute_1.wav` to `salute_4.wav` hold one voice each (Adam, Callum, Charlie, Harry), at the same
   loudness, for the engine. The engine plays the salute from four places 30 ms apart: the layered track from each of
   them gave a comb echo, heard as a buzz (autocorrelation 0.46 at 30 ms in film 3's mix), so each place has its own voice.
+  - In use since 2026-12-22 (the user found the first takes meek, then theatrical): the third recording,
+    `salutebark_*` ("[shouting] [curt] [fast]", the natural setting), made eight men by `tools/salute_shout.py`: each
+    take's pauses cut, the take sped to 4.5 s of speech, doubled 2 and 3.5 semitones down, saturated, compressed, an
+    arena slap, -17 LUFS (the first takes were at -24.5). The script prints the stressed syllables' times for the
+    arena's pumps (ColosseumSound.cpp `SaluteTakes`). The first recording (`salute_<voice>`) and the second
+    (`salutehard_*`, `salutehard2_*`: drawn out, and the long direction gave extra words) are kept in `raw/`.
 - **Crowd shouts:** three voices each (Harry, Bill, Callum).
 - **Loops** of 30 s and **one-shots** are as listed in the script.
 - **Fountain** (2026-12-16): one generation, 30 s, looping; steady at -27 to -28 dB a second with splashes peaking -2 to -8 dB, its energy between 1 and 12 kHz, the loop's seam level. Checked by measuring only; nobody has listened to it yet.
@@ -79,7 +90,8 @@ Sources, Blender metres (Unreal cm = (x, -y, z) x 100):
 | roars | 6 crowd emitters: the lower wedge nearest the fight and every 120 degrees round, with upper ones between | each landed blow, 0.15-0.35 s after |
 | shouts | a seat 6-16 m up the lower tier on the fight's side | "Habet" 0.7 s after a hit; "Verbera/Iugula/Mitte" after some clashes when the crowd is excited |
 | herald | (0, -23, 3): a speaker's platform against the podium wall under the emperor's box (the box itself takes the podium to 5.15 m from the arena) | film 20 s; the walk-through each time the eight go back to the line |
-| salute | the four pairs on the line before the box, 1.6 m up, 30 ms apart, one voice each (`salute_1..4`) | film 38 s; the walk-through when the weapons go up |
+| salute | the four pairs on the line before the box, 1.6 m up, 30 ms apart, one voice each (`salute_1..4`) | film 37.65 s; the walk-through 0.15 s after the weapons go up |
+| salute roar | all 24 crowd emitters, twice, 2.5 s apart | as the salute's shout ends (the crowd hushed from the herald's call until then) |
 | clashes | each bout's fight centre, 1.2 m up | each bout's own blow caught on a shield, and each hit (`AColosseumArena::GetBoutClashes/GetBoutHits`) |
 | ancient city | 16 loops: 6 round the piazza (30 m out), 6 in the streets (about 250 m), 4 beyond (about 480 m) | the past |
 | fountain | (-125.6, -59.1, 2): the Meta Sudans's axis, at the height of its falls. Full within the pool (8 m), then as 1/r, faded to nothing between 25 and 50 m from the axis (`FountainAtt`); no occlusion (the source is inside the drum); volume 1.0 | the past |

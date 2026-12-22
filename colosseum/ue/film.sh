@@ -8,7 +8,7 @@
 # FILM_SOUND=0 ue/film.sh ... renders without sound (-nosound), as before; tools/film_mix.py mixes from cues.csv then.
 # Landscape: FILM_RES=1920x1080 FILM_PATH=tools/film/flythrough_landscape.txt ue/film.sh ... (python3
 # tools/film_path.py --landscape writes that path); the default is portrait, 1080x1920, tools/film/flythrough.txt.
-# Sky: the game's volumetric clouds (CLOUDS unset or current, ue/scripts/clouds.py; again the default since 2026-12-21)
+# Sky: the game's volumetric clouds (the Pantheon's since 2026-12-22, ue/scripts/clouds.py; film 7's cumulus: CLOUDS=current)
 # are drawn at full resolution every frame with 2.5 times the app's samples (the -dpcvars below), as film 7 had, so they
 # neither shimmer nor smear. The photographed sky (CLOUDS=b) needs no settings; the cvars do nothing there.
 set -euo pipefail

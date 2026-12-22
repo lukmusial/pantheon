@@ -157,7 +157,9 @@ def corridors(bay, past, first=3, second=3):
     tops = (G.FLOORS[1] - .15, G.FLOORS[2] - .15, 30.40)
     for s in range(second):
         crown = (6.80, 18.80, 28.80)[s]
-        wall(m, f, s1, t1, G.FLOORS[s] - (.15 if s else 0.0), tops[s], 3.90, G.FLOORS[s], crown)
+        # upstairs the floor slab below runs through the doorway (its top is the floor there): no sill of its own,
+        # whose top lay in the slab's top and flickered against it (flick37)
+        wall(m, f, s1, t1, G.FLOORS[s] - (.15 if s else 0.0), tops[s], 3.90, G.FLOORS[s] - (.15 if s else 0.0), crown)
         if s < 2:
             if s < first:
                 vault(v, f, G.PIER_D, s1, (7.25, 19.35)[s], tops[s])
@@ -178,12 +180,17 @@ def third_wall(bay):
     f = outer(bay)
     m = part("Third", bay, "Travertine", bevel=0.02)
     v0, v1 = G.THIRD, G.THIRD + G.THIRD_T
+    # the storeys meet 5 mm under the second floor: in the upper doorway the lower storey's top is the threshold, and
+    # the floors on both sides run 0.05-0.3 m into the wall at the floor's level; level with them it flickered
+    # against them (the tops of the double flights, flick37)
+    meet = (G.FLOORS[0], G.FLOORS[1] - .005, G.FLOORS[2])
     for s in range(2):
-        wall(m, f, v0, v1, G.FLOORS[s], G.FLOORS[s + 1], 3.40, G.FLOORS[s], (6.60, 18.40)[s])
+        wall(m, f, v0, v1, meet[s], meet[s + 1], 3.40, meet[s], (6.60, 18.40)[s])
     # the wall behind the seats, published as 5 m above them with doors and windows
     c = part("CaveaWall", bay, "Marble", bevel=0.015)
     if bay % 2 == 0:
-        wall(c, f, v0, v1, G.FLOORS[2], G.GALLERY_Z - .5, 1.40, G.WALKS[2][2], 27.00, arch=False)
+        # the sill 5 mm under the third walkway and the corridor's top step, which both run into the doorway (flick37)
+        wall(c, f, v0, v1, G.FLOORS[2], G.GALLERY_Z - .5, 1.40, G.WALKS[2][2] - .005, 27.00, arch=False)
         for k in range(6):                   # steps up from the corridor
             z = G.FLOORS[2] + .2 * (k + 1)
             part("Floors", bay, "Floor", joints=1.0).box(f, -1.1, 1.1, v0 - .30 * (6 - k), v0 + .02, G.FLOORS[2], z)
@@ -242,13 +249,14 @@ def seating(bay):
     b = part("Balteus", bay, "Marble", bevel=0.015)
     d, z = G.TIERS[1][0], G.TIERS[1][1]
     door = bay in G.DOORS
-    wall(b, f, d, d + G.ROW_D, 11.35, z, 1.40 if door else 0.0, G.WALKS[0][2], 15.35, arch=False)
+    # the doorway's sill 5 mm under the first walkway, whose slab runs 0.1 m into the wall (level, they flickered: flick37)
+    wall(b, f, d, d + G.ROW_D, 11.36, z, 1.40 if door else 0.0, G.WALKS[0][2] - .005, 15.35, arch=False)   # foot 1 cm into the floor slab
     t = part("MarbleTrim", bay, "Marble", joints=False)
-    ring(t, G.cavea, bay, d, z - .26, K.small_cornice(.26, .14))
+    ring(t, G.cavea, bay, d, z - .265, K.small_cornice(.26, .14))       # 5 mm under the wall's top, which covers its back
     if door:
         for u0, u1, za, zb in ((-.90, -.70, 13.26, 15.35), (.70, .90, 13.26, 15.35), (-.98, .98, 15.35, 15.50)):
             t.box(f, f.true(u0, d), f.true(u1, d), d - .08, d + .1, za, zb)
-        for k in range(8):                       # down to the second floor
+        for k in range(7):                       # down to the second floor (the eighth riser lands on its floor)
             za = G.WALKS[0][2] - (k + 1) * (G.WALKS[0][2] - G.FLOORS[1]) / 8
             part("Floors", bay, "Floor", joints=1.0).box(f, -f.true(1.2, d), f.true(1.2, d), d + G.ROW_D + .3 * k, d + G.ROW_D + .3 * (k + 1), 11.40, za)
     # stairs on every second pier line: a half step before each row
@@ -321,7 +329,7 @@ def podium(bay):
     t = part("MarbleTrim", bay, "Marble", joints=False)
     if not gate:
         ring(t, G.cavea, bay, 0.0, 0.0, K.foot_moulding(.42, .16), cuts=1) if not hatch else None
-    ring(t, G.cavea, bay, 0.0, z - .50, K.small_cornice(.50, .34))
+    ring(t, G.cavea, bay, 0.0, z - .505, K.small_cornice(.50, .34))      # 5 mm under the podium's floor, which covers its back
     # coloured facing between white frames
     e = f.w / 2
     c = part("PodiumPanels", bay, ("Giallo", "Pavonazzetto")[bay * SECTORS // G.BAYS % 2], bevel=0.008, joints=False)
@@ -460,7 +468,8 @@ def upper_wall_front(bay):
     for half, v, z0, z1 in ((.36, .16, z, z + .30), (.28, .10, z + .30, 28.0), (.36, .16, 28.0, 28.3)):
         t.box(pier, -half, half, d - v, d + .05, z0, z1)
     ring(t, G.cavea, bay, d, z, K.foot_moulding(.25, .08)) if bay % 2 else None
-    ring(t, G.cavea, bay, d, 28.30, K.entablature(1.10, .55), cuts=2)
+    # its top 5 mm under the gallery's floor, which covers its buried back (level, they flickered: flick37)
+    ring(t, G.cavea, bay, d, 28.295, K.entablature(1.10, .55), cuts=2)
 
 
 def gallery(bay):
@@ -502,15 +511,31 @@ def gallery(bay):
     for i in range(9):
         u = -e + 2 * e * (i + .5) / 9
         m.box(f, u - .07, u + .07, col - .07, col + .07, z + .16, z + .82)
-    # timber ceiling and the roof people stood on
+    # timber ceiling and the roof people stood on; in the roof stairs' bays (access.roof_stair) an opening over the
+    # upper flight and the landing's outer half, against the attic, railed on the roof
+    hole = None
+    if bay in A.ROOF_STAIRS:
+        hd, v = A.ROOF_D[2], (A.ROOF_D[2] + back) / 2
+        hole = (f.true(A.ROOF_U[0], v), f.true(A.ROOF_U[2], v))
+        A.roof_stair(bay)
     for i in range(4):
         u = -f.w / 2 + f.w * (i + .5) / 4
-        w.box(f, u - .14, u + .14, col + .4, back, under - .38, under)
+        inside = hole and hole[0] - .14 < u < hole[1] + .14
+        w.box(f, u - .14, u + .14, col + .4, hd if inside else back, under - .38, under)
     for d in (41.0, 44.0, 47.0):
         across(w, f, [(d - .16, under - .30), (d + .16, under - .30), (d + .16, under), (d - .16, under)])
-    across(w, f, [(col - .4, under), (back, under), (back, under + .12), (col - .4, under + .12)])
-    across(m, f, [(col - .4, under + .12), (back, under + .12), (back, G.ROOF_Z), (col - .4, G.ROOF_Z)])
+    for mesh_, z0_, z1_ in ((w, under, under + .12), (m, under + .12, G.ROOF_Z)):
+        if hole is None:
+            across(mesh_, f, [(col - .4, z0_), (back, z0_), (back, z1_), (col - .4, z1_)])
+            continue
+        across(mesh_, f, [(col - .4, z0_), (back, z0_), (back, z1_), (col - .4, z1_)], None, hole[0])
+        across(mesh_, f, [(col - .4, z0_), (hd, z0_), (hd, z1_), (col - .4, z1_)], hole[0], hole[1])
+        across(mesh_, f, [(col - .4, z0_), (back, z0_), (back, z1_), (col - .4, z1_)], hole[1], None)
     b = part("Railing", bay, "Bronze", joints=False)
+    if hole is not None:                         # round the opening, open at the upper flight's top
+        rd = hd - .06
+        ua, ut = A.ROOF_U[0] - .06, A.ROOF_U[2]
+        A.rail(b, [f(f.true(ut + (ua - ut) * k / 4, rd), rd, G.ROOF_Z) for k in range(5)] + [f(f.true(ua, back - .05), back - .05, G.ROOF_Z)])
     for h_ in (.55, 1.05):
         band(b, G.cavea, bay, col - .25, col - .20, G.ROOF_Z + h_ - .05, G.ROOF_Z + h_, cuts=2)
     for i in range(4):

@@ -27,7 +27,7 @@ import numpy as np
 RATE = 48000
 FPS = 30
 ANNOUNCER_AT = 20.0      # heard down the gate passage, ending before the salute (its take is 17 s)
-SALUTE_AT = 38.0
+SALUTE_AT = 37.65     # ("Ave!" as the weapons reach the top: the raise is at 37.5 s)
 OUTER = (94.0, 77.9)        # outer face, metres (blender/grid.py)
 ARENA = (41.5, 24.0)
 HEIGHT = 48.5

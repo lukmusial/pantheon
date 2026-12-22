@@ -226,6 +226,15 @@ void AColosseumWalkTests::RunReachTest()
 	// from the start: the first viewpoint of this state
 	V->GoTo(FMath::Max(V->FindViewpoint(V->Viewpoints[0].Name), 0));
 	O.Starts.Add(V->GetActorLocation() - FVector(0.0, 0.0, HH));
+	LoadRoutes();
+	for (const FWalkTarget& St : Starts)
+	{
+		if (St.State == StateName())
+		{
+			O.Starts.Add(FromBlender(St.Feet));
+			Say(FString::Printf(TEXT("reach: also from %s (%.2f, %.2f, %.2f)"), *St.Name, St.Feet.X, St.Feet.Y, St.Feet.Z));
+		}
+	}
 	O.Ignore = V;
 	Monuments::FReachResult& Out = Reach[StateIndex];
 	Monuments::RunReach(GetWorld(), R, HH, O, Out);
@@ -318,6 +327,9 @@ void AColosseumWalkTests::LoadRoutes()
 	bRoutesLoaded = true;
 	// target <past|ruin> <name> x y z            a place the reach flood must get to (feet, Blender metres)
 	// route  <past|ruin> <name> x y z x y z ...  points to walk through in turn with the character movement (feet)
+	// start  <past|ruin> <name> x y z            another place the reach flood starts from: a place a route walks to
+	//                                            but the flood's grid cannot climb to (a narrow flight diagonal to it),
+	//                                            so the random and leak tests cover what lies beyond
 	FString File = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / TEXT("../../tools/walk_routes.txt"));
 	FParse::Value(FCommandLine::Get(), TEXT("ColosseumWalkRoutes="), File);
 	TArray<FString> Lines;
@@ -339,6 +351,10 @@ void AColosseumWalkTests::LoadRoutes()
 		{
 			Targets.Add({F[2], State, FVector(FCString::Atod(*F[3]), FCString::Atod(*F[4]), FCString::Atod(*F[5]))});
 		}
+		else if (F[0] == TEXT("start"))
+		{
+			Starts.Add({F[2], State, FVector(FCString::Atod(*F[3]), FCString::Atod(*F[4]), FCString::Atod(*F[5]))});
+		}
 		else if (F[0] == TEXT("route") && F.Num() >= 9 && (F.Num() - 3) % 3 == 0)
 		{
 			FWalkRoute R{F[2], State, {}};
@@ -349,7 +365,7 @@ void AColosseumWalkTests::LoadRoutes()
 			Routes.Add(R);
 		}
 	}
-	Say(FString::Printf(TEXT("routes: %d routes, %d targets from %s"), Routes.Num(), Targets.Num(), *File));
+	Say(FString::Printf(TEXT("routes: %d routes, %d targets, %d more flood starts from %s"), Routes.Num(), Targets.Num(), Starts.Num(), *File));
 }
 
 bool AColosseumWalkTests::TickRoute(float DeltaSeconds)

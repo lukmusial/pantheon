@@ -1874,6 +1874,7 @@ void AColosseumArena::HoldSalute(bool bInstant)
 	}
 	bSaluting = true;
 	bSaluteRaised = false;
+	LowerAt = -1.0f;
 	for (int32 Slot = 0; Slot < 4; ++Slot)
 	{
 		FBout& B = Bouts[LineOrder[Slot]];
@@ -1989,8 +1990,9 @@ void AColosseumArena::TickProgramme(float Dt)
 			HoldSalute(false);
 			Next(EProgramme::Off);
 		}
-		else if (ProgrammeTime > 5.0f)
+		else if (ProgrammeTime > 2.0f)
 		{
+			// the call: the weapons come down when the shout is over, and the pairs go half a second after (StartBout)
 			StartBout();
 			Next(EProgramme::Fights);
 		}
@@ -2025,18 +2027,127 @@ void AColosseumArena::SetSaluteRaised(bool bRaised)
 {
 	if (bRaised && !bSaluteRaised)
 	{
-		Excitement = FMath::Min(1.0f, Excitement + 0.45f);   // the crowd answers the salute
-		WaveStrength = 0.6f;
-		WaveAngle = UE_HALF_PI;
+		// (the crowd is quiet for the shout and answers it at its end: Tick, AColosseumSound)
+		HushCrowd();
+		RaisedAt = Clock;
+		LowerAt = VoicesEnd = -1.0f;
+		bPumped = false;
+		Beats.Reset();
+		BeatsPerPair = 0;
 	}
 	bSaluteRaised = bRaised;
+}
+
+void AColosseumArena::SaluteVoices(float Delay, float Length, const TArray<float>& Words, int32 WordsPerPair)
+{
+	if (bSaluteRaised)
+	{
+		const float Start = Clock + FMath::Max(Delay, 0.0f);
+		VoicesEnd = Start + Length;
+		Beats.Reset();
+		BeatsPerPair = WordsPerPair > 0 && Words.Num() % WordsPerPair == 0 ? WordsPerPair : 0;
+		for (float W : Words)
+		{
+			Beats.Add(Start + W);
+		}
+	}
+}
+
+float AColosseumArena::PumpOf(const FFigure& F) const
+{
+	// a thrust of the weapon up and forward, on each of his pair's words of the shout (without one: a single thrust
+	// a second after the raise): at its height in 0.1 s, back in 0.3. Each man his own way: up to 0.12 s off the
+	// word, each thrust 0.6 to 1.3 of the size, about one in six skipped, and a quarter of the men add a small one
+	// between the first two words
+	auto Pulse = [this](float At)
+	{
+		const float U = (Clock - At) / 0.4f;
+		return U < 0.0f || U > 1.0f ? 0.0f : U < 0.25f ? Smooth(U / 0.25f) : 1.0f - Smooth((U - 0.25f) / 0.75f);
+	};
+	auto Own = [&F](int32 i, float K) { return Hash01(F.Seed * K + 3.7f * float(i)); };
+	if (BeatsPerPair == 0)
+	{
+		return Pulse(RaisedAt + 1.0f + 0.12f * Own(0, 23.0f)) * FMath::Lerp(0.6f, 1.3f, Own(0, 29.0f));
+	}
+	const int32 First = (F.Bout * BeatsPerPair) % Beats.Num();
+	float P = 0.0f;
+	for (int32 i = 0; i < BeatsPerPair; ++i)
+	{
+		if (Own(i, 31.0f) > 0.16f)
+		{
+			P = FMath::Max(P, Pulse(Beats[First + i] + 0.12f * Own(i, 23.0f)) * FMath::Lerp(0.6f, 1.3f, Own(i, 29.0f)));
+		}
+	}
+	if (BeatsPerPair > 1 && Own(9, 37.0f) < 0.25f)
+	{
+		P = FMath::Max(P, 0.4f * Pulse(FMath::Lerp(Beats[First], Beats[First + 1], 0.5f)));
+	}
+	return P;
+}
+
+bool AColosseumArena::SaluteUp(const FFigure& F) const
+{
+	// his weapon up: from the cue, 0 to 0.18 s late; after the call down, until 0 to 0.2 s after it
+	if (bSaluteRaised)
+	{
+		return Clock - RaisedAt >= 0.18f * Hash01(F.Seed * 17.0f);
+	}
+	return LoweredAt >= 0.0f && RaisedAt >= 0.0f && LoweredAt > RaisedAt && Clock - LoweredAt < 0.2f * Hash01(F.Seed * 29.0f);
+}
+
+void AColosseumArena::HushCrowd()
+{
+	bHush = true;
+	HushAt = Clock;
+}
+
+float AColosseumArena::RoarTime() const
+{
+	// the crowd roars back as the shout ends (without a shout: just after the one thrust)
+	return VoicesEnd > 0.0f ? VoicesEnd - 0.05f : RaisedAt + 1.4f;
+}
+
+void AColosseumArena::StepSalute(FFigure& F, float Dt) const
+{
+	FEase& E = F.Salute;
+	if (E.Target > 0.99f && E.Value > 0.2f)
+	{
+		// the raise: a spring under critical damping, each man his own: up in 0.22 to 0.4 s (2.4 / W), going 5 to 25
+		// per cent past (the damping 0.4 to 0.7) and settling back within a second
+		const float W = FMath::Lerp(11.0f, 6.0f, Hash01(F.Seed * 61.0f)), Z = FMath::Lerp(0.4f, 0.7f, Hash01(F.Seed * 67.0f));
+		const int32 N = FMath::Max(1, FMath::CeilToInt(Dt / (1.0f / 240.0f)));
+		const float H = Dt / float(N);
+		for (int32 i = 0; i < N; ++i)
+		{
+			E.Velocity += (W * W * (E.Target - E.Value) - 2.0f * Z * W * E.Velocity) * H;
+			E.Value += E.Velocity * H;
+		}
+	}
+	else if (E.Target > 0.2f && E.Value > E.Target)
+	{
+		// lowered to attention, crisply (about 0.3 s, a little quicker or slower by the man), and not past it
+		E.Step(Dt, FMath::Lerp(0.1f, 0.14f, Hash01(F.Seed * 71.0f)));
+		E.Value = FMath::Max(E.Value, E.Target);
+		E.Velocity = E.Value > E.Target ? E.Velocity : 0.0f;
+	}
+	else
+	{
+		// to attention from the walk to the line, or out of it as he turns to go
+		E.Step(Dt, E.Target > E.Value ? 0.35f : 0.2f);
+	}
 }
 
 void AColosseumArena::StartBout()
 {
 	bSaluting = false;
+	// the weapons come down (Tick: once the shout is over), then half a second at attention before anyone moves
+	LowerAt = Clock;
+	const float Beat = bSaluteRaised ? 0.5f : 0.0f;
 	for (FBout& B : Bouts)
 	{
+		B.Beat = Beat;
+		B.AtEase = 0.0f;
+		B.bGone = false;
 		const FFigure& FA = Figures[B.A];
 		const FFigure& FB = Figures[B.B];
 		B.Mid = 0.5f * (FA.Pos + FB.Pos);
@@ -3034,15 +3145,31 @@ void AColosseumArena::DirectBout(FBout& B, float Dt)
 			}
 			// facing the way he goes until the last steps, then the box
 			F->GoalYaw = Away > (bOldFeet ? 120.0f : 30.0f) ? YawTo(F->Pos, F->Goal) : YawTo(F->Pos, ImperialBox);
-			F->Salute.Target = bSaluteRaised ? 1.0f : 0.25f;
+			F->Salute.Target = SaluteUp(*F) ? 1.0f : 0.25f;
 		}
 		B.Mid = 0.5f * (FA.Pos + FB.Pos);
 		return;
 	}
+	if (B.Phase == EPhase::Approach && !B.bGone)
+	{
+		// after the call the weapons stay up until the shout is over (Tick brings them down), and a pair turns to go
+		// only once both men stand at attention again, the weapons down and still, and a beat has passed
+		bool bDown = !bSaluteRaised;
+		for (FFigure* F : Fig)
+		{
+			bDown &= !SaluteUp(*F) && F->Salute.Value < 0.27f && FMath::Abs(F->Salute.Velocity) < 0.3f;
+		}
+		B.AtEase = bDown ? B.AtEase + Dt : 0.0f;
+		B.bGone = bOldFeet || B.AtEase >= B.Beat + B.Depart;
+		if (B.bGone && B.Beat > 0.0f)
+		{
+			UE_LOG(LogTemp, Display, TEXT("Colosseum: bout %d turns to go at %.2f s"), int32(&B - Bouts.GetData()), Clock);
+		}
+	}
 	for (FFigure* F : Fig)
 	{
-		// after the call a pair that has not yet turned to go stands to attention, the weapons lowered
-		F->Salute.Target = !bOldFeet && B.Phase == EPhase::Approach && B.PhaseTime < B.Depart ? 0.25f : 0.0f;
+		// after the call a pair that has not yet turned to go stands to attention (the weapons up while the shout lasts)
+		F->Salute.Target = !bOldFeet && B.Phase == EPhase::Approach && !B.bGone ? (SaluteUp(*F) ? 1.0f : 0.25f) : 0.0f;
 	}
 
 	FA.Opp = B.B;
@@ -3133,7 +3260,7 @@ void AColosseumArena::DirectBout(FBout& B, float Dt)
 		const float D = To.Size();
 		// the planned middle leads the two men, but by no more than a stride or two: it waits if their feet fall behind
 		const float Ahead = float(FVector2D::Distance(B.Mid, 0.5f * (FA.Pos + FB.Pos)));
-		const bool bGone = B.PhaseTime >= B.Depart;
+		const bool bGone = B.bGone;
 		const float Walk = FMath::Atan2(To.Y, To.X);
 		Speed = bOldFeet ? 190.0f : 1.15f * B.ApproachSpeed + 40.0f;
 		if (bOldFeet)
@@ -3565,7 +3692,7 @@ void AColosseumArena::DirectBout(FBout& B, float Dt)
 		Up_.Goal = Down.Pos + (Up_.Pos - Down.Pos).GetSafeNormal() * B.Gap;
 	}
 	// on their way to their place: from the moment the pair turn to go until the planned middle is there
-	const bool bOnWay = !bOldFeet && B.Phase == EPhase::Approach && B.PhaseTime >= B.Depart;
+	const bool bOnWay = !bOldFeet && B.Phase == EPhase::Approach && B.bGone;
 	const bool bTurningIn = bOnWay && B.Arc >= 0.0f;
 	for (FFigure* F : Fig)
 	{
@@ -3656,7 +3783,7 @@ void AColosseumArena::Animate(FFigure& F, float Dt) const
 		F.Jolt.Target = 0.0f;
 	}
 	F.Hurt = FMath::Max(0.0f, F.Hurt - Dt / 1.5f);
-	F.Salute.Step(Dt, 0.35f);
+	StepSalute(F, Dt);
 	F.Appeal.Step(Dt, 0.45f);
 	F.Rest.Step(Dt, 0.6f);
 
@@ -3681,14 +3808,33 @@ void AColosseumArena::Animate(FFigure& F, float Dt) const
 			P.PelvisZ = 97.0f; P.Lean = 2.0f; P.Lunge = -6.0f; P.Side = 0.0f;
 		}
 		FPose Attention = P;
+		// raised: the chest up and the head up to the box, the weapon thrust up and a little forward at it, the other
+		// arm braced (the shield held in to the body); past 1 (the raise's overshoot) and in the pump, further
+		const float Raw = F.Salute.Value;
+		const float Over = FMath::Clamp((Raw - 1.0f) / 0.12f, -0.5f, 1.0f);
+		const float Pump = bSaluteRaised && Raw > 0.8f ? PumpOf(F) : 0.0f;
+		const float Snap = Pump > 0.0f ? FMath::Max(Over, Pump) : Over;
+		P.Lean -= 4.0f + 2.0f * Snap; P.Head -= 5.0f + 3.0f * Snap; P.PelvisZ += 1.0f;
+		// held up, never quite still: the weight eased from foot to foot, each man in his own time, and driven
+		// forward into each thrust
+		P.Aside = FMath::Lerp(1.0f, 2.4f, Hash01(F.Seed * 47.0f)) * FMath::Sin(UE_TWO_PI * (0.28f + 0.14f * Hash01(F.Seed * 41.0f)) * Clock + UE_TWO_PI * Hash01(F.Seed * 73.0f));
+		P.Head += 1.8f * FMath::Sin(UE_TWO_PI * (0.2f + 0.15f * Hash01(F.Seed * 79.0f)) * Clock + UE_TWO_PI * Hash01(F.Seed * 83.0f));
+		P.Lunge += 3.0f * Pump;
 		if (F.Kind == EKind::Retiarius)
 		{
-			P.R = FVector(10, -28, 85); P.L = FVector(25, 22, 200); P.Blade = FVector(0.1, 0, 1);   // the trident raised
-			Attention.R = P.R; Attention.L = FVector(20, 22, 100); Attention.Blade = FVector(0.1, 0, 1);
+			P.R = FVector(14, -26, 92); P.L = FVector(FMath::Lerp(24.0f, 36.0f, Hash01(F.Seed * 59.0f)), 22, FMath::Lerp(188.0f, 202.0f, Hash01(F.Seed * 53.0f)))
+				+ FVector(8, 0, 3) * Snap;
+			P.Blade = FVector(FMath::Lerp(0.05f, 0.35f, Hash01(F.Seed * 43.0f)) + 0.2f * Snap, 0, 1);   // the trident raised
+			Attention.R = FVector(10, -28, 85); Attention.L = FVector(20, 22, 100); Attention.Blade = FVector(0.1, 0, 1);
 		}
 		else
 		{
-			P.R = FVector(14, -26, 198); P.Blade = FVector(0.25, 0, 1);
+			// (how high and how far forward he holds it, and its angle, his own: most at 190 to 200 cm, one or two lower)
+			const float Hi = Hash01(F.Seed * 53.0f), Fw = Hash01(F.Seed * 59.0f);
+			P.R = FVector(FMath::Lerp(16.0f, 30.0f, Fw), -24, Hi < 0.2f ? FMath::Lerp(176.0f, 186.0f, Hi / 0.2f) : FMath::Lerp(190.0f, 200.0f, Hi))
+				+ FVector(8, 0, 3) * Snap;
+			P.Blade = FVector(FMath::Lerp(0.15f, 0.6f, Hash01(F.Seed * 43.0f)) + 0.25f * Snap, 0, 1);
+			P.L = FVector(22, 17, 100);
 			Attention.R = FVector(10, -24, 88); Attention.Blade = FVector(0.6, 0, -0.8);
 			if (F.Kind == EKind::Hoplomachus && !bOldFeet)
 			{
@@ -6968,6 +7114,29 @@ void AColosseumArena::Tick(float DeltaSeconds)
 	const float Dt = FMath::Clamp(DeltaSeconds, 0.0f, 0.1f);
 	Clock += Dt;
 	TickProgramme(Dt);
+	if (bSaluteRaised && RaisedAt >= 0.0f)
+	{
+		// the crowd, quiet through the shout, roars back as it ends; after the call the weapons come down then (at
+		// once if the shout is over)
+		if (!bPumped && Clock >= RoarTime())
+		{
+			// at once to its height, held four seconds, then dying away as after any roar
+			bPumped = true;
+			bHush = false;
+			++SaluteRoars;
+			Excitement = 1.0f;
+			RoarHold = Clock + 4.0f;
+			WaveStrength = 0.8f;
+			WaveAngle = UE_HALF_PI;
+		}
+		if (LowerAt >= 0.0f && Clock >= FMath::Max(LowerAt, RoarTime()))
+		{
+			bSaluteRaised = false;
+			LowerAt = -1.0f;
+			LoweredAt = Clock;
+			UE_LOG(LogTemp, Display, TEXT("Colosseum: salute lowered at %.2f s (raised at %.2f, shout to %.2f)"), Clock, RaisedAt, VoicesEnd);
+		}
+	}
 	for (FBout& B : Bouts)
 	{
 		DirectBout(B, Dt);
@@ -7133,8 +7302,19 @@ void AColosseumArena::Tick(float DeltaSeconds)
 				PC && PC->PlayerCameraManager ? *Bl(PC->PlayerCameraManager->GetCameraLocation() + PC->PlayerCameraManager->GetCameraRotation().Vector() * 1000.0) : TEXT("-"));
 		}
 	}
-	// the crowd: excitement dies away over a few seconds; a wave runs round and fades
-	Excitement = FMath::Max(0.1f, Excitement - Dt * Excitement * 0.15f);
+	// the crowd: excitement dies away over a few seconds; a wave runs round and fades. Hushed (the herald has called
+	// the gladiators on, and they salute) it settles to a murmur over a second or two and no wave runs; a hush that
+	// no salute follows ends after a minute and a half
+	if (bHush)
+	{
+		Excitement += (0.12f - Excitement) * (1.0f - FMath::Exp(-Dt / 1.2f));
+		WaveStrength *= FMath::Exp(-Dt / 0.8f);
+		bHush = bSaluteRaised || Clock - HushAt < 90.0f;
+	}
+	if (Clock >= RoarHold)
+	{
+		Excitement = FMath::Max(0.1f, Excitement - Dt * Excitement * 0.15f);
+	}
 	if (WaveStrength > 0.0f)
 	{
 		WaveAngle = FMath::UnwindRadians(WaveAngle + 0.55f * Dt);

@@ -167,7 +167,8 @@
    "statue_height": 30.0,
    "statue_turn": 90.0,
    "statue_pedestal": 0.55,
-   "note": "facing not recorded: square on its base, looking east along the valley towards the Colosseum (choice); statue_pedestal: the arch figure's own pedestal, sunk into the base; figure 30 m with its round plinth (estimate within the 30-35 m usually given), so the sunk pedestal (13.3 m square) stays inside the 13.8 m base"
+   "statue_sink": 0.10,
+   "note": "facing not recorded: square on its base, looking east along the valley towards the Colosseum (choice); statue_pedestal: the arch figure's own pedestal, sunk into the base; statue_sink: metres more, so the pedestal's top stays under the base's top (level with it, it showed and flickered against the marble, flick37); figure 30 m with its round plinth (estimate within the 30-35 m usually given), so the sunk pedestal (13.3 m square) stays inside the 13.8 m base"
   },
   {
    "type": "colossus_base",

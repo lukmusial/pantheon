@@ -9,7 +9,7 @@ motion is the same curve sampled half as often. A tick where the fight's decisio
 its neighbours, so every stretch of the fight keeps ticks of its own key. Run again after tools/record_phys.sh.
 
 It also writes the web's copies of the crowd's seat files (Data/seats.bin, 24-byte records, and Data/crowd_places.bin,
-20-byte records; ue/scripts/crowd_look.py, tools/crowd_places.py): the same bytes, byte k of record i at k * records + i
+24-byte records (20 before 2026-12-22); ue/scripts/crowd_look.py, tools/crowd_places.py): the same bytes, byte k of record i at k * records + i
 (ColosseumCrowd.cpp LoadWebRecords, PLATFORM_WASM). The pak stored the originals uncompressed (1.5 MB): the cooker hands
 them over itself, and UnrealPak left them raw; these copies come from WebData and pack to about 0.6 MB. Run again after
 the crowd is rebuilt. Platforms/Wasm/Config/WasmPakFileRules.ini keeps the originals out of the web's paks.
@@ -86,4 +86,4 @@ def planes(name, stride):
 
 
 planes("seats.bin", 24)
-planes("crowd_places.bin", 20)
+planes("crowd_places.bin", 24 if os.path.getsize(os.path.join(ROOT, "Data", "crowd_places.bin")) % 24 == 0 else 20)   # 24 since 2026-12-22 (lift)

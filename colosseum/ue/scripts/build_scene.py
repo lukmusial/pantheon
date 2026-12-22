@@ -1,8 +1,9 @@
 """The level: materials, meshes and the three maps.
 
-    ue/build.sh [past] [ruin] [shared] [runtime] [statues] [emperor] [sound]        (nothing named: all)
+    ue/build.sh [past] [ruin] [shared] [runtime] [statues] [emperor] [sound] [sailors]   (nothing named: all)
 
 "statues" imports the figures again, "emperor" Hadrian and his guards (emperor.py), "sound" the recordings (sound.py); "past" alone places those already imported.
+"sailors" the velarium's crew (sailors.py): imported, and placed into the past's map as it is unless "past" builds it.
 "crowd" alone builds only the audience's part of "runtime" (card, atlases, near figures and their two materials):
 the full look (crowd_look.py), or with CROWD_LOOK=0 in the environment the old capsule ghosts.
 
@@ -31,10 +32,11 @@ import crowd_look  # noqa: E402
 import sound  # noqa: E402
 import fountain  # noqa: E402
 import clouds  # noqa: E402
+import sailors  # noqa: E402
 import fab_surfaces  # noqa: E402
 
 assets, tools, mel = ml.assets, ml.tools, ml.mel
-WHAT = os.environ.get("COLOSSEUM_BUILD", "").split() or ["runtime", "statues", "emperor", "sound", "past", "ruin", "shared", "invaders"]
+WHAT = os.environ.get("COLOSSEUM_BUILD", "").split() or ["runtime", "statues", "emperor", "sound", "sailors", "past", "ruin", "shared", "invaders"]
 # The audience's look: real figures, filled, lit and coloured (crowd_look.py), unless CROWD_LOOK=0 asks for the old
 # capsule ghosts (crowd_material, near_ghost_material below).
 CROWD_LOOK = os.environ.get("CROWD_LOOK", "C").upper()
@@ -616,7 +618,8 @@ def place_landmarks(actors, rows):
         # its round plinth make up statue_height, standing on the base's top
         foot = size.min.z + d.get("statue_pedestal", 0.0) * 100
         scale = d["statue_height"] * 100 / max(1.0, size.max.z - foot)
-        a = spawn(actors, unreal.StaticMeshActor, name, (x * 100, -y * 100, z * 100 - foot * scale), (0, 0, -yaw))
+        # statue_sink: the pedestal's top under the base's top, not level with it (it flickered against the marble)
+        a = spawn(actors, unreal.StaticMeshActor, name, (x * 100, -y * 100, z * 100 - foot * scale - d.get("statue_sink", 0.0) * 100), (0, 0, -yaw))
         a.set_actor_scale3d(unreal.Vector(scale, scale, scale))
         c = a.get_component_by_class(unreal.StaticMeshComponent)
         c.set_editor_property("mobility", unreal.ComponentMobility.STATIC)
@@ -758,6 +761,7 @@ def state_map(actors, state, mats):
         place_emperor(actors)
         place_torches(actors, manifest.get("torches", []))
         fountain.place_all(actors)          # the desktop app's liquid falls (fountain.py; not in the web build)
+        sailors.place_sailors(actors)       # the velarium's crew on the colonnade's roof (sailors.py)
     place_landmarks(actors, manifest.get("landmarks", []))
     if not unreal.EditorLoadingAndSavingUtils.save_map(world, "/Game/Maps/" + state.capitalize()):
         raise RuntimeError("map not saved")
@@ -880,6 +884,10 @@ def main():
         emperor.emperor_assets()
     if "sound" in WHAT:
         sound.sound_assets()
+    if "sailors" in WHAT:
+        sailors.sailor_assets(import_files)
+        if "past" not in WHAT:
+            sailors.update_past(actors)
     if "past" in WHAT or "ruin" in WHAT:
         mats = stone_materials()
         statue_material()

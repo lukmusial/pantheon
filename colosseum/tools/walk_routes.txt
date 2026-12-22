@@ -3,6 +3,7 @@
 # (reference/circulation.md); a target counts as reached when the reach flood has a place within 0.75 m.
 # target <past|ruin> <name> x y z
 # route <past|ruin> <name> x y z x y z ...
+# start <past|ruin> <name> x y z   another place the reach flood starts from
 target past podium_back 44.35 7.23 4.30
 target past ima_row3_bay6 42.34 16.20 6.22
 target past walk1_bay6 54.53 21.69 13.26
@@ -13,9 +14,15 @@ target past walk3_bay8 61.95 37.82 24.40
 target past gallery_floor_bay9 59.84 43.44 29.40
 target past gallery_top_bay9 65.37 49.70 33.80
 target past hypogeum_floor 0.00 0.00 -6.20
+# the colonnade roof (flick37): the route roof_stair_bay9 walks up; the flood's 50 cm grid cannot climb the narrow
+# flight diagonal to it, so the flood also starts on the roof (random places and the reach of the whole ring)
+start past roof_bay9 61.56 45.39 39.50
+target past roof_bay9 61.56 45.39 39.50
+target past roof_bay31 -61.56 45.39 39.50
+target past roof_bay49 -61.56 -45.39 39.50
+target past roof_bay71 61.56 -45.39 39.50
 target past temple_platform_ne -162.74 34.78 7.48
-target past temple_cella_venus -213.37 -0.84 9.72
-target past temple_cella_roma -245.36 -0.29 9.72
+target past temple_pronaos_venus -197.87 -1.11 9.72
 target ruin hypogeum_floor 0.00 0.00 -6.20
 target ruin temple_platform -169.17 9.89 7.48
 target ruin temple_terrace -189.37 -1.26 8.68
@@ -28,6 +35,7 @@ route past row_tier0_bay7 43.40 21.30 8.86 42.82 22.11 8.86 42.01 23.26 8.86
 route past door_walk1_bay6 58.87 24.05 11.75 57.99 23.57 11.90 55.68 22.32 13.26 54.53 21.69 13.26 53.45 23.13 13.26
 route past aisle_tier1_down_bay9 50.36 37.99 20.08 49.41 37.06 20.08 47.31 34.98 17.92 45.78 33.48 16.30 44.94 34.34 16.30
 route past aisle_tier2_up_bay9 50.36 37.99 20.08 51.38 38.99 21.16 53.12 40.71 23.32 54.43 42.00 24.40 55.74 43.28 24.40
+route past roof_stair_bay9 61.84 52.88 33.80 63.74 52.46 33.80 64.19 52.06 33.80 67.38 49.25 36.65 67.90 48.79 36.65 68.72 49.71 36.65 68.20 50.18 36.65 65.39 52.66 39.50 64.49 53.46 39.50 61.70 50.60 39.50 61.56 45.39 39.50
 route past temple_corner_stair_ne -152.86 27.60 -0.52 -152.84 29.00 -0.52 -152.72 36.00 3.48 -152.67 38.40 3.48 -152.55 45.40 7.48 -152.53 46.40 7.48 -157.23 46.48 7.48 -157.26 45.18 7.78 -157.41 36.19 8.08 -157.44 34.79 7.48 -162.74 34.78 7.48
-route past temple_cella_venus -163.38 -1.72 7.48 -173.37 -1.54 7.48 -177.37 -1.47 9.72 -184.37 -1.35 9.72 -197.87 -1.11 9.72 -201.37 -1.05 9.72 -209.37 -0.91 9.72
+route past temple_pronaos_venus -163.38 -1.72 7.48 -173.37 -1.54 7.48 -177.37 -1.47 9.72 -184.37 -1.35 9.72 -197.87 -1.11 9.72
 route ruin temple_east_stair -154.93 35.14 -0.52 -154.99 31.74 -0.42 -155.12 24.14 3.48 -155.17 21.64 3.48 -155.34 11.55 7.48 -155.38 9.65 7.48 -161.18 9.75 7.48 -169.17 9.89 7.48

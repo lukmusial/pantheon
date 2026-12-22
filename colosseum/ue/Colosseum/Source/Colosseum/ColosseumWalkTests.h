@@ -11,7 +11,7 @@
 //   probe    (only when asked) -ColosseumProbe=<file>: rays "name x y z tx ty tz" (Blender metres) traced against
 //            the state's collision; hits, normals and what was hit go to probe_<state>.txt (for placing things)
 // The same file's "target" lines are places the reach test reports as reached or not (a vomitorium onto each
-// maenianum, the top gallery, the hypogeum's entrances, the temple's cella).
+// maenianum, the top gallery, the hypogeum's entrances, the temple's pronaos).
 // -ColosseumWalkTests=reach,leak,switch,random,route,probe picks some (default all but probe). Report: <folder>/walk_test.txt.
 // -MonumentsFastWaits: each settling wait (after a teleport, a switch) ends once the visitor is at rest
 // (Monuments::FRestCheck: on the floor or flying, under 1 cm/s for 10 frames), the old fixed time staying the upper
@@ -91,6 +91,7 @@ private:
 	bool bRoutesLoaded = false;
 	TArray<FWalkRoute> Routes;
 	TArray<FWalkTarget> Targets;
+	TArray<FWalkTarget> Starts;   // more places the reach flood starts from (walk_routes.txt "start")
 	int32 Waypoint = 0;
 	float BestDist = 0.0f, SinceBest = 0.0f;
 	int32 RoutePassed = 0, RouteFailed = 0;

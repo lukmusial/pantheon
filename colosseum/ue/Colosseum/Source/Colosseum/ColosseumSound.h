@@ -57,13 +57,16 @@ public:
 
 	/** The film's moments, seconds (as tools/film_mix.py: ANNOUNCER_AT, SALUTE_AT). */
 	static constexpr float FilmAnnouncerAt = 20.0f;
-	static constexpr float FilmSaluteAt = 38.0f;
+	static constexpr float FilmSaluteAt = 37.65f;   // (the film's raise is at 37.5 s: "Ave!" as the weapons reach the top)
 
 	/** The walk-through's arrival (AColosseumArrival) gives these cues itself while the games are held: the herald
 	 * (true if he speaks), the eight's salute, and a roar from the wedges of seats nearest Towards (world cm). */
 	bool Announce();
 	void Salute();
+	float SaluteLength() const;   // seconds: the gladiators' shout
+	TArray<float> SaluteWords() const;   // where its words fall, per pair (AColosseumArena::SaluteVoices)
 	void Roar(const FVector& Towards);
+	void SaluteRoar();   // the crowd's answer as the gladiators' salute ends
 	float GetHeraldSeconds() const;
 	bool IsHeraldSpeaking() const;
 	/** The crowd bed as last set: its level (0-1, before the gain) and the share of cheering in it (0 murmur, 1 cheer). */
@@ -190,6 +193,8 @@ private:
 
 	float Level[3] = {0.0f, 0.0f, 0.0f};   // eased loudness of each group
 	float Excite = 0.1f;
+	float Hush = 0.0f;               // the crowd hushed, from the herald's call to the end of the salute (0 to 1)
+	int32 SaluteRoarsHeard = -1;
 	float LastBed = 0.0f;
 	float LastMix = 0.0f;
 	TArray<int32> LastClashes, LastHits;

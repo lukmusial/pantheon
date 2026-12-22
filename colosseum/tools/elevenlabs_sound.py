@@ -43,6 +43,16 @@ HERALD_PHONETIC = ("[declaiming, loud and slow, to a vast crowd] Ow-DEE-teh, Kwe
                    "PAH-ree-ah KWAHT-twor! Poog-NAH-boont OOS-kweh ahd wik-TOH-ree-ahm! [pause] Fah-WEH-teh, KEE-wehs, "
                    "et speck-TAH-teh!")
 SALUTE = "[shouting in unison, fierce] Ah-weh, Im-peh-RAH-tor! Mo-ri-TOO-ree tay sah-LOO-tahnt!"
+# the second recording (2026-12-22: the first sounded meek): the same words, barked as a battle shout, the expressive
+# setting; tools/salute_shout.py makes eight men of them
+SALUTE_HARD = ("[aggressive battle shout, barked, full-chested and raw, a grown soldier roaring at full voice, not theatrical] "
+               "AH-weh! Im-peh-RAH-tor! Mo-ri-TOO-ree tay sah-LOO-tahnt!")
+# (with that long direction and the expressive setting Harry, Adam and Callum said about twice as much as the words,
+# 11 to 14 s; Charlie's take, 8.4 s, is kept. Again for those three: a short direction, the natural setting)
+SALUTE_HARD2 = "[shouting] [angry] AH-weh! Im-peh-RAH-tor! Mo-ri-TOO-ree tay sah-LOO-tahnt!"
+# the third (2026-12-22: the user found it theatrical): the same words as fast, hard, clipped barks, soldiers' chest
+# voices with conviction, nothing drawn out, the natural setting
+SALUTE_BARK = "[shouting] [curt] [fast] AH-weh! Im-peh-RAH-tor! Mo-ri-TOO-ree tay sah-LOO-tahnt!"
 CALLS = {
     "call_habet": "[shouting from a crowd] HAH-bet! Hock HAH-bet!",
     "call_verbera": "[shouting angrily from a crowd] WEHR-beh-rah! WEHR-beh-rah!",
@@ -56,6 +66,12 @@ TAKES = {
     "herald_george_phonetic": ("tts", dict(voice=GEORGE, text=HERALD_PHONETIC)),
     "herald_daniel_phonetic": ("tts", dict(voice=DANIEL, text=HERALD_PHONETIC)),
     **{"salute_" + n: ("tts", dict(voice=v, text=SALUTE)) for n, v in
+       (("harry", HARRY), ("adam", ADAM), ("charlie", CHARLIE), ("callum", CALLUM))},
+    **{"salutehard_" + n: ("tts", dict(voice=v, text=SALUTE_HARD, stability=0.0)) for n, v in
+       (("harry", HARRY), ("adam", ADAM), ("charlie", CHARLIE), ("callum", CALLUM))},
+    **{"salutehard2_" + n: ("tts", dict(voice=v, text=SALUTE_HARD2)) for n, v in
+       (("harry", HARRY), ("adam", ADAM), ("callum", CALLUM))},
+    **{"salutebark_" + n: ("tts", dict(voice=v, text=SALUTE_BARK)) for n, v in
        (("harry", HARRY), ("adam", ADAM), ("charlie", CHARLIE), ("callum", CALLUM))},
     **{f"{c}_{n}": ("tts", dict(voice=v, text=t)) for c, t in CALLS.items() for n, v in
        (("harry", HARRY), ("bill", BILL), ("callum", CALLUM))},
@@ -105,7 +121,7 @@ def make(name, kind, q, key):
     try:
         if kind == "tts":
             audio = post(f"/v1/text-to-speech/{q['voice']}?output_format=mp3_44100_128",
-                         dict(text=q["text"], model_id=TTS_MODEL, voice_settings=dict(stability=0.5)), key)
+                         dict(text=q["text"], model_id=TTS_MODEL, voice_settings=dict(stability=q.get("stability", 0.5))), key)
         else:
             audio = post("/v1/sound-generation?output_format=mp3_44100_128",
                          dict(text=q["text"], duration_seconds=q["seconds"], prompt_influence=0.6,
