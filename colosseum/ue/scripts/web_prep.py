@@ -4,7 +4,7 @@ Only what the Wasm cook reads changes; the Mac app, the editor and the films see
 - statues: the web cook starts at LOD 3 (3,000 of LOD 0's 150,000 triangles; LOD 1, then 2, before; they stand in the
   outer arcades of storeys 2 and 3); r.StaticMesh.StripMinLodDataDuringCooking (Config/DefaultEngine.ini) leaves the LODs below it out of the
   web download. Mac keeps every LOD (its minimum stays 0).
-- near spectators (/Game/Runtime/Crowd/Fig*): the same, LOD 3 (4,400 of 35,000 triangles; LOD 1, then 2, before), and their
+- near spectators (/Game/Runtime/Crowd/Fig*) and the velarium sailors (/Game/Runtime/Sailors/Fig*): the same, LOD 3 (4,400 of 35,000 triangles; LOD 1, then 2, before), and their
   colour maps in TEXTUREGROUP_Project01 (World on the Mac and in the editor, 512 on the web).
 - the emperor, the guards and the gladiators (skeletal): the web cook starts at LOD 1 (r.SkeletalMesh.StripMinLodDataDuringCooking).
 - roughness maps (single-channel, uncompressed G8): moved to the WorldSpecular texture group. The Mac profile caps it at
@@ -185,6 +185,9 @@ def build():
     min_lods("/Game/Statues", int(os.environ.get("COLOSSEUM_WEB_STATUE_MINLOD", "2")))
     # the near spectators (AColosseumCrowd's meshes within 8 m): LOD 2 has a quarter of LOD 0's triangles
     min_lods("/Game/Runtime/Crowd", int(os.environ.get("COLOSSEUM_WEB_NEAR_MINLOD", "3")), "Fig")
+    # the velarium sailors on the colonnade roof (ue/scripts/sailors.py: near-crowd meshes, the same LODs): the same
+    # web start; at LOD 0 their 12 meshes were 13 MB of the web download (web39, 2026-12-22)
+    min_lods("/Game/Runtime/Sailors", int(os.environ.get("COLOSSEUM_WEB_NEAR_MINLOD", "3")), "Fig")
     if os.environ.get("COLOSSEUM_WEB_CROWD_GROUP", "1") != "0":
         crowd_colours()
     skeletal_min_lods(["/Game/Emperor/SK_Hadrian", "/Game/Guards/SK_GuardA", "/Game/Guards/SK_GuardB",

@@ -1269,6 +1269,12 @@ def web_colossus():
 # the cooker still cooked its hard references (GC_MetaFalls alone was 45 MB): the web map copies leave the actors out.
 MAC_ONLY = ("/Game/Fountain/Baked", "/Game/Fountain/Live", "NS_FlipFall", "M_FlipWater", "ET_FlipNear", "FlipMetalFix",
             "GC_MetaFalls", "/NiagaraFluids")
+# The editor's box (bay 20, people37: the editor, the Vestal and a guard, MetaHuman-derived, with strand grooms and 4k
+# maps) is Mac-only as well: the web draws no strands, its eye and mouth materials are not cooked for the web, and the
+# figures have no web copies (FIGS above). Its figure, groom and seat actors are left out of the web maps (web39,
+# 2026-12-22), so /Game/Box20 is not cooked; COLOSSEUM_WEB_BOX20=1 keeps them.
+if os.environ.get("COLOSSEUM_WEB_BOX20", "0") != "1":
+    MAC_ONLY += ("/Game/Box20/",)
 
 
 def mac_only_refs(a):
@@ -1276,7 +1282,7 @@ def mac_only_refs(a):
     why = ["class " + a.get_class().get_name()] if a.get_class().get_name() == "ColosseumDesktopWater" else []
     for c in a.get_components_by_class(unreal.ActorComponent):
         objs = []
-        for prop in ("geometry_cache", "asset", "static_mesh", "skeletal_mesh_asset"):
+        for prop in ("geometry_cache", "asset", "static_mesh", "skeletal_mesh_asset", "groom_asset", "binding_asset"):
             try:
                 v = c.get_editor_property(prop)
             except Exception:
@@ -1624,7 +1630,7 @@ def convert(state):
         raise RuntimeError("could not copy %s to %s" % (src_map, web_map))
     world = unreal.EditorLoadingAndSavingUtils.load_map(web_map)
     log("%s: %d components given back their Mac collision switch" % (web_map, restore_collision(switches)))
-    log("%s: %d actors with Mac-only fountain content left out" % (web_map, drop_mac_only(web_map)))
+    log("%s: %d actors with Mac-only content (fountain, box 20) left out" % (web_map, drop_mac_only(web_map)))
     no_far_shadows(web_map)
     if state == "Past" and os.environ.get("COLOSSEUM_WEB_FOUNTAIN", "1") == "1":
         import sys
