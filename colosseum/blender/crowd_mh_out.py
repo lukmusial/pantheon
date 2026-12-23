@@ -249,6 +249,8 @@ def lbs(p, idx, wts, T):
 
 
 HEMI = None
+CYCLE_FIELDS = 4       # a working loop's offset fields (UV sets 1-6; blender/sailors.py)
+CYCLE_HARMONICS = 5    # and the Fourier terms of their weights over the phase (ue/scripts/sailors.py M_Sailor)
 RISE_REACH = 0.12      # metres: how far round a cloth point the body's weights are taken for the rise
 
 
@@ -461,6 +463,10 @@ def export(fig, n, state, want_preview):
     # each point's move there, in this frame, and its turn half way (for the normals)
     turn = np.array(Matrix.Rotation(math.radians(90.0), 3, "Z"))
     rise = []
+    # a working loop (blender/sailors.py: fig["cycle"], the bones' world matrices at each phase): its poses against this
+    # one, each point's move there written below as c<k>, and after the join reduced to the four offset fields
+    # (CYCLE_FIELDS) the material plays
+    loop = [(np.stack([m[b] for b in bones]) @ inv).astype(np.float32) for m in fig.get("cycle") or []]
     floor_z = float(fig["sole_z"]) - 0.002        # the soles, in the world (both states' stand at the same height in the frame)
     for share, (mats, at) in sorted((fig.get("rise") or {}).items(), key=lambda kv: abs(kv[0] - (0.0 if seated or state == 0 else 1.0))):
         rise.append(((np.stack([mats[b] for b in bones]) @ inv).astype(np.float32), np.array(at, np.float32), np.array(origin, np.float32)))
@@ -487,6 +493,25 @@ def export(fig, n, state, want_preview):
         # nothing goes under the step the feet stand on
         for x in r:
             x[:, 2] = np.maximum(p[:, 2] + x[:, 2], np.minimum(p[:, 2], floor_z)) - p[:, 2]
+        # the loop moves the dress with the body under it, the forearms and hands left out: with the nearest point's
+        # weights the tunic by the forearms held to the waist (haul_pull) went out with them on the reach
+        lidx, lwts = idx, wts
+        if loop and kind in ("garment", "outer"):
+            if "loop_kd" not in fig:
+                fore = np.array([any(k in b for k in ("lowerarm", "hand", "index", "middle", "ring", "pinky", "thumb")) for b in bones])
+                firm_l = np.where(~fore[bidx[:, 0]])[0]
+                kl = KDTree(len(firm_l))
+                for j, i in enumerate(firm_l):
+                    kl.insert(bp[i], j)
+                kl.balance()
+                fig["loop_kd"] = (kl, firm_l)
+            kl, firm_l = fig["loop_kd"]
+            near = firm_l[np.array([kl.find(v)[1] for v in p], np.int64)]
+            lidx, lwts = bidx[near], bwts[near]
+        for k, T in enumerate(loop):
+            x = (lbs(p, lidx, lwts, T) - p) @ F[:3, :3].T
+            a = o.data.attributes.new("c%d" % k, "FLOAT_VECTOR", "POINT")
+            a.data.foreach_set("vector", np.ascontiguousarray(x, np.float32).ravel())
         o.data.transform(frame)
         d = [x @ F[:3, :3].T for x in d] + [x @ F[:3, :3].T for x in r]
         for k, x in enumerate(d):
@@ -576,7 +601,9 @@ def export(fig, n, state, want_preview):
     clothy = kind >= 3
     e = edges[clothy[edges[:, 0]] & clothy[edges[:, 1]]]
     deg = np.bincount(e.ravel(), minlength=nv).astype(np.float32)[:, None]
-    for dd in (d1, d2) + ((dq, dm) if rising else ()):
+    looped = "c0" in me.attributes
+    loop_d = [vectors("c%d" % k) for k in range(len(fig.get("cycle") or []))] if looped else []
+    for dd in (d1, d2) + ((dq, dm) if rising else ()) + tuple(loop_d):
         for _ in range(10):
             acc = np.zeros_like(dd)
             np.add.at(acc, e[:, 0], dd[e[:, 1]])
@@ -606,6 +633,39 @@ def export(fig, n, state, want_preview):
     vert = np.empty(len(me.loops), np.int32)
     me.loops.foreach_get("vertex_index", vert)
     sets = [(d1[:, 0], d1[:, 1]), (d1[:, 2], d2[:, 0]), (d2[:, 1], d2[:, 2])]
+    if looped:
+        # the working loop (blender/sailors.py; ue/scripts/sailors.py M_Sailor): its frames' moves reduced to
+        # CYCLE_FIELDS offset fields (a singular value decomposition: the fields that carry most of the moves), each
+        # field's weight over the phase as a Fourier series of CYCLE_HARMONICS; the fields go into UV sets 1-6 in
+        # place of the audience's sway (the sailors do not sway)
+        X = np.stack([x.ravel() for x in loop_d]).astype(np.float64)
+        U, S, Vt = np.linalg.svd(X, full_matrices=False)
+        K = CYCLE_FIELDS
+        fields = [(Vt[k] * S[k]).reshape(-1, 3).astype(np.float32) for k in range(K)]
+        weights = U[:, :K]
+        nfr = len(loop_d)
+        w = 2.0 * np.pi * np.arange(nfr) / nfr
+        coef = [weights.mean(0)]
+        for h in range(1, CYCLE_HARMONICS + 1):
+            coef += [2.0 / nfr * (weights * np.cos(h * w)[:, None]).sum(0), 2.0 / nfr * (weights * np.sin(h * w)[:, None]).sum(0)]
+        coef = np.array(coef)
+        back = np.tile(coef[0], (nfr, 1))
+        for h in range(1, CYCLE_HARMONICS + 1):
+            back += np.cos(h * w)[:, None] * coef[2 * h - 1] + np.sin(h * w)[:, None] * coef[2 * h]
+        rebuilt = back @ np.stack([f.ravel() for f in fields])
+        err = np.linalg.norm((rebuilt - X).reshape(nfr, -1, 3), axis=2)
+        err_fields = np.linalg.norm((weights @ np.stack([f.ravel() for f in fields]) - X).reshape(nfr, -1, 3), axis=2)
+        print("loop: the fields alone %.4f m at most, %.5f mean" % (err_fields.max(), err_fields.mean()))
+        move = np.linalg.norm(X.reshape(nfr, -1, 3), axis=2)
+        fig["cycle_fit"] = dict(coef=coef, error=dict(move_max=round(float(move.max()), 4), error_max=round(float(err.max()), 4),
+                                                      error_p99=round(float(np.percentile(err, 99)), 4), error_mean=round(float(err.mean()), 5),
+                                                      energy=round(float((S[:K] ** 2).sum() / (S ** 2).sum()), 5)))
+        print("loop: %d frames, %d fields (%.4f of the energy): move up to %.3f m, error %.4f m at most, %.4f p99, %.5f mean" % (
+            nfr, K, fig["cycle_fit"]["error"]["energy"], move.max(), err.max(), np.percentile(err, 99), err.mean()))
+        a = np.concatenate(fields, 1)
+        sets = [(a[:, k], a[:, k + 1]) for k in range(0, K * 3, 2)]
+        if rising:
+            raise RuntimeError("a figure with both a working loop and a rise: they share the UV sets")
     if rising:
         # the rise into UV sets 4-7: the move a quarter (q) and half (m) of the way to the other state, and the corners'
         # normals half way, octahedral (ue/scripts/crowd_look.py: RISE_HLSL)
@@ -623,7 +683,7 @@ def export(fig, n, state, want_preview):
         me.uv_layers.new(name="Move%d" % (k + 1)).data.foreach_set("uv", np.stack((a[vert], 1.0 - b[vert]), 1).astype(np.float32).ravel())
     if rising:
         me.uv_layers.new(name="Move7").data.foreach_set("uv", np.stack((sets_loop[0], 1.0 - sets_loop[1]), 1).astype(np.float32).ravel())
-    for a in ("d1", "d2", "d3", "d4", "m0", "m1", "m2", "kind", "stripe"):
+    for a in ("d1", "d2", "d3", "d4", "m0", "m1", "m2", "kind", "stripe") + tuple("c%d" % k for k in range(len(loop_d))):
         if a in me.attributes:
             me.attributes.remove(me.attributes[a])
     uv = np.empty(len(me.loops) * 2, np.float32)

@@ -40,6 +40,9 @@ import numpy as np
 from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import seat_contact as SC                                   # noqa: E402
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = os.path.join(ROOT, "assets", "emperor")
 GROOM_SCALE = 100.0       # the grooms' Alembic files are in centimetres (ue/scripts/emperor.py imports them unscaled)
@@ -1700,10 +1703,11 @@ def reshape_body(body, arm, fbx, clothes, others):
     remove([src, sarm])
 
 
-def bake_idle(arm, idle_fbx, out, rest_pelvis, reach=None):
-    """the idle loop of idle_fbx on arm: every bone turned as in the idle (world rotations: arm's bones point as the
-    idle's skeleton's at rest), the pelvis moved by the idle's offsets from rest_pelvis (the idle skeleton's rest
-    position of it), baked to an animation FBX"""
+def idle_setup(arm, idle_fbx, rest_pelvis, reach=None, held=()):
+    """arm posed by the idle loop of idle_fbx: every bone turned as in the idle (world rotations: arm's bones point
+    as the idle's skeleton's at rest), the pelvis moved by the idle's offsets from rest_pelvis (the idle skeleton's
+    rest position of it); the arms reaching (reach) or held (held: sides) left to the IK; a held arm's hand, fingers
+    and forearm twists too. Returns (idle armature, its parent, first frame, last frame)."""
     objs = import_fbx(idle_fbx)
     iarm = armature_of(objs)
     remove([o for o in objs if o.type == "MESH"])
@@ -1719,50 +1723,85 @@ def bake_idle(arm, idle_fbx, out, rest_pelvis, reach=None):
     while top.parent:
         top = top.parent
     top.parent = shift
+    sides = set(held) | {h.rsplit("_", 1)[1] for h in (reach or {})}
+    ik_bones = {"%sarm_%s" % (k, s) for s in sides for k in ("upper", "lower")}
+    held_bones = set()
+    for s in held:
+        held_bones |= SC.subtree(arm, "hand_" + s) | {"lowerarm_twist_0%d_%s" % (k, s) for k in (1, 2)}
     for pb in arm.pose.bones:
         for c in list(pb.constraints):
             pb.constraints.remove(c)
         pb.matrix_basis = Matrix()
-        if pb.name not in iarm.pose.bones:
-            continue
-        if reach and pb.name in {"%sarm_%s" % (k, h.rsplit("_", 1)[1]) for h in reach for k in ("upper", "lower")}:
-            continue                                # the IK alone turns the arm that reaches its rest
+        if pb.name not in iarm.pose.bones or pb.name in ik_bones or pb.name in held_bones:
+            continue                                # the IK alone turns the arm that reaches; held hands are set
         c = pb.constraints.new("COPY_ROTATION")
         c.target, c.subtarget = iarm, pb.name
-        if reach and below_arm(pb, reach):          # the hands follow their lower arms (the idle's turn of them)
+        if sides and below_arm(pb, {"hand_" + s: None for s in sides}):      # the hands follow their lower arms
             c.owner_space = c.target_space = "LOCAL"
         if pb.name == "pelvis":
             c2 = pb.constraints.new("COPY_LOCATION")
             c2.target, c2.subtarget, c2.use_offset = iarm, pb.name, False
     sc = bpy.context.scene
     sc.frame_start, sc.frame_end = f0, f1
-    goals = []
-    if reach:                                       # each reaching arm set once, by two-bone IK, then held
+    sc.frame_set(f0)
+    return iarm, shift, f0, f1
+
+
+def idle_teardown(arm, iarm, shift):
+    """arm back at rest: constraints, keys and the idle's skeleton gone"""
+    for pb in arm.pose.bones:
+        for c in list(pb.constraints):
+            pb.constraints.remove(c)
+        pb.matrix_basis = Matrix()
+    if arm.animation_data:
+        arm.animation_data_clear()
+    remove([iarm])
+    bpy.data.objects.remove(shift)
+    bpy.context.view_layer.update()
+
+
+def bake_idle(arm, idle_fbx, out, rest_pelvis, reach=None, hold=None):
+    """the idle loop of idle_fbx on arm (idle_setup), baked to an animation FBX. reach: {hand bone: wrist}, each arm
+    set once by two-bone IK, then held; hold: {side: (wrist, hand turn, finger poses, elbow hint)} from
+    seated_contact, the hand put back there every frame (IK for the arm, the hand's world turn, its forearm's
+    twists sharing the turn), so it stays where it rests while the body breathes"""
+    hold = hold or {}
+    iarm, shift, f0, f1 = idle_setup(arm, idle_fbx, rest_pelvis, reach=None if hold else reach, held=tuple(hold))
+    sc = bpy.context.scene
+    if reach and not hold:                          # each reaching arm set once, by two-bone IK, then held
         sc.frame_set(f0)
         for bone, at in reach.items():
             side = bone.rsplit("_", 1)[1]
-            up, lo, hand = (arm.pose.bones["%s_%s" % (k, side)] for k in ("upperarm", "lowerarm", "hand"))
-            mw = arm.matrix_world
-            S, E0, W0 = (mw @ b.head for b in (up, lo, hand))
-            T = mw @ Vector(at)
-            L1, L2 = (E0 - S).length, (W0 - E0).length
-            d = min((T - S).length, L1 + L2 - 1e-4)
-            u = (T - S).normalized()
-            a = (L1 * L1 - L2 * L2 + d * d) / (2 * d)
-            hgt = math.sqrt(max(0.0, L1 * L1 - a * a))
             hint = Vector((0.7 if side == "l" else -0.7, 0.5, -0.25))          # the elbow out and back
-            v = (hint - u * hint.dot(u)).normalized()
-            E = S + u * a + v * hgt
-            r1 = (E0 - S).rotation_difference(E - S).to_matrix().to_4x4()
-            m_up = Matrix.Translation(S) @ r1 @ Matrix.Translation(-S) @ (mw @ up.matrix)
-            up.matrix = mw.inverted() @ m_up
-            bpy.context.view_layer.update()
-            E1, W1 = mw @ lo.head, mw @ hand.head
-            r2 = (W1 - E1).rotation_difference(T - E1).to_matrix().to_4x4()
-            lo.matrix = mw.inverted() @ (Matrix.Translation(E1) @ r2 @ Matrix.Translation(-E1) @ (mw @ lo.matrix))
-            bpy.context.view_layer.update()
-            log("reach %s: wrist %s for %s (shoulder %s)" % (bone, tuple(round(x, 3) for x in mw @ hand.head), at,
-                                                          tuple(round(x, 3) for x in S)))
+            SC.two_bone(arm, side, arm.matrix_world @ Vector(at), hint)
+            log("reach %s: wrist %s for %s" % (bone, tuple(round(x, 3) for x in arm.matrix_world @ arm.pose.bones[bone].head), at))
+    if hold:
+        meshes = [o for o in arm.children if o.type == "MESH"]
+        for o in meshes:                            # the meshes need not follow while the arms are keyed
+            for m in o.modifiers:
+                if m.type == "ARMATURE":
+                    m.show_viewport = False
+        hands = {s: SC.Hand(arm, None, s, []) for s in hold}
+        rest_rel = {s: SC.rest_relation(arm, s) for s in hold}
+        worst = 0.0
+        for f in range(f0, f1 + 1):
+            sc.frame_set(f)
+            for s, (W, Rw, fingers, hint) in hold.items():
+                for n, mb in fingers.items():
+                    arm.pose.bones[n].matrix_basis = mb
+                hands[s].hold(W, Rw, hint, rest_rel[s])
+                hb = arm.pose.bones["hand_" + s]
+                worst = max(worst, ((arm.matrix_world @ hb.head) - W).length)
+                for n in ["upperarm_" + s, "lowerarm_" + s, "hand_" + s] + [t.name for t in hands[s].twists] + \
+                        (list(fingers) if f in (f0, f1) else []):
+                    pb = arm.pose.bones[n]
+                    for path in ("location", "rotation_quaternion", "scale"):
+                        pb.keyframe_insert(path, frame=f)
+        log("held hands %s: wrists within %.2f mm of their rests over frames %d..%d" % (sorted(hold), worst * 1000, f0, f1))
+        for o in meshes:
+            for m in o.modifiers:
+                if m.type == "ARMATURE":
+                    m.show_viewport = True
     bpy.ops.object.select_all(action="DESELECT")
     arm.select_set(True)
     bpy.context.view_layer.objects.active = arm
@@ -1770,11 +1809,7 @@ def bake_idle(arm, idle_fbx, out, rest_pelvis, reach=None):
                              bake_anim_use_all_bones=True, bake_anim_use_nla_strips=False, bake_anim_use_all_actions=False,
                              bake_anim_force_startend_keying=True, bake_anim_step=1.0, bake_anim_simplify_factor=0.0,
                              use_armature_deform_only=False)
-    for pb in arm.pose.bones:
-        for c in list(pb.constraints):
-            pb.constraints.remove(c)
-    remove([iarm] + goals)
-    bpy.data.objects.remove(shift)
+    idle_teardown(arm, iarm, shift)
     log("wrote %s (frames %d..%d at %d fps)" % (out, f0, f1, sc.render.fps))
 
 
@@ -1886,6 +1921,14 @@ def settle_cloth(co, tris, pin, colliders, thick=None, frames=30, stitch=None):
     return out
 
 
+# the Vestal's head: her hairline over the middle of the forehead (from the top of the eyes), the infula's middle cord
+# bound round the head over the hair a little behind it, its distance off the skin (over the hair), and the top of the
+# veil's opening, over the fillet; the hair shows between the hairline and the fillet and at the temples
+HAIRLINE = 0.062
+INFULA_Z, INFULA_OFF = 0.085, 0.013
+VEIL_TOP = 0.113
+
+
 def vestal_headdress(name, arm, face, body, clothes):
     """The Vestal's insignia (reference/sources.md): the suffibulum, a white veil over the head and shoulders, open
     for the face and pinned under the chin; under its front edge the infula, a woollen fillet of white and red bound
@@ -1973,8 +2016,8 @@ def vestal_headdress(name, arm, face, body, clothes):
         co = smooth(over_all(co, 0.010), tris, 4, lam=0.5)
     co = over_all(co, 0.010)
 
-    z_top = hd.eye_top + 0.085                            # the opening: from over the fillet (its top cord at
-                                                            # eye_top + 0.071) to the chin, so the fillet shows
+    z_top = hd.eye_top + VEIL_TOP                         # the opening: from over the fillet (its top cord at
+                                                            # INFULA_Z + 0.014) to the chin, so the fillet shows
     zc, zh = (z_top + chin) / 2, (z_top - chin) / 2
 
     def field(i, p):
@@ -2016,11 +2059,11 @@ def vestal_headdress(name, arm, face, body, clothes):
     inf = []
     for j in range(41):
         phi = math.radians(-95 + 190 * j / 40)
-        z = hd.eye_top + 0.050 + 0.012 * (1 - math.cos(phi)) / 2
+        z = hd.eye_top + INFULA_Z + 0.012 * (1 - math.cos(phi)) / 2
         dvec = Vector((math.sin(phi), -math.cos(phi), 0))
         loc, nrm = hd.cast(Vector((c.x, c.y, z)) + dvec * 0.4, -dvec)
         if loc is not None:
-            inf.append(loc + dvec * 0.011)
+            inf.append(loc + dvec * INFULA_OFF)
     # the opening's sides drawn in to frame the face, 1.6 cm off the cheeks, as a veil pinned under the chin falls
     # (the shell above stands off them, as it is closed over the ears); the cloth near them follows, fading over 4 cm
     from mathutils import kdtree
@@ -2168,10 +2211,10 @@ def vestal_headdress(name, arm, face, body, clothes):
         pts = []
         for j in range(41):
             phi = math.radians(-95 + 190 * j / 40)               # the front; the veil covers the rest
-            z = hd.eye_top + 0.050 + dz + 0.012 * (1 - math.cos(phi)) / 2
+            z = hd.eye_top + INFULA_Z + dz + 0.012 * (1 - math.cos(phi)) / 2
             dvec = Vector((math.sin(phi), -math.cos(phi), 0))
             loc, nrm = hd.cast(Vector((c.x, c.y, z)) + dvec * 0.4, -dvec)
-            pts.append(tuple((loc if loc is not None else Vector((c.x, c.y, z)) + dvec * 0.09) + dvec * 0.011))
+            pts.append(tuple((loc if loc is not None else Vector((c.x, c.y, z)) + dvec * 0.09) + dvec * INFULA_OFF))
         tco, tf = tube(pts, 0.0050, closed=False, sides=8)
         parts.append(piece("%s_Infula%+d" % (name, int(dz * 1000)), mat, tco, tf, arm, {i: {"head": 1.0} for i in range(len(tco))}))
     # the vittae: two ribbons from the fillet behind the ears down over the veil to the shoulders
@@ -2193,6 +2236,165 @@ def vestal_headdress(name, arm, face, body, clothes):
                            {i: drape_w(p) for i, p in enumerate(rco)}, thick=0.0015))
     log("%s: veil of %d vertices, infula and vittae" % (name, len(co)))
     return parts
+
+
+def vestal_hair(name, face, covers, out, seed=11):
+    """The Vestal's own hair where the veil and the fillet leave it showing (reference/sources.md): parted in the
+    middle and waved to either side over the temples, then back under the veil behind the ears, where the six braids
+    of the seni crines are bound up (all under the veil). Strands rooted on the scalp from the hairline back, lying
+    on it in layers 0.4-4.5 mm deep, their waves in step across the head (the phase runs with the distance from the
+    parting), each point kept 1.5 mm inside whatever covers it (the veil, the infula's cords: rays out along the
+    scalp's normal) and stopped 3 cm after it goes under the veil. <name>_Hair.abc in out; and the scalp under the
+    hair tinted hair-brown in the head's base colour, so no skin shows between the strands."""
+    rng = np.random.default_rng(seed)
+    hd = Head(face, None)
+    c = hd.centre
+    trees = [object_tree(o) for o in covers]
+    skin = hd.tree
+
+    def hairline(phi):
+        """the hairline's height (z) at azimuth phi (deg, 0 in front): across the forehead, down at the temples in
+        front of the ears, low behind them"""
+        a = abs(phi)
+        front = hd.eye_top + HAIRLINE + 0.006 * (a / 35.0) ** 2
+        temple = hd.ear_top - 0.004
+        if a <= 35:
+            return front
+        if a <= 78:
+            return front + (temple - front) * smoothstep(35, 78, a)
+        return temple + (hd.ear_bottom - 0.035 - temple) * smoothstep(78, 100, a)
+
+    def scalp_at(phi, z):
+        d = Vector((math.sin(math.radians(phi)), -math.cos(math.radians(phi)), 0))
+        loc, nrm = hd.cast(Vector((c.x, c.y, z)) + d * 0.4, -d)
+        return loc
+
+    def onto(p):
+        loc, nrm, _, _ = skin.find_nearest(Vector(p))
+        return loc, nrm
+
+    def cover_gap(p, n):
+        best = 0.05
+        for t in trees:
+            loc, _, _, d = t.ray_cast(Vector(p) + Vector(n) * 0.0002, Vector(n), 0.05)
+            if loc is not None:
+                best = min(best, d)
+        return best
+
+    # roots: over the scalp from the hairline to 5 cm above it (dense near the hairline), front and sides
+    roots = []
+    for phi in np.arange(-108.0, 108.0, 0.55):
+        z0 = hairline(phi)
+        for k in range(int(4 + 26 * smoothstep(100, 30, abs(phi)))):
+            dz = 0.05 * (rng.random() ** 1.6)
+            ph = phi + rng.uniform(-0.3, 0.3)
+            loc = scalp_at(ph, z0 + dz + 0.0015)
+            if loc is not None and loc.z < hd.top - 0.01:
+                roots.append((loc, ph))
+    ear_back = {s: Vector((c.x + s * 0.070, hd.ear_y + 0.040, hd.ear_bottom - 0.010)) for s in (-1, 1)}
+    lam, amp = 0.022, 0.0028
+    strands = []
+    for root, ph in roots:
+        side = 1 if root.x > c.x else -1
+        if abs(root.x - c.x) < 0.002:
+            side = 1 if rng.random() < 0.5 else -1
+        hmax = rng.uniform(0.0015, 0.0045)
+        L = rng.uniform(0.10, 0.16)
+        s0 = abs(math.radians(ph)) * 0.085                 # distance from the parting: the waves' phase
+        jit = rng.uniform(-0.3, 0.3)
+        p, s, covered, pts = Vector(root), 0.0, 0.0, []
+        prev_dir = None
+        while s < L:
+            loc, nrm = onto(p)
+            t_dir = ear_back[side] - loc
+            t_dir = (t_dir - nrm * t_dir.dot(nrm))
+            if t_dir.length < 1e-5:
+                break
+            t_dir.normalize()
+            if prev_dir is not None:                      # strands turn gently
+                t_dir = (prev_dir * 0.6 + t_dir * 0.4).normalized()
+            prev_dir = t_dir
+            lat = nrm.cross(t_dir).normalized()
+            ph_w = 2 * math.pi * (s + s0) / lam + jit
+            h = 0.0004 + (hmax - 0.0004) * smoothstep(0.0, 0.012, s) + 0.0007 * math.sin(ph_w) * smoothstep(0.0, 0.01, s)
+            gap = cover_gap(loc, nrm)
+            if gap < 0.05:
+                covered += 0.003
+                h = min(h, max(0.0003, gap - 0.0015)) if gap > 0.0018 else gap * 0.5
+            q = loc + nrm * h + lat * (amp * math.sin(ph_w) * smoothstep(0.0, 0.015, s))
+            pts.append(tuple(q))
+            if covered > 0.03:
+                break
+            p = loc + t_dir * 0.003
+            s += 0.003
+        if len(pts) >= 4:
+            strands.append(pts)
+    # every point inside the covers and over the skin, checked
+    outside = 0
+    for st in strands:
+        for q in st:
+            loc, nrm = onto(q)
+            if (Vector(q) - loc).dot(nrm) < 0.0001:
+                outside += 1
+            for t in trees:
+                hit = t.ray_cast(Vector(q), nrm, 0.0015)
+                if hit[0] is not None:
+                    outside += 1
+                    break
+    log("%s: hair of %d strands, %d points; %d points under the skin or within 1.5 mm of a cover" % (
+        name, len(strands), sum(len(x) for x in strands), outside))
+    export_curves(write_curves(name + "_Hair", strands, (0.00004, 0.000015)), os.path.join(out, "%s_Hair.abc" % name))
+    # the scalp under the hair, hair-brown in the base colour (soft over 4 mm at the hairline)
+    src, dst = textures_src("T_%s_Head_BC.png" % name)
+    me = face.data
+    uv = me.uv_layers[0].data
+    m = face.matrix_world
+    res = 1024
+    mask = np.zeros((res, res), np.float32)
+    skin_mats = [i for i, sl in enumerate(face.material_slots) if sl.material and sl.material.name.startswith(("Skin_Head", "head_shader"))]
+    dens = {}
+    for v in me.vertices:
+        p = m @ v.co
+        phi = math.degrees(math.atan2(p.x - c.x, -(p.y - c.y)))
+        dens[v.index] = smoothstep(-0.002, 0.004, p.z - hairline(phi)) if abs(phi) < 110 else 0.0
+    for poly in me.polygons:
+        if poly.material_index not in skin_mats:
+            continue
+        vs, ls = list(poly.vertices), list(poly.loop_indices)
+        d = [dens[v] for v in vs]
+        if max(d) <= 0:
+            continue
+        uvs = np.array([uv[l].uv for l in ls]) * res
+        for i in range(1, len(vs) - 1):
+            tri = uvs[[0, i, i + 1]]
+            dd = np.array([d[0], d[i], d[i + 1]])
+            x0, y0 = np.floor(tri.min(axis=0)).astype(int)
+            x1, y1 = np.ceil(tri.max(axis=0)).astype(int)
+            xs, ys = np.meshgrid(np.arange(max(0, x0), min(res, x1 + 1)) + 0.5, np.arange(max(0, y0), min(res, y1 + 1)) + 0.5)
+            (ax_, ay), (bx, by), (cx, cy) = tri
+            den = (by - cy) * (ax_ - cx) + (cx - bx) * (ay - cy)
+            if abs(den) < 1e-12:
+                continue
+            w0 = ((by - cy) * (xs - cx) + (cx - bx) * (ys - cy)) / den
+            w1 = ((cy - ay) * (xs - cx) + (ax_ - cx) * (ys - cy)) / den
+            w2 = 1 - w0 - w1
+            inside = (w0 >= -0.01) & (w1 >= -0.01) & (w2 >= -0.01)
+            val = w0 * dd[0] + w1 * dd[1] + w2 * dd[2]
+            sub = mask[max(0, y0):min(res, y1 + 1), max(0, x0):min(res, x1 + 1)]
+            sub[inside] = np.maximum(sub[inside], val[inside])
+    img = bpy.data.images.load(src)
+    W, H = img.size
+    px = np.empty(W * H * img.channels, np.float32)
+    img.pixels.foreach_get(px)
+    px = px.reshape(H, W, img.channels)
+    up = np.kron(mask, np.ones((H // res, W // res), np.float32))[..., None] * 0.85
+    hair = np.array([0.20, 0.13, 0.085], np.float32)              # a mid brown, linear (melanin 0.55, a little red)
+    px[..., :3] = px[..., :3] * (1 - up) + hair * up
+    img.pixels.foreach_set(px.ravel())
+    img.filepath_raw = dst
+    img.file_format = "PNG"
+    img.save()
+    log("%s: scalp under the hair tinted, %.1f%% of the head texture" % (name, 100 * float((up > 0.05).mean())))
 
 
 def load_px(path, raw=False):
@@ -2242,9 +2444,218 @@ def figure_textures(name, mh):
 
 # where the seated figures' wrists rest (the hand bone's head, the figure's own metres, facing -Y; its right side is -X):
 # the editor's on the guest chair's arms (build_colosseum Throne_<bay>: its arms 0.32-0.42 bay units out, at box 20's
-# depth 0.17-0.23 m, their tops 0.70 m over the box floor; he sits 0.018 m above it), the Vestal's in her lap
+# depth 0.17-0.23 m, their tops 0.70 m over the box floor; he sits 0.018 m above it), the Vestal's in her lap. Only a
+# first reach: seated_contact then rests the hands on what they touch (seat_contact.rest_hand)
 SEATED_HANDS = {"Editor": {"hand_r": (-0.20, -0.20, 0.71), "hand_l": (0.20, -0.20, 0.71)},
                 "Vestal": {"hand_r": (-0.07, -0.25, 0.655), "hand_l": (0.07, -0.25, 0.655)}}
+# the editor's chair is the architecture's Throne_20 (build_colosseum imperial_box), its seat 0.42 m over the box floor;
+# he sits 14 cm forward of its middle (ue/scripts/emperor.py BOX20_FIGURES), so the seat's front edge is behind his
+# knees: at the middle its thick slab cut 5 cm into his calves
+CHAIR_FBX = os.path.join(ROOT, "assets", "architecture", "fbx", "past", "Past_Throne_20.fbx")
+EDITOR_AT = (0.0, 26.515, 4.818)
+# the garments settled again on the posed figure, where they meet the hands, the seat and the posed arms
+SETTLED = ("Toga", "Tunic", "TunicLong", "TunicNeck", "TunicNeckTop")
+
+
+def seat_solids(name):
+    """the seat a seated figure rests on, in the figure's frame: (points, polygons)"""
+    if name == "Editor":
+        path, off = CHAIR_FBX, -Vector(EDITOR_AT)
+    else:
+        path, off = os.path.join(BOX20, "SM_VestalSeat.fbx"), Vector()
+    objs = import_fbx(path)
+    co, polys = [], []
+    for o in objs:
+        if o.type == "MESH":
+            base, m = len(co), o.matrix_world
+            co += [tuple(m @ v.co + off) for v in o.data.vertices]
+            polys += [tuple(base + i for i in p.vertices) for p in o.data.polygons]
+    remove(objs)
+    return np.array(co), polys
+
+
+def seated_contact(name, arm, parts, rest_pelvis):
+    """the seated figure's hands at rest on what they touch and its clothes settled round them (seat_contact.py), in
+    the pose of the idle's first frame: the editor's palms on his chair's arm rails, the fingers over their front
+    ends; the Vestal's on her lap, pressing a little into the palla, which the cloth solver settles under and round
+    them. Every
+    garment is settled again where it meets the hands, the seat or the posed arms, and carried back to the rest pose.
+    The body was cut away under the clothes in the first export: cloth is lifted out of the arms and hands only
+    (closed), and settled without gravity. Returns the hands' holds for bake_idle."""
+    body, face = parts["Body"], parts["AFace"]
+    idle = os.path.join(SRC, "hadrian", "A_Hadrian_Idle.fbx")
+    iarm, shift, f0, f1 = idle_setup(arm, idle, rest_pelvis, held=("l", "r"))
+    # (the long hem, hanging between the knees under the toga, only put back under it: its top edge, hidden, is too
+    # ragged to simulate)
+    garments = [o for o in arm.children if o.type == "MESH" and o.name.split("_", 1)[-1] in SETTLED]
+    hem = [o for o in garments if o.name.endswith("_TunicLong")]
+    meshes = [o for o in arm.children if o.type == "MESH"]
+    dom = SC.dominant(body)
+    arm_bones = SC.subtree(arm, "clavicle_l") | SC.subtree(arm, "clavicle_r")
+    limb_bones = arm_bones - {"clavicle_l", "clavicle_r"}
+    core = set(i for i, g in enumerate(dom) if g not in arm_bones)
+    cpolys = SC.polys_of(body)
+    core_polys = [p for p in cpolys if all(v in core for v in p)]
+    limb_polys = [p for p in cpolys if all(dom[v] in limb_bones for v in p)]     # the arms and hands: closed
+    skin_mats = [i for i, sl in enumerate(face.material_slots) if sl.material and sl.material.name.startswith(("Skin_Head", "head_shader"))]
+    face_polys = SC.polys_of(face, skin_mats)
+    solids = [seat_solids(name)]
+    solid_trees = [SC.tree_of(c, p) for c, p in solids]
+    for side in ("l", "r"):                         # the arms brought near first
+        SC.two_bone(arm, side, Vector(SEATED_HANDS[name]["hand_" + side]), Vector((0.7 if side == "l" else -0.7, 0.5, -0.25)))
+
+    def skin(polys):
+        cco = SC.posed_co(body)
+        return np.vstack([cco, SC.posed_co(face)]), polys + [tuple(i + len(cco) for i in p) for p in face_polys]
+
+    def settle(groups, polys, what):
+        skin_co, skin_polys = skin(polys)
+        inner = [o for o in garments if not o.name.endswith("_Toga") and o not in hem]
+        outer = [o for o in garments if o.name.endswith("_Toga")]
+        core_tree = SC.tree_of(skin_co[:len(body.data.vertices)], core_polys)
+        # the toga first, round the hands, the seat and the body; then the tunics, under it
+        res = SC.settle_posed([[(o, SC.posed_co(o)) for o in outer], [(o, SC.posed_co(o)) for o in inner]] +
+                              ([[(o, SC.posed_co(o)) for o in hem]] if hem else []),
+                              # colliding with the arms and hands (closed) and the seat; not the trunk and legs, cut
+                              # away under the clothes in the first export (cloth starting inside them blew apart)
+                              skin_co, limb_polys, solids, groups, core_tree, lift_polys=limb_polys, push_only=hem)
+        hand_bones = SC.subtree(arm, "hand_l") | SC.subtree(arm, "hand_r")
+        hand_polys = [p for p in cpolys if all(dom[v] in hand_bones for v in p)]
+        SC.clear_hands([(o, SC.posed_co(o)) for o in outer + inner + hem], res, skin_co[:len(body.data.vertices)], hand_polys)
+        for o, moved in res.items():
+            idx = np.array(sorted(moved))
+            rest = SC.unpose(o, arm, idx, np.array([moved[i] for i in idx]))
+            for k, i in enumerate(idx):
+                o.data.vertices[int(i)].co = Vector(rest[k])
+            o.data.update()
+            log("%s: %s, %d points of %s settled" % (name, what, len(idx), o.name))
+        bpy.context.view_layer.update()
+        for o in hem:                                   # the hem's hidden top, where it shows past the toga (in its
+            toga = next(g for g in garments if g.name.endswith("_Toga"))      # gap between the knees): under it
+            tco = SC.posed_co(toga)
+            ttree = SC.tree_of(tco, SC.polys_of(toga))
+            hco = SC.posed_co(o)
+            idx, new = [], []
+            for i, p in enumerate(hco):
+                if not (abs(p[0]) < 0.26 and -0.41 < p[1] < 0.1 and p[2] > 0.45):    # the lap, behind the knees' front
+                    continue
+                # seen (from above, the front or the sides, as one sees the box) past the toga: under its top below
+                def hidden(q):
+                    return all(ttree.ray_cast(Vector(q), Vector(d).normalized(), 0.4)[0] is not None
+                               for d in ((0, 0, 1), (0, -1, 1), (0, -1, 0.3), (1, -1, 0.5), (-1, -1, 0.5)))
+                if hidden(p):
+                    continue
+                for k in range(1, 26):              # down until hidden
+                    q = (p[0], p[1], p[2] - 0.01 * k)
+                    if hidden(q):
+                        idx.append(i)
+                        new.append((q[0], q[1], q[2] - 0.004))
+                        break
+            # and its ragged top edge in the lap (thin spikes seen past the toga from above) smoothed out among its
+            # neighbours
+            hco2 = hco.copy()
+            for i, q in zip(idx, new):
+                hco2[i] = q
+            box = (np.abs(hco2[:, 0]) < 0.22) & (hco2[:, 1] > -0.45) & (hco2[:, 1] < -0.05) & (hco2[:, 2] > 0.5)
+            nb = [set() for _ in range(len(hco2))]
+            for poly in o.data.polygons:
+                vs = list(poly.vertices)
+                for a in vs:
+                    if box[a]:
+                        nb[a].update(vs)
+            sm = [i for i in np.nonzero(box)[0] if len(nb[i]) > 1]
+            for _ in range(25):
+                upd = {i: hco2[[j for j in nb[i] if j != i]].mean(axis=0) for i in sm}
+                for i, q in upd.items():
+                    hco2[i] = q
+            moved = sorted(set(idx) | set(int(i) for i in sm))
+            idx, new = moved, [tuple(hco2[i]) for i in moved]
+            log("%s: %d points of %s's top edge in the lap smoothed" % (name, len(sm), o.name))
+            if idx:
+                idx = np.array(idx)
+                rest = SC.unpose(o, arm, idx, np.array(new))
+                for k, i in enumerate(idx):
+                    o.data.vertices[int(i)].co = Vector(rest[k])
+                o.data.update()
+                bpy.context.view_layer.update()
+            log("%s: %d points of %s's hidden top tucked under the palla" % (name, len(idx), o.name))
+        if os.environ.get("BOX_FIGURES_DEBUG"):         # the posed figure after each settling, for a look
+            bpy.ops.wm.save_as_mainfile(filepath="%s_%s_%s.blend" % (os.environ["BOX_FIGURES_DEBUG"], name, what.split()[-1]), copy=True)
+            if os.environ.get("BOX_FIGURES_STOP") == what.split()[-1]:
+                raise SystemExit("stopped after %s" % what)
+
+    core_tree = SC.tree_of(SC.posed_co(body), core_polys)
+    surf = SC.Surfaces()
+    for c, p in solids:
+        surf.solid(c, p)
+    if name == "Vestal":                            # her lap: the clothes on it (not the palla round her arms)
+        for o in garments:
+            if o.name.endswith(("_Toga", "_Tunic", "_TunicLong")):
+                gd = SC.dominant(o)
+                surf.height(SC.posed_co(o), [p for p in SC.polys_of(o) if not any(gd[v] in arm_bones for v in p)], core_tree,
+                            keep=lambda c: -0.50 < c[1] < -0.08 and abs(c[0]) < 0.22 and 0.45 < c[2] < 0.75)
+    for o in meshes:
+        for m in o.modifiers:
+            if m.type == "ARMATURE":
+                m.show_viewport = o is body
+    hold, hands = {}, {}
+    for side in ("r", "l"):
+        hand = SC.Hand(arm, body, side, dom)
+        hands[side] = hand
+        sx = -1.0 if side == "r" else 1.0
+        hint = Vector((0.7 * sx, 0.5, -0.25))
+        if name == "Editor":
+            c = solids[0][0]
+            rail = c[(c[:, 2] > 0.55) & (c[:, 2] < 0.75) & (c[:, 0] * sx > 0.12)]
+            x_c, y_front, z_top = (rail[:, 0].min() + rail[:, 0].max()) / 2, rail[:, 1].min(), rail[:, 2].max()
+            log("%s: hand_%s on the rail x %.3f..%.3f, front end y %.3f, top z %.3f" % (name, side, rail[:, 0].min(), rail[:, 0].max(), y_front, z_top))
+            W, Rw = SC.rest_hand(hand, surf, (x_c, y_front + 0.05, z_top), (0, -1, 0), (0, 0, -1), hint, 0.0035, 0.003,
+                                 relax=(SC.RELAX_GRIP, SC.THUMB_GRIP),     # loosely round the rail's front end,
+                                 knuckles_at=(x_c, y_front + 0.012, z_top))  # the knuckles just behind it
+        else:
+            hit = None
+            for dx in (0.0, 0.01, -0.01, 0.02, -0.02):    # on the top of the thigh, the fingers clear of the gap
+                hit = surf.down((sx * (0.125 + dx), -0.29, 1.2), (0, 0, -1), reach=1.0)
+                if hit is not None:
+                    break
+            if hit is None:
+                raise RuntimeError("%s: no lap under hand_%s" % (name, side))
+            up = hit[1].normalized()
+            if up.z < 0:
+                up = -up
+            yaw = math.radians(10)
+            a_t = Vector((-sx * math.sin(yaw), -math.cos(yaw), 0))
+            a_t = (a_t - up * a_t.dot(up)).normalized()         # along the thigh's slope (the left thigh is the lower)
+            W, Rw = SC.rest_hand(hand, surf, hit[0], a_t, -up, hint, 0.002, 0.002, roll=True,
+                                 roll_range=25, relax=(SC.RELAX_LAP, SC.THUMB_LAP))   # palms down, soft on the lap
+        fingers = {n: arm.pose.bones[n].matrix_basis.copy() for n in hand.bones if n != "hand_" + side}
+        hold[side] = (W, Rw, fingers, hint)
+    for o in meshes:
+        for m in o.modifiers:
+            if m.type == "ARMATURE":
+                m.show_viewport = True
+    for side, (W, Rw, fingers, hint) in hold.items():
+        hands[side].hold(W, Rw, hint, SC.rest_relation(arm, side))
+    # the clothes on the posed figure, round the hands, the seat and the posed arms
+    bco = SC.posed_co(body)
+    skin_co, skin_polys = skin(cpolys)
+    skin_tree = SC.tree_of(skin_co, limb_polys)                 # cloth inside the arms or hands
+    near_seat, inside = [], []
+    for o in garments:
+        for p in SC.posed_co(o):
+            for t in solid_trees:                   # in the seat, or touching it
+                loc, nrm, _, d = t.find_nearest(Vector(p), 0.03)
+                if loc is not None and (Vector(p) - loc).dot(nrm) < 0.005:
+                    near_seat.append(p)
+                    break
+            loc, nrm, _, d = skin_tree.find_nearest(Vector(p), 0.02)
+            if loc is not None and (Vector(p) - loc).dot(nrm) < 0.0005:
+                inside.append(p)
+    hand_pts = np.vstack([bco[hands[s].all] for s in hands])
+    log("%s: settling round %d hand points, %d garment points near the seat, %d inside the skin" % (name, len(hand_pts), len(near_seat), len(inside)))
+    settle([(hand_pts, 0.05), (np.array(near_seat), 0.03), (np.array(inside), 0.03)], cpolys, "round the hands, the seat and the arms")
+    idle_teardown(arm, iarm, shift)
+    return hold
 
 
 SEATED = {
@@ -2255,8 +2666,16 @@ SEATED = {
 
 
 def seated(name):
-    """a figure seated as Hadrian is, from his body, clothes, skeleton and idle, with a MetaHuman face (and body)"""
+    """a figure seated as Hadrian is, from his body, clothes, skeleton and idle, with a MetaHuman face (and body).
+    --pre <blend> saves the figure as it is before seated_contact; --from <blend> starts from such a file."""
     mh, body_too, beard_kind = SEATED[name]
+    if "--from" in sys.argv:
+        bpy.ops.wm.open_mainfile(filepath=sys.argv[sys.argv.index("--from") + 1])
+        arm = next(o for o in bpy.data.objects if o.type == "ARMATURE")
+        parts = {o.name.split("_", 1)[1]: o for o in arm.children if o.type == "MESH"}
+        face = parts["AFace"]
+        seated_rest(name, arm, parts, face, Vector(arm["rest_pelvis"]), beard_kind)
+        return
     reset()
     figure_textures(name, mh)
     objs = import_fbx(os.path.join(SRC, "hadrian", "src", "SK_Hadrian.fbx"))
@@ -2278,14 +2697,24 @@ def seated(name):
     swap_face(face, arm, os.path.join(mhdir, "Face.fbx"), fix_seam=not body_too)
     long_hem(name, arm, parts["Body"], parts["Tunic"], "Tunic", over=[parts["Toga"]])
     if name == "Vestal":
-        vestal_headdress(name, arm, face, parts["Body"], [parts["Toga"], parts["Tunic"]])
+        covers = vestal_headdress(name, arm, face, parts["Body"], [parts["Toga"], parts["Tunic"]])
+        vestal_hair(name, face, [o for o in covers if "Vitta" not in o.name], BOX20)
     if name == "Editor":
         tunic_neck(name, arm, parts["Body"], [parts["Tunic"], parts["Toga"]], face)
+    if "--pre" in sys.argv:
+        arm["rest_pelvis"] = tuple(rest_pelvis)
+        bpy.ops.wm.save_as_mainfile(filepath=sys.argv[sys.argv.index("--pre") + 1], copy=True)
+    seated_rest(name, arm, parts, face, rest_pelvis, beard_kind)
+
+
+def seated_rest(name, arm, parts, face, rest_pelvis, beard_kind):
+    """seated: the contacts, the export and the idle"""
+    hold = seated_contact(name, arm, parts, rest_pelvis)
     export_fbx(arm, os.path.join(BOX20, "SK_%s.fbx" % name))
     if beard_kind and "--beard" in sys.argv:
         beard(name, face, arm, beard_kind, BOX20)
     bake_idle(arm, os.path.join(SRC, "hadrian", "A_Hadrian_Idle.fbx"), os.path.join(BOX20, "A_%s_Idle.fbx" % name), rest_pelvis,
-              reach=SEATED_HANDS.get(name))
+              hold=hold)
     co = world_co(parts["Body"])
     sel = co[(np.abs(co[:, 0]) < 0.2) & (co[:, 1] > -0.25) & (co[:, 1] < 0.15)]
     log("%s: seat height (underside of the thighs) %.3f m" % (name, sel[:, 2].min()))

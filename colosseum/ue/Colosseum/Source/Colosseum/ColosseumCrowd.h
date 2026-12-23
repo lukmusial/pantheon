@@ -13,7 +13,7 @@
 // off their grid places, turned to one another, with places left empty. A card shows its figure as a picture
 // from the camera's side; the material picks the picture, moves it and stands the figure up.
 //
-// Near the visitor a card is flat, so the nearest seats, up to MaxNear of them within 8 m, get the figure
+// Near the visitor a card is flat, so the nearest seats, up to Colosseum.CrowdNearMax of them within CrowdNearReach (Mac 400 within 16 m, web 200 within 8 m), get the figure
 // itself as a mesh (/Game/Runtime/Crowd/Fig<number>_<state>, state 0 at rest, 1 cheering), changing over with
 // their cards up to the farthest seat given a mesh; the meshes cast shadows. A spectator rising: the mesh at rest
 // moves on to the pose half way up, where the cheering one takes over in the same pose (at cheer 0.5) and moves on
@@ -83,6 +83,9 @@ private:
 	float CheerOf(float Random, float Azimuth, float Lag, int32 Class) const;
 	void UpdateKept(const FVector& Camera, float Scale, float MeshFade, float DeltaSeconds);
 	void UpdateGrooms(const TArray<TPair<float, int32>>& Found, const TArray<float>& Cheers, float DeltaSeconds);
+	// crowd40: the seats shown as meshes by their faces' size on the screen (the full look); fills Found with them
+	void PickBySize(const FVector& Camera, const FRotator& View, float Fov, const FVector2D& ViewSize, float DeltaSeconds,
+		TArray<TPair<float, int32>>& Found);
 
 	struct FNearSeat
 	{
@@ -99,6 +102,8 @@ private:
 	TArray<TObjectPtr<UInstancedStaticMeshComponent>> NearKinds;   // old look: one per kind; full look: two per figure (rest, cheering)
 	UPROPERTY()
 	TArray<TObjectPtr<UMaterialInstanceDynamic>> NearMaterials;
+	TMap<int32, float> CardPrevStale;             // cards whose kept code changed last frame, and that code: their previous is written again
+	TSet<int32> NearPrevStale;                    // near figures whose weight changed last frame: their previous weight is written again
 	TArray<TPair<int32, float>> NearShown;       // component * seats + seat of each near figure and its weight, as last placed
 	uint32 NearSeatsHash = 0;                     // the near seats of the last update, and since how many frames they and
 	int32 NearSteadyFrames = 0;                   // the camera stayed (IsNearSettled; read by test modes only)
@@ -137,8 +142,7 @@ private:
 	TArray<int32> KindOwn;          // the seats' own figures while one is forced
 	UPROPERTY()
 	TMap<int32, TObjectPtr<class UStaticMeshComponent>> HeadShown;
-	static constexpr int32 MaxGroomed = 8;
-	static constexpr float GroomReach = 300.0f;                  // cm from the camera
+	// how many and how near: Colosseum.CrowdGroomMax / CrowdGroomReach (ColosseumCrowd.cpp, crowd40: 16 within 10 m, in view first)
 	static constexpr float GroomEaseTime = 0.6f;                 // s
 
 	// the full look's figures: number (for the assets' names) and class, in the atlas's order
@@ -165,6 +169,7 @@ private:
 	// the crowd's clock: the film's (bFilmClock) or the world's
 	bool bFilmClock = false;
 	double Clock = 0.0, ClockWas = 0.0, FilmSeconds = 0.0;
+	float ClockStep = 1.0f / 30.0f;              // the crowd's clock over the last frame (s), for the rises' rates
 	int32 FilmFrame = 0;
 	bool bFilmClockSet = false;
 	bool bMoodSet = false;
@@ -172,8 +177,19 @@ private:
 	// pose (the material reads it from the card's last custom float, as cheer + 1; 0: its own rule, CHEER_HLSL), a near
 	// mesh rises or sits slowly, and once the camera has gone the card catches up with its own rule.
 	TMap<int32, float> Kept;
-	TMap<int32, float> KeptSent;                 // what the cards were last given (seat: cheer + 1)
-	static constexpr int32 MaxNear = 200;
+	TMap<int32, float> KeptSent;                 // what the cards were last given (seat: 4 x swap step + cheer + 1)
+	// crowd40, the full look: the seats changing to or from their meshes and those shown as meshes, by the step of the
+	// hand-over (0-8: the card's plane coming back to its seat over Colosseum.CrowdSwapTime, 8: the mesh shown), and
+	// each meshed seat's priority and face height on the screen (px) for the grooms
+	TMap<int32, float> SwapStep;
+	TMap<int32, float> SeatPriority;
+	TMap<int32, float> SeatFacePx;
+	TMap<int32, int32> SeatBank;                 // each meshed seat's level of detail (the bank of NearKinds)
+	static constexpr int32 NearLodBanks = 4;     // NearKinds: the components as built, then the same at LOD1, LOD2, LOD3
+	int32 NearBase = 0;                          // how many components a bank has
+	int32 NearShadowSet = -1;                    // Colosseum.CrowdNearShadow as last applied
+	float PickTanX = 0.0f, PickTanY = 0.0f;     // the picture's half-width and half-height over its distance (UpdateNear)
+	int32 DebugShowSet = 0;                      // Colosseum.CrowdDebugShow as last applied
 	float Solid = 1.0f;
 
 	UPROPERTY()

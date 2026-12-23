@@ -213,6 +213,12 @@ the licences above.
     inner face to the colonnade's roof through a block at its foot, the short belted tunic of sailors and labourers in
     Roman art, undyed or faded blue wool (Vegetius 4.37's blue is for scouting ships only), no cap. The often quoted
     "about a thousand men" has no ancient source.
+  - How they haul (2026-12-23): the Historia Augusta's men "drew" the awnings (vela ducebant), and the NOVA interviews
+    describe the lines run through blocks as on ships, so the crew works as a ship's crew hauls a line through a
+    block. Each man reaches forward along the line, grips it, leans back with his whole body, steps back, and lets go
+    to reach again, with the group in time to one man's call. The belayer at the bitt takes in the slack and the
+    coiler lays it down. Our estimates: a pull of 2.9-3.6 s, each group with its own, the men a little out of step;
+    the rope slides through the blocks at about 14 cm/s while they haul.
 
 ## How spectators and visitors moved (blender/access.py, reference/circulation.md), researched 2026-12-21
 - D. L. Bomgardner, *The Story of the Roman Amphitheatre*, 2nd ed. (Routledge 2021), chapter 1, pp. 14-17, after
@@ -293,7 +299,11 @@ Looked at, not used:
   praetexta of a magistrate over a tunic with the broad stripe (latus clavus) of a senator. Which magistrate gave which
   games in 130 is not known; the figure is a type, not a person (estimate). The white tunic shows at the toga's
   neck, its two broad stripes running down from the shoulders; their purple is a bright Tyrian red-violet so they read
-  as purple in the box's shade (the shade an estimate); the toga's border the same purple. He sits with his hands on the chair's arms (estimate).
+  as purple in the box's shade (the shade an estimate); the toga's border the same purple. He sits with his hands on the chair's arms (estimate),
+  his palms 3 mm over the arm rails and his fingers loosely curled round their front ends; he sits 14 cm further forward on the chair
+  than first built, so his calves clear its front. His toga and tunic are settled again by cloth simulation (Blender's
+  solver, colliding with his hands, arms and the chair) where they meet his hands and the chair (box_figures.py
+  `seated_contact`, seat_contact.py).
 - The Vestal Virgin beside him: Suetonius, Augustus 44.3 (the Vestals given a place of their own in the theatre,
   facing the praetor's tribunal); Tacitus, Annals 4.16 (Livia given a seat among the Vestals in the theatre). Her dress after the
   Vestal statues of the Atrium Vestae and R. van Deman, "The value of the Vestal statues as originals" (AJA 12, 1908):
@@ -302,8 +312,20 @@ Looked at, not used:
   and palla. The cut of the veil and the seat (a marble block with a red cushion) are our estimates. The veil's drape
   is a cloth simulation (Blender's solver, settled under gravity on her head, shoulders, stola and palla, pinned at the
   fillet, along the face's opening to the chin and on the shoulders), kept as the mesh; its lower edge sewn to the
-  palla in the simulation, so the two lie as one dress. It falls past the shoulders onto the palla, and the infula shows at its front edge over the forehead, as on the Atrium Vestae heads. Her hands
-  rest in her lap (estimate).
+  palla in the simulation, so the two lie as one dress. It falls past the shoulders onto the palla, and the infula shows at its front edge over the forehead, as on the Atrium Vestae heads.
+  Her hair: the seni crines, the "six locks" worn by the Vestals and by brides on their wedding day (Festus, De verborum
+  significatu, s.v. senis crinibus: "senis crinibus nubentes ornantur, quod [h]is ornatus vetustissimus fuit; quidam quod
+  eo Vestales virgines ornentur"). The Vestal portrait heads (the statues of the Atrium Vestae, now in the Museo
+  Nazionale Romano and the Forum's Antiquarium) show the hair parted in the middle and waved back over the temples from
+  under the infula, the braids themselves hidden under the veil. So she shows a band of parted, waved hair between the
+  infula and the brow and over the temples, going back under the veil behind the ears; the braids are not modelled
+  (they would not show). The strands are our own (box_figures.py `vestal_hair`), kept 1.5 mm inside the veil and the
+  fillet; their colour is her brows' (estimate). Her hands rest in her lap (estimate), palms down 2 mm over the palla
+  along the slope of the thighs, the fingers gently curved onto it (the hands of seated female portrait statues of the
+  Agrippina and Livia types; photographs of relaxed hands), the palla settled again round them by cloth simulation.
+- Fingers of both seated box figures: relaxed rather than splayed (seat_contact.py `relax_fingers`): no joint bent
+  back, a slight spread, the bend growing from the index to the little finger (estimate from photographs of hands at
+  rest).
 - A third guard stands at the box's rail: the same kit as the emperor's guards (estimate: no source says who guarded
   the editor's box).
 - Faces and bodies of the new figures: MetaHuman presets (Lorenzo, Vivian, Victor; Epic's MetaHuman licence, not in git),

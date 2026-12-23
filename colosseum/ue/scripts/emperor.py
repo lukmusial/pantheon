@@ -58,13 +58,14 @@ FIGURES = (("Hadrian", EMP, (0.0, -26.655, 4.8), (), 10.5),
            ("GuardB", GUARDS, (-1.0, -27.7, 4.8), ("Hair", "Crest"), 7.0))
 YAW = 180.0
 # the editor's box (north, bay 20): facing the arena (south, -Y), so turned the other way; the editor on the box's
-# guest chair (build_colosseum's Throne_20, its seat 0.42 m over the box floor at 4.8 m), the Vestal on her own seat
-# at his right, a guard behind at the rail's end. Library grooms per figure: kind folder, name, our style.
+# guest chair (build_colosseum's Throne_20, its seat 0.42 m over the box floor at 4.8 m; he sits 14 cm forward of its
+# middle, box_figures.py EDITOR_AT, so its front edge is behind his knees), the Vestal on her own seat at his right, a
+# guard behind at the rail's end. Library grooms per figure: kind folder, name, our style.
 BOX20 = "/Game/Box20"
 BOX20_YAW = 0.0
 # The editor, a man of standing under Hadrian, wears the emperor's fashion: Hadrian's beard and moustache (option B);
 # the guard, younger, a close-cropped one
-BOX20_FIGURES = (("Editor", (0.0, 26.655, 4.818), 4.0, (("Hair", "Hair_S_RecedeMessy", "hair"), ("Beards", "Beard_M_Curly", "hair"),
+BOX20_FIGURES = (("Editor", (0.0, 26.515, 4.818), 4.0, (("Hair", "Hair_S_RecedeMessy", "hair"), ("Beards", "Beard_M_Curly", "hair"),
                                                        ("Mustaches", "Mustache_S_Full", "hair"), ("Eyebrows", "Eyebrows_M_Full", "brows"), LASHES)),
                  ("Vestal", (-0.85, 26.655, 4.8), 13.0, (("Eyebrows", "Eyebrows_M_Fine", "brows"), LASHES)),
                  ("GuardC", (0.9, 27.7, 4.8), 9.0, (("Hair", "Hair_S_BuzzCut", "hair"), ("Beards", "Beard_M_Stubble", "hair"),
@@ -586,6 +587,12 @@ def box20():
             set_groom_material(ga, crest)
             bind(G + "/GB_GuardC_Crest", ga, sk)
         library(sk, BOX20, name, lib, BOX20_HAIR[name])
+        if name == "Vestal":
+            # her own hair where the veil and the fillet leave it showing (box_figures.py vestal_hair), in the
+            # library's hair material at her brows' colour
+            ga = groom("box20", "Vestal_Hair", G)
+            set_groom_material(ga, unreal.load_asset(M + "/MI_Vestal_Lib_hair_Hair"))
+            bind(G + "/GB_Vestal_Hair", ga, sk)
     seat = [a for a in run_import(os.path.join(SRC, "box20", "SM_VestalSeat.fbx"), BOX20, "SM_VestalSeat", fbx_options("static"))
             if isinstance(a, unreal.StaticMesh)][0]
     marble = plain(M + "/M_VestalSeat_Marble", (0.78, 0.75, 0.68, 1), rough=0.45)
@@ -598,7 +605,7 @@ def box20():
 def place_box20(actors):
     """the editor's box: its three figures as AColosseumFigure actors with their grooms, and the Vestal's seat; nothing
     placed until `ue/build.sh emperor` has imported box 20 (its meshes, idles, seat and groom bindings)"""
-    need = [BOX20 + "/SM_VestalSeat", BOX20 + "/Grooms/GB_GuardC_Crest"]
+    need = [BOX20 + "/SM_VestalSeat", BOX20 + "/Grooms/GB_GuardC_Crest", BOX20 + "/Grooms/GB_Vestal_Hair"]
     for name, _, _, lib in BOX20_FIGURES:
         need += ["%s/SK_%s" % (BOX20, name), "%s/Animations/A_%s_Idle" % (BOX20, name)]
         need += ["%s/Grooms/GB_%s_%s" % (BOX20, name, n) for _, n, _ in lib]
@@ -613,7 +620,8 @@ def place_box20(actors):
         a.get_editor_property("body").set_skeletal_mesh_asset(unreal.load_asset("%s/SK_%s" % (BOX20, name)))
         a.set_editor_property("idle", unreal.load_asset("%s/Animations/A_%s_Idle" % (BOX20, name)))
         a.set_editor_property("idle_offset", offset)
-        grooms = [("Crest", BOX20 + "/Grooms/GR_GuardC_Crest", BOX20 + "/Grooms/GB_GuardC_Crest", None)] if name == "GuardC" else []
+        own = {"GuardC": "Crest", "Vestal": "Hair"}.get(name)
+        grooms = [(own, "%s/Grooms/GR_%s_%s" % (BOX20, name, own), "%s/Grooms/GB_%s_%s" % (BOX20, name, own), None)] if own else []
         grooms += [(n, "%s/GroomAssets/%s/%s/%s" % (LIB, kind, n, n), "%s/Grooms/GB_%s_%s" % (BOX20, name, n), st) for kind, n, st in lib]
         for g, ga_path, gb_path, style in grooms:
             ga, gb = unreal.load_asset(ga_path), unreal.load_asset(gb_path)

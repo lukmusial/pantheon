@@ -22,8 +22,9 @@ ghosts; the names stay):
 
 AColosseumCrowd places both and sets the mood over the last second (Mood0-Mood11), the crowd's clock and frame
 (CrowdTime, CrowdTimeWas, CrowdFrame: the film's when it renders, so that two renders of a frame match) and the
-hand-over (NearFade, NearWidth). Custom data of a card: 0 random, 1 figure,
-2 yaw, 3 class, 4 azimuth, 5 size, 6 lag, 7 drop; of a near figure: 0 random, 1 class, 2 weight, 3 size, 4 yaw, 5 drop
+hand-over (NearFade, NearWidth; with CrowdSeatSwap the seats picked by their size on the screen, each card told by its
+ninth float, crowd40). Custom data of a card: 0 random, 1 figure,
+2 yaw, 3 class, 4 azimuth, 5 size, 6 lag, 7 drop, 8 hand-over step x 4 + kept cheer + 1; of a near figure: 0 random, 1 class, 2 weight, 3 size, 4 yaw, 5 drop
 (how much deeper than 0.44 m the step below the seat is, in metres: the legs are drawn out to it).
 """
 import glob
@@ -70,6 +71,18 @@ def log(m):
 
 
 FLOAT_LITERAL = re.compile(r"(?<![\w.])(\d+\.\d*(?:[eE][-+]?\d+)?|\d+[eE][-+]?\d+)(?![\w.])")
+
+
+def crowd_clock(g, x, y):
+    """The crowd's clock (seconds): the engine's game time plus CrowdClockOffset, which AColosseumCrowd sets to its own
+    clock (the film's when it renders, the world's in the game) less the world's time. The velocity pass draws the
+    previous frame's offsets with the previous frame's game time, so a swaying figure gets its motion vectors and the
+    temporal upscaler keeps its history (crowd40: with the clock as a parameter the previous frame had today's time,
+    the figures' motion vectors were nil, and at the game's 50 % resolution TSR redrew the moving crowd from the frame
+    alone: the front rows were blurred from the arena). CrowdEngineClock 0: the parameter CrowdTime, as before."""
+    return custom(g, "return Engine > 0.5 ? Time + Offset : Param;", F1,
+                  {"Time": (g.expr(unreal.MaterialExpressionTime, x - 200, y), ""), "Offset": (g.scalar("CrowdClockOffset", 0.0, x - 200, y + 60), ""),
+                   "Param": (g.scalar("CrowdTime", 0.0, x - 200, y + 120), ""), "Engine": (g.scalar("CrowdEngineClock", 1.0, x - 200, y + 180), "")}, x, y)
 
 
 def custom(g, code, kind, inputs, x, y, more=()):
@@ -274,7 +287,13 @@ def seat_hlsl(lay):
     (af: in views, el: degrees up), how much the seat cheers, how far the hand-over has gone (fade), and how wide
     the band is in which one view is mixed into the next (band, in views)."""
     return CHEER_HLSL + MIRROR_HLSL + """
-cheer = Kept > 0.5 ? Kept - 1.0 : cheer;  // a seat near the camera: its kept pose (AColosseumCrowd::UpdateKept)
+// the ninth custom float (AColosseumCrowd::UpdateKept): 4 x the hand-over's step (crowd40: 0 a card, 1-7 the card coming
+// back to its seat, 8 its mesh shown) + its kept pose as cheer + 1 (0: its own rule)
+float swapN = Swap > 0.5 ? floor(Kept / 4.0 + 1e-3) : 0.0;
+float keptC = Kept - 4.0 * swapN;
+// a seat near the camera: its kept pose, run on with its rate (the tenth float) over the crowd's clock less its time
+// now: nothing this frame, the pose a frame before in the velocity pass (crowd40: its rise writes its motion)
+cheer = keptC > 0.5 ? saturate(keptC - 1.0 + KRate * (KT - KNow)) : cheer;
 cheer = Held >= 0.0 ? Held : cheer;       // stills of the rise (-ColosseumCrowdCheer=)
 float cy = cos(Yaw), sy = sin(Yaw);
 float3 mid = Piv + float3(cy * 26.0, sy * 26.0, 35.0) * Size;
@@ -283,9 +302,11 @@ float dist = length(toCam);
 float3 L = float3(toCam.x * cy + toCam.y * sy, -toCam.x * sy + toCam.y * cy, toCam.z) / max(dist, 1.0);
 float af = (atan2(L.y * mir, L.x) * 57.29578 + (frac(Rnd * 61.7) - 0.5) * 12.0) / %(step).1f;
 float el = asin(clamp(L.z, -1.0, 1.0)) * 57.29578 + (frac(Rnd * 83.1) - 0.5) * 8.0;
-// the hand-over: each seat changes from card to mesh at once, at its own distance within the band (the mesh's
-// material makes the same test on the same pivot), so nothing dissolves in dots
-float fade = length(Cam - Piv) > Near + Wd * frac(Rnd * 41.3 + 0.27) ? 1.0 : 0.0;
+// the hand-over: each seat changes from card to mesh at once. With Swap (crowd40, the full look) the crowd picks the
+// seats by their size on the screen and tells each card (swapN); otherwise at its own distance within the band (the
+// mesh's material makes the same test on the same pivot), so nothing dissolves in dots
+float fade = Swap > 0.5 ? (swapN > 7.5 ? 0.0 : 1.0) : (length(Cam - Piv) > Near + Wd * frac(Rnd * 41.3 + 0.27) ? 1.0 : 0.0);
+float back = Swap > 0.5 ? 1.0 - swapN / 8.0 : -1.0;   // how far the card's plane stands out (1: all of it)
 float band = 0.05;
 """ % dict(step=360.0 / lay["az"])
 
@@ -330,14 +351,19 @@ def card_material(lay, tn, tc, tm, trn, trc):
                                                for i, d in enumerate((0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.5, 0.0))]
     # the ninth: a seat near the camera kept in its pose, as cheer + 1 (0: its own rule; AColosseumCrowd::UpdateKept)
     kept = g.expr(unreal.MaterialExpressionPerInstanceCustomData, -1900, 720, data_index=8, const_default_value=0.0)
+    # how fast the kept cheer changes (float 9, per second, AColosseumCrowd::UpdateKept): the offset's cheer runs on
+    # with it over the crowd's clock less its time now (seat_hlsl), so a kept rise writes its motion (crowd40)
+    kept_rate = g.expr(unreal.MaterialExpressionPerInstanceCustomData, -1900, 760, data_index=9, const_default_value=0.0)
     cam = g.expr(unreal.MaterialExpressionCameraPositionWS, -1900, 800)
     piv = g.expr(unreal.MaterialExpressionObjectPositionWS, -1900, 880)
     uv = g.expr(unreal.MaterialExpressionTextureCoordinate, -1900, 960)
-    t = g.scalar("CrowdTime", 0.0, -1900, 1040)              # the crowd's clock: the film's when it renders (AColosseumCrowd)
+    t = crowd_clock(g, -1900, 1040)                            # the crowd's clock: the film's when it renders (AColosseumCrowd)
     frame = g.scalar("CrowdFrame", 0.0, -1900, 1300)
     seat = {"Rnd": (rnd, ""), "Yaw": (yaw, ""), "Az": (az, ""), "Size": (size, ""), "Lag": (lag, ""), "Cam": (cam, ""), "Piv": (piv, ""), "Cls": (cls, ""), "Drop": (drop, ""),
             "Near": (g.scalar("NearFade", 250.0, -1650, 540), ""), "Wd": (g.scalar("NearWidth", 500.0, -1650, 600), ""),
-            "Held": (g.scalar("HeldCheer", -1.0, -1650, 660), ""), "Kept": (kept, "")}
+            "Held": (g.scalar("HeldCheer", -1.0, -1650, 660), ""), "Kept": (kept, ""),
+            "Swap": (g.scalar("CrowdSeatSwap", 0.0, -1650, 480), ""),
+            "KRate": (kept_rate, ""), "KT": (t, ""), "KNow": (g.scalar("CrowdTime", 0.0, -1650, 420), "")}
     seat.update(mood_inputs(g, -2150, 100))
     about = seat_hlsl(lay)
     # The card's corners: the picture's plane in the nearest view's frame, a third of a metre before the seat on the
@@ -352,8 +378,9 @@ def card_material(lay, tn, tc, tm, trn, trc):
     # takes it out of the stone: up over the seat's top, or forward past its edge 0.30 m before the seat, whichever is
     # less. The upper corners stay, so the head and body are as before and nothing comes before the row in front.
     rel = g.op(unreal.MaterialExpressionSubtract, g.expr(unreal.MaterialExpressionWorldPosition, -1900, 1120), piv, -1650, 1120)
-    wpo = custom(g, about + pick_hlsl(lay) + """
-float ramp = saturate((dist - Near) / (Wd + 300.0));
+    def offset(sd, y):
+        return custom(g, about + pick_hlsl(lay) + """
+float ramp = back >= 0.0 ? back : saturate((dist - Near) / (Wd + 300.0));
 float2 toward = normalize(L.xy + float2(1e-4, 0.0)) * 0.33 * ramp;    // none where the near figure takes over
 float3 p = float3(centreQ.x + toward.x, toward.y, centreQ.y) + right0 * ((UV.x - 0.5) * sizeQ.x) + up0 * ((0.5 - UV.y) * sizeQ.y);
 float pull = Legs * max(0.0, min((0.05 - p.z) / max(L.z, 0.05), 0.33 * (1.0 - ramp) / max(length(L.xy), 0.3)));
@@ -362,7 +389,8 @@ float3 w = float3(p.x * cy - p.y * sy, p.x * sy + p.y * cy, p.z);
 float3 toEye = Cam - Piv - w;
 float dv = max(length(toEye), 1.0);
 w += toEye * (min(pull * 100.0 * Size, 0.5 * dv) / dv);
-return w - R;""", F3, dict(seat, UV=(uv, ""), R=(rel, ""), Legs=(g.scalar("Legs", 1.0, -1650, 1200), "")), -1200, 1100)
+return w - R;""", F3, dict(sd, UV=(uv, ""), R=(rel, ""), Legs=(g.scalar("Legs", 1.0, -1650, 1200), "")), -1200, y)
+    wpo = offset(seat, 1100)
     g.out(wpo, unreal.MaterialProperty.MP_WORLD_POSITION_OFFSET)
     # worked out at the corners, carried to the pixels
     # one node for all three, so that the seat's mood and rise are worked out once a corner
@@ -536,11 +564,12 @@ def near_material(colour_default):
     mat.set_editor_property("opacity_mask_clip_value", 0.5)
     mat.set_editor_property("used_with_instanced_static_meshes", True)
     g = ml.Graph(mat)
-    rnd, cls, wraw, size, yaw, drop = [g.expr(unreal.MaterialExpressionPerInstanceCustomData, -1600, 100 * i, data_index=i, const_default_value=d)
-                                       for i, d in enumerate((0.0, 0.0, 1.0, 1.0, 0.0, 0.0))]
+    rnd, cls, wraw, size, yaw, drop, wrate = [g.expr(unreal.MaterialExpressionPerInstanceCustomData, -1600, 100 * i, data_index=i, const_default_value=d)
+                                                  for i, d in enumerate((0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0))]
     # the weight; above 1 (AColosseumCrowd::UpdateGrooms, -ColosseumCrowdGrooms) a figure at rest given a groom: 1 + how
     # far its sway has eased off, and at 1 its groom shows in place of the texture's beard and brows
     weight = custom(g, "return min(W, 1.0);", F1, {"W": (wraw, "")}, -1450, 200)
+
     groomed = custom(g, "return W > 2.5 ? 0.0 : saturate(W - 1.0);", F1, {"W": (wraw, "")}, -1450, 260)
     # 3 + ease (-ColosseumCrowdMHHeads): a MetaHuman head fitted in its place (blender/crowd_mhheads.py); at 1 the
     # figure's own head goes above the head's cut (CutP, CutN: the figure's frame, cm; set per figure by AColosseumCrowd)
@@ -548,8 +577,8 @@ def near_material(colour_default):
     eased = custom(g, "return max(A, B);", F1, {"A": (groomed, ""), "B": (mhead, "")}, -1300, 290)
     # the crowd's clock (the film's when it renders). Not through a PreviousFrameSwitch for the motion vectors: with
     # one anywhere in the offset, UE 5.9 compiles the material as having none, and the figures stood still (sway,
-    # rise and the legs drawn out to the step all lost, 2026-12-18)
-    t = g.scalar("CrowdTime", 0.0, -1600, 620)
+    # rise and the legs drawn out to the step all lost, 2026-12-18); the engine's time instead (crowd_clock)
+    t = crowd_clock(g, -1600, 620)
     state = g.scalar("State", 0.0, -1600, 700)
     uvs = [g.expr(unreal.MaterialExpressionTextureCoordinate, -1600, 780 + 40 * i, coordinate_index=i) for i in range(8)]
     piv = g.expr(unreal.MaterialExpressionObjectPositionWS, -1600, 1100)
@@ -558,20 +587,29 @@ def near_material(colour_default):
     # the two offsets (metres, the figure's frame with y to its left) from UV sets 1-3, swung in the seat's own time,
     # and the rise from UV sets 4-6 (RISE_HLSL); the seat's step lies Drop lower than the figures' 0.44 m: seated,
     # the legs are drawn out to it, standing, the figure stands that much lower, and on the way between the two
-    wpo = custom(g, "float Stands = State;" + SWAY_HLSL + MIRROR_HLSL + RISE_HLSL + """
-float3 dq = float3(E.x, E.y, F.x), dm = float3(F.y, G.x, G.y);
-float3 r = S * (4.0 * dq - dm) + S * S * (2.0 * dm - 4.0 * dq);
-float calm = 1.0 - S * S * (3.0 - 2.0 * S);
-float3 o = (float3(A.x, A.y, B.x) * w1 + float3(B.y, C.x, C.y) * w2) * calm * (1.0 - Gr) + r;
-o = float3(o.x, -o.y * mir, o.z) * 100.0 * Size;
-float cy = cos(Yaw), sy = sin(Yaw);
-float roof = Cls > 5.5 ? 1.0 : 0.0;
-float z = P.z + o.z;
-float dz = roof > 0.5 ? 0.0 : lerp(min(z, 0.0) * Drop / 0.44, -Drop * 100.0 * Size, Rp);
-return float3(o.x * cy - o.y * sy, o.x * sy + o.y * cy, o.z + dz);""", F3,
-                 {"A": (uvs[1], ""), "B": (uvs[2], ""), "C": (uvs[3], ""), "E": (uvs[4], ""), "F": (uvs[5], ""), "G": (uvs[6], ""),
-                  "Rnd": (rnd, ""), "T": (t, ""), "State": (state, ""), "Size": (size, ""),
-                  "Yaw": (yaw, ""), "Cls": (cls, ""), "Wt": (weight, ""), "P": (rel, ""), "Drop": (drop, ""), "Gr": (eased, "")}, -1000, 760)
+    def offset(wt, y):
+            return custom(g, "float Stands = State;" + SWAY_HLSL + MIRROR_HLSL + RISE_HLSL + """
+    float3 dq = float3(E.x, E.y, F.x), dm = float3(F.y, G.x, G.y);
+    float3 r = S * (4.0 * dq - dm) + S * S * (2.0 * dm - 4.0 * dq);
+    float calm = 1.0 - S * S * (3.0 - 2.0 * S);
+    float3 o = (float3(A.x, A.y, B.x) * w1 + float3(B.y, C.x, C.y) * w2) * calm * (1.0 - Gr) + r;
+    o = float3(o.x, -o.y * mir, o.z) * 100.0 * Size;
+    float cy = cos(Yaw), sy = sin(Yaw);
+    float roof = Cls > 5.5 ? 1.0 : 0.0;
+    float z = P.z + o.z;
+    float dz = roof > 0.5 ? 0.0 : lerp(min(z, 0.0) * Drop / 0.44, -Drop * 100.0 * Size, Rp);
+    return float3(o.x * cy - o.y * sy, o.x * sy + o.y * cy, o.z + dz);""", F3,
+                     {"A": (uvs[1], ""), "B": (uvs[2], ""), "C": (uvs[3], ""), "E": (uvs[4], ""), "F": (uvs[5], ""), "G": (uvs[6], ""),
+                      "Rnd": (rnd, ""), "T": (t, ""), "State": (state, ""), "Size": (size, ""),
+                      "Yaw": (yaw, ""), "Cls": (cls, ""), "Wt": (wt, ""), "P": (rel, ""), "Drop": (drop, ""), "Gr": (eased, "")}, -1000, y)
+    # the offset's weight runs on with its rate (float 6, per second, AColosseumCrowd::UpdateNear) over the crowd's
+    # clock less its time now: nothing in this frame, and in the velocity pass, which draws the previous frame at the
+    # previous frame's time, the weight a frame before, so a figure rising or sitting writes its motion (crowd40:
+    # without it the temporal upscaler smeared the rising figures at zoom 7, the coordinator, 2026-12-23 evening;
+    # a PreviousFrameSwitch in the offset loses the whole offset in UE 5.9)
+    moving = custom(g, "return Rate != 0.0 ? saturate(W + Rate * (T - Now)) : W;", F1,
+                    {"W": (weight, ""), "Rate": (wrate, ""), "T": (t, ""), "Now": (g.scalar("CrowdTime", 0.0, -1450, 60), "")}, -1300, 140)
+    wpo = offset(moving, 760)
     g.out(wpo, unreal.MaterialProperty.MP_WORLD_POSITION_OFFSET)
     tc0 = g.expr(unreal.MaterialExpressionTextureSampleParameter2D, -1350, 0, parameter_name="Colour", texture=colour_default,
                  sampler_type=unreal.MaterialSamplerType.SAMPLERTYPE_COLOR)
@@ -626,6 +664,11 @@ return c * tint * mottle * ao;""" % (0.15, 0.85, 0.42, 0.58), F3,
     g.out(base, unreal.MaterialProperty.MP_BASE_COLOR)
     g.out(base, unreal.MaterialProperty.MP_ROUGHNESS, "Rough")
     g.out(base, unreal.MaterialProperty.MP_SPECULAR, "Spec")
+    # the baked shade (vertex colour R: the sky each point sees, blender/crowd_mh_out.py) also as the material's
+    # ambient occlusion, so the sky's and the bounced light do not fill the eye sockets, the nostrils and under the
+    # chin: with it only in the base colour a face under the arena's open sky read flat, as if pasted on (the
+    # coordinator, after_mid_zoom7, 2026-12-23 evening)
+    g.out(custom(g, "return saturate(0.15 + 0.85 * Ao);", F1, {"Ao": (shade, "R")}, -450, 1020), unreal.MaterialProperty.MP_AMBIENT_OCCLUSION)
     # the mesh's own normal, on the way to its normal half way up as the mesh rises (UV 7, octahedral, Blender's y),
     # turned and mirrored as the instance is, worked out at the corners
     nlocal = g.expr(unreal.MaterialExpressionPreSkinnedNormal, -1600, 420)
