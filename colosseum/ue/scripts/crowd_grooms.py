@@ -6,6 +6,8 @@ spectators' own faces, for the few figures nearest the visitor (AColosseumCrowd 
     import_figs(src)   src/Fig<NN>.abc (blender/crowd_grooms.py) as /Game/Runtime/Grooms/GR_Fig<NN>, with the library's
                        facial hair material in a dark brown with some grey
 
+Run by `ue/build.sh grooms`: the export (build_scene.py's "grooms-lib"), Blender, the import ("grooms"); all of it by way of
+assets/crowd/grooms, which is not in the repository. It needs the crowd's figures (tools/crowd_build.sh).
 The library grooms are the MetaHumanCharacter plugin's Optional content, as ue/scripts/emperor.py uses them.
 """
 import glob
@@ -112,11 +114,14 @@ def one_material(ga, mi):
 
 
 def import_figs(src):
+    files = sorted(glob.glob(os.path.join(src, "Fig*.abc")))
+    if not files:           # the folder below is made anew: nothing to import must not empty it
+        raise RuntimeError("no Fig*.abc in %s: blender/crowd_grooms.py makes them (ue/build.sh grooms runs it)" % src)
     if EAL.does_directory_exist(DEST):
         EAL.delete_directory(DEST)
     mi = material()
     n = 0
-    for path in sorted(glob.glob(os.path.join(src, "Fig*.abc"))):
+    for path in files:
         name = "GR_" + os.path.splitext(os.path.basename(path))[0]
         o = unreal.GroomImportOptions()
         cs = o.get_editor_property("conversion_settings")

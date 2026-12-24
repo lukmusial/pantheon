@@ -1,6 +1,6 @@
 """The audience's default look (build_scene.crowd_assets; CROWD_LOOK=0 builds the old capsule ghosts instead).
 
-Real figures in real dress (blender/crowd_mh.py, on MakeHuman; before 2026-12-16 evening blender/crowd_real.py), solid
+Real figures in real dress (blender/crowd_mh.py, on MakeHuman), solid
 and lit like everything else in the scene (by the user's decision of 2026-12-16 the audience are people, no longer
 ghosts; the names stay):
 
@@ -795,8 +795,10 @@ def build(root, import_files):
     """Everything the full look needs: atlases, the card with its material, the near figures with theirs."""
     full = os.path.join(root, "assets", "crowd", "full")
     state = os.path.join(full, "state")
-    if os.path.exists(state) and open(state).read().strip() == "building":
-        raise RuntimeError("the audience's figures are being rebuilt (tools/crowd_build.sh): build the crowd when it has finished")
+    now = open(state).read().strip() if os.path.exists(state) else "missing"
+    if now != "ready":
+        raise RuntimeError("the audience's figures are not ready (assets/crowd/full/state: %s): run tools/crowd_build.sh, or "
+                           "wait for the one that runs" % now)
     lay = json.load(open(os.path.join(full, "atlas.json")))
     tn = texture(import_files, os.path.join(full, "atlas_n.png"), False)
     tc = texture(import_files, os.path.join(full, "atlas_c.png"), True)
@@ -828,7 +830,7 @@ def build(root, import_files):
         head = head or tex
     detail = texture(import_files, os.path.join(full, "skin_detail.png"), False) if os.path.exists(os.path.join(full, "skin_detail.png")) else None
     near = near_material(first)
-    # the earlier figures' textures (one per state, with normals: blender/crowd_real.py) go, now that the new
+    # the earlier figures' textures (one per state, with normals, of 2026-12-16) go, now that the new
     # material no longer refers to them
     lib = unreal.EditorAssetLibrary
     gone = 0

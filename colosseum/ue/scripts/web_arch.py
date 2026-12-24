@@ -1,6 +1,6 @@
 """The browser version's own copies of the two state maps, with lighter architecture (web only).
 
-    "/Users/Shared/Epic Games/UE_5.9/Engine/Binaries/Mac/UnrealEditor-Cmd" "$PWD/colosseum/ue/Colosseum/Colosseum.uproject" \
+    . shared/tools/ue_env.sh; "$UE_CMD" "$PWD/colosseum/ue/Colosseum/Colosseum.uproject" \
         -run=pythonscript -script="$PWD/colosseum/ue/scripts/web_arch.py" -EnablePlugins=GeometryScripting \
         -unattended -nosplash -stdout
 
@@ -9,7 +9,7 @@ architecture mesh there of at least COLOSSEUM_WEB_MIN_TRIS triangles (default 10
 /Game/Web/Architecture/ (the same sub-paths) simplified to a geometric tolerance of COLOSSEUM_WEB_TOL centimetres (default 0.5;
 hard edges and UV seams are kept). Its complex collision (the mesh's ComplexCollisionMesh, a second copy under
 /Game/Web/Collision/...) is the Mac mesh's own triangles wherever the walking visitor can touch them (near any place the
-walk test reached, renders/walk/r10) and a copy simplified to COLOSSEUM_WEB_COLL_TOL centimetres (default 2) elsewhere, so
+walk test reached, assets/reach) and a copy simplified to COLOSSEUM_WEB_COLL_TOL centimetres (default 2) elsewhere, so
 the web walk reaches exactly the Mac's places; a mesh no component collides with gets no collision. With COLOSSEUM_WEB_COLL_DATA=1 (the
 default) no collision copy is cooked: the copies cook no collision triangles, and the same collision triangles (and those
 of the colliding Mac meshes left alone before, which then get verbatim copies) ship as compact mesh data in
@@ -38,8 +38,8 @@ MIN_TRIS = int(os.environ.get("COLOSSEUM_WEB_MIN_TRIS", "1000"))
 # plants are cards of separate leaves, which simplifying to a tolerance removes (the trees were bare in the first web copy)
 # how far (cm) each mesh lies from the nearest place a visitor can stand: the reach flood's reach_<state>.csv (Blender
 # metres of the feet, ColosseumWalkTests; the Mac's, and reach_<state>_web.csv the web's) in COLOSSEUM_WEB_REACH
-# (default colosseum/renders/walk/r10); missing files mean 0 everywhere
-REACH = os.environ.get("COLOSSEUM_WEB_REACH", os.path.join(os.path.dirname(__file__), "..", "..", "renders", "walk", "r10"))
+# (default colosseum/assets/reach, kept there by tools/walk_tests.sh --keep-reach); need_reach stops the run without them
+REACH = os.environ.get("COLOSSEUM_WEB_REACH", os.path.join(os.path.dirname(__file__), "..", "..", "assets", "reach"))
 PIXEL = float(os.environ.get("COLOSSEUM_WEB_PIXEL", "0.001"))     # one pixel at 1080p and 90 degrees, per cm of distance
 COLL_PIXEL = float(os.environ.get("COLOSSEUM_WEB_COLL_PIXEL", "0.005"))
 WEB_FIGURES = os.environ.get("COLOSSEUM_WEB_FIGURES", "1") == "1"   # the emperor and guards on web copies (plain eyes)
@@ -782,34 +782,6 @@ def _out(r, t):
     return r
 
 
-def touched(dm, xfs):
-    """Triangle ids of dm (mesh space) whose world box, under any of the component transforms xfs, meets the touch
-    region, and the ids of the others."""
-    q, lu = unreal.GeometryScript_MeshQueries, unreal.GeometryScript_List
-    region, cell = touch_region(), TOUCH_CELL
-    pos = lu.convert_vector_list_to_array(_out(q.get_all_vertex_positions(dm, False), unreal.GeometryScriptVectorList))
-    tris = lu.convert_triangle_list_to_array(_out(q.get_all_triangle_indices(dm, False), unreal.GeometryScriptTriangleList))
-    pts = [(v.x, v.y, v.z) for v in pos]
-    hit = [False] * len(tris)
-    for xf in xfs:
-        o = xf.transform_location(unreal.Vector(0, 0, 0))
-        ax = [xf.transform_location(unreal.Vector(*e)) - o for e in ((1, 0, 0), (0, 1, 0), (0, 0, 1))]
-        m = [(ax[0].x, ax[1].x, ax[2].x, o.x), (ax[0].y, ax[1].y, ax[2].y, o.y), (ax[0].z, ax[1].z, ax[2].z, o.z)]
-        w = [tuple((r[0] * x + r[1] * y + r[2] * z + r[3]) / cell for r in m) for x, y, z in pts]
-        for i, t in enumerate(tris):
-            if hit[i] or t.x < 0:
-                continue
-            a, b, c = w[t.x], w[t.y], w[t.z]
-            lo = [int(math.floor(min(a[k], b[k], c[k]))) for k in range(3)]
-            hi = [int(math.floor(max(a[k], b[k], c[k]))) for k in range(3)]
-            if any(_key(x, y, z) in region for x in range(lo[0], hi[0] + 1) for y in range(lo[1], hi[1] + 1)
-                   for z in range(lo[2], hi[2] + 1)):
-                hit[i] = True
-    yes = [i for i, t in enumerate(tris) if hit[i] and t.x >= 0]
-    no = [i for i, t in enumerate(tris) if not hit[i] and t.x >= 0]
-    return yes, no
-
-
 _feet = None
 
 
@@ -1085,79 +1057,6 @@ def web_looks():
     return {"EyeLeft": eye, "EyeRight": eye, "Teeth": teeth, "Saliva": hidden, "EyeShell": hidden, "EyeEdge": hidden}
 
 
-# the emperor's cloth, leather and gold textures and his head roughness are byte-identical to the guards' (the same
-# sources, imported twice: 2.26 MB cooked): the web copies of his materials sample the guards' textures
-TWINS = ("T_Wool_C", "T_Wool_N", "T_Wool_R", "T_Leather_C", "T_Leather_N", "T_Leather_R", "T_Gold_C", "T_Gold_N", "T_Head_R")
-TWIN_FROM, TWIN_TO = "/Game/Emperor/Textures/", "/Game/Guards/Textures/"
-
-
-def _connected(m):
-    """The expressions that feed m's outputs."""
-    mel, seen, todo = unreal.MaterialEditingLibrary, [], []
-    mp = unreal.MaterialProperty
-    for p in (mp.MP_BASE_COLOR, mp.MP_NORMAL, mp.MP_ROUGHNESS, mp.MP_METALLIC, mp.MP_SPECULAR, mp.MP_AMBIENT_OCCLUSION,
-              mp.MP_OPACITY, mp.MP_OPACITY_MASK, mp.MP_EMISSIVE_COLOR, mp.MP_SUBSURFACE_COLOR, mp.MP_WORLD_POSITION_OFFSET):
-        try:
-            e = mel.get_material_property_input_node(m, p)
-        except Exception:
-            e = None
-        if e is not None:
-            todo.append(e)
-    while todo:
-        e = todo.pop()
-        if e in seen:
-            continue
-        seen.append(e)
-        todo += [i for i in mel.get_inputs_for_material_expression(m, e) if i is not None]
-    return seen
-
-
-def _sampled(m):
-    """The textures m's connected texture expressions sample (package paths)."""
-    out = []
-    for e in _connected(m):
-        if isinstance(e, unreal.MaterialExpressionTextureBase):
-            t = e.get_editor_property("texture")
-            if t is not None:
-                out.append(t.get_path_name().split(".")[0])
-    return out
-
-
-def web_twin_material(mi):
-    """mi, or its web copy sampling the guards' twins of the emperor's textures."""
-    path = mi.get_path_name().split(".")[0]
-    if not isinstance(mi, unreal.Material) or not path.startswith("/Game/Emperor/"):
-        return mi
-    if path in figs:
-        return figs[path]
-    # get_used_textures lists nothing in a commandlet (no compiled shaders): walk the expressions instead
-    used = _sampled(mi)
-    if not any(u.startswith(TWIN_FROM) and u[len(TWIN_FROM):] in TWINS for u in used):
-        figs[path] = mi
-        return mi
-    dest = "/Game/Web" + path[len("/Game"):]
-    if assets.does_asset_exist(dest):
-        assets.delete_asset(dest)
-    m = assets.duplicate_asset(path, dest)
-    n = 0
-    for e in _connected(m):
-        if isinstance(e, unreal.MaterialExpressionTextureBase):
-            t = e.get_editor_property("texture")
-            p = t.get_path_name().split(".")[0] if t is not None else ""
-            if p.startswith(TWIN_FROM) and p[len(TWIN_FROM):] in TWINS:
-                e.set_editor_property("texture", unreal.load_asset(TWIN_TO + p[len(TWIN_FROM):]))
-                n += 1
-    try:
-        unreal.MaterialEditingLibrary.recompile_material(m)
-    except RuntimeError:
-        m.modify()   # a commandlet without a renderer compiles no materials: the cook does
-    assets.save_loaded_asset(m, False)
-    left = _sampled(m)
-    log("%s: %d texture samples on the guards' twins; uses %s" % (dest, n, ", ".join(x.split("/")[-1] for x in left)))
-    figs[path] = m
-    return m
-
-
 def web_figure(path):
     """The web copy of a figure's mesh, its MetaHuman eye and mouth materials replaced (the eyelashes stay)."""
     if path not in figs:
@@ -1175,8 +1074,6 @@ def web_figure(path):
                 if k is None:
                     raise RuntimeError("no web look for slot %s of %s" % (n, path))
                 sm.set_editor_property("material_interface", looks[k])
-            elif mi is not None:
-                sm.set_editor_property("material_interface", web_twin_material(mi))
             mats.append(sm)
         sk.set_editor_property("materials", mats)
         assets.save_loaded_asset(sk, False)
@@ -1680,8 +1577,19 @@ def convert(state):
     log("%s: %d components on web meshes, %d left on the Mac meshes" % (web_map, swapped, kept))
 
 
+def need_reach():
+    """Without the reach floods every copy would keep its error for the nearest distance (much larger maps) and no
+    collision would stay the Mac's own near the visitor, so a missing file stops the run before anything is written."""
+    want = ["reach_%s%s.csv" % (s.lower(), w) for s in MAPS for w in ("", "_web")]
+    lost = [n for n in want if not os.path.exists(os.path.join(REACH, n))]
+    if lost:
+        raise RuntimeError("web_arch: no %s in %s: run colosseum/tools/walk_tests.sh <out> --keep-reach first (it copies "
+                           "them there), or name their folder in COLOSSEUM_WEB_REACH" % (", ".join(lost), os.path.abspath(REACH)))
+
+
 def main():
     t0 = time.time()
+    need_reach()
     load_cache()
     # a commandlet's asset registry may not have scanned the earlier run's copies yet (the map copy then fails)
     unreal.AssetRegistryHelpers.get_asset_registry().scan_paths_synchronous(["/Game/Web"], True)

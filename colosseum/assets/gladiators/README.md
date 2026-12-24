@@ -26,8 +26,8 @@ blender -b --factory-startup -P blender/gladiator_kit/hair.py          # the two
 ue/build.sh gladiators
 ```
 
-`blender/gladiator_kit/bl_kit.py` is the first kit's script (flat murmillo and thraex pieces), kept for the record; it
-still has the test project's paths and is not run.
+The first kit's script (`bl_kit.py`: flat murmillo and thraex pieces, of the test project) was removed on 2026-12-24; it is in
+the repository's history.
 
 ### What a kit piece carries now
 

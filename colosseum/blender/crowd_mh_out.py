@@ -1,5 +1,5 @@
 """The second half of blender/crowd_mh.py: a posed, dressed figure into the near figure (FBX), its texture, and the
-file the cards are made from (tools/crowd_atlas_real.py).
+file the cards are made from (tools/crowd_atlas_mh.py).
 
     weights   the skinned parts keep MakeHuman's; the dress takes those of the nearest point of the body
     offsets   the two small changes of pose (crowd_mh.IDLE, CHEER) as each point's move, in the figure's frame

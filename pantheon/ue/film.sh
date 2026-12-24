@@ -12,14 +12,14 @@
 set -euo pipefail
 NAME="$1"; W="$2"; H="$3"; SUFFIX="${4:-h}"; QUALITY="${5:-3}"; FPS="${6:-30}"; SPEED="${7:-1}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-UE="/Users/Shared/Epic Games/UE_5.9/Engine/Binaries/Mac/UnrealEditor.app/Contents/MacOS/UnrealEditor"
+. "$ROOT/../shared/tools/ue_env.sh" || exit 1
 OUT="$ROOT/renders/game_${NAME}_${SUFFIX}"
 mkdir -p "$OUT"
 if ls "$OUT" | grep -q '^frame\.'; then
     echo "frames of an earlier recording are in $OUT: move them away first" >&2
     exit 1
 fi
-"$UE" "$ROOT/ue/Pantheon/Pantheon.uproject" -game -RenderOffscreen -windowed -ResX="$W" -ResY="$H" \
+"$UE_APP" "$ROOT/ue/Pantheon/Pantheon.uproject" -game -RenderOffscreen -windowed -ResX="$W" -ResY="$H" \
     -PantheonFilm="$ROOT/ue/films/$NAME.txt" -PantheonFilmOut="$OUT" -PantheonFilmFps="$FPS" -PantheonFilmSpeed="$SPEED" \
     -PantheonQuality="$QUALITY" -unattended -nosplash -NoLoadingScreen -log > "$OUT/record.log" 2>&1
 echo "frames: $(ls "$OUT" | grep -c '^frame\.')"

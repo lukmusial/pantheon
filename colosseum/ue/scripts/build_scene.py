@@ -1,11 +1,15 @@
 """The level: materials, meshes and the three maps.
 
-    ue/build.sh [past] [ruin] [shared] [runtime] [statues] [emperor] [sound] [sailors]   (nothing named: all)
+    ue/build.sh [runtime] [statues] [emperor] [sound] [sailors] [past] [ruin] [shared] [invaders]   (nothing named: all these)
+    ue/build.sh gladiators | crowd | grooms | materials | web                    (never part of "all")
 
 "statues" imports the figures again, "emperor" Hadrian and his guards (emperor.py), "sound" the recordings (sound.py); "past" alone places those already imported.
 "sailors" the velarium's crew (sailors.py): imported, and placed into the past's map as it is unless "past" builds it.
 "crowd" alone builds only the audience's part of "runtime" (card, atlases, near figures and their two materials):
 the full look (crowd_look.py), or with CROWD_LOOK=0 in the environment the old capsule ghosts.
+"grooms" the front rows' beards, brows and hair (crowd_grooms.py): ue/build.sh runs "grooms-lib" (the library's strands out),
+Blender, then "grooms" (the figures' own in). "gladiators" the gladiators' part of "runtime"; "materials" the stones alone;
+"web" the browser version's per-platform settings (web_prep.py).
 
 /Game/Maps/Colosseum holds sky, sun and post-process; /Game/Maps/Past and /Game/Maps/Ruin hold one state each
 (AColosseumTime loads both and shows one). Geometry: blender/build_colosseum.py, assets/architecture/fbx.
@@ -170,8 +174,11 @@ def stone_materials():
     out.update(banner_materials())
     try:                                    # the Meta Sudans's marble, pool and falls (fountain.py)
         out.update(fountain.materials(ROOT, import_files, STONES["Marble"], VEINS["Marble"]))
-    except Exception as e:                  # the level still builds: plain marble and the old flat water
-        log("fountain materials failed (%s): plain stand-ins" % e)
+    except Exception as e:
+        fountain.problem("materials failed (%s)" % e)
+    fountain.check("materials")             # stops here unless FOUNTAIN_OPTIONAL=1: then plain marble and the old flat water
+    if "MetaFall" not in out:
+        log("fountain materials failed: plain stand-ins")
         out.update(MetaMarble=out["Marble"], MetaWater=out["Water"], MetaFall=out["Water"], MetaBronze=out["Bronze"])
     return out
 
@@ -603,7 +610,7 @@ def place_landmarks(actors, rows):
         d = data[name]
         # its own copy of the arch figure with LOD 0 only: the packaged app traced its shadows against a coarser LOD
         # than the one drawn (only the coarsest ray tracing LOD stays resident; ray tracing ignores the forced LOD),
-        # which left dark islands on the bronze. Costs the web about 150,000 triangles (scratchpad size100.md).
+        # which left dark islands on the bronze. Costs the web about 150,000 triangles.
         src, path = "/Game/Statues/" + d["statue"], "/Game/Statues/%s_%s" % (d["statue"], name.lower())
         if not assets.does_asset_exist(path):
             assets.duplicate_asset(src, path)
@@ -878,6 +885,12 @@ def main():
         crowd_assets()
     if "runtime" in WHAT or "gladiators" in WHAT:
         gladiator_assets()
+    if "grooms-lib" in WHAT:
+        import crowd_grooms
+        crowd_grooms.export_lib(os.path.join(ROOT, "assets", "crowd", "grooms", "lib"))
+    if "grooms" in WHAT:
+        import crowd_grooms
+        crowd_grooms.import_figs(os.path.join(ROOT, "assets", "crowd", "grooms", "out"))
     if "statues" in WHAT:
         statue_meshes()
     if "emperor" in WHAT:

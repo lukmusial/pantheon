@@ -1,6 +1,7 @@
 """Hadrian at the games and two praetorians, in the imperial box (south, bay 60; blender/build_colosseum.py imperial_box).
 
-    emperor_assets()        imports them into /Game/Emperor and /Game/Guards ("emperor" in ue/build.sh)
+    emperor_assets()        imports them into /Game/Emperor, /Game/Guards and /Game/Box20, and the textures more than one of
+                            them wears into /Game/Figures/Textures ("emperor" in ue/build.sh)
     place_emperor(actors)   puts them in the past level (build_scene.state_map); the ruin has no one in the box
 
 The figures are MetaHuman bodies dressed and fitted in Blender (the EmperorMH test project), exported to assets/emperor:
@@ -34,6 +35,10 @@ MEL = unreal.MaterialEditingLibrary
 AT = unreal.AssetToolsHelpers.get_asset_tools()
 
 EMP, GUARDS = "/Game/Emperor", "/Game/Guards"
+# what figures of more than one folder wear, imported once (each folder had its own copy until 2026-12-24)
+FIGURE_TEXTURES = "/Game/Figures/Textures"
+SHARED_TEXTURES = ("Wool", "WoolWhite", "Leather", "Gold", "Mail", "Shield")     # T_<name>_*
+SHARED_SKIN = ("T_Head_R",)
 MH = "/MetaHumanCharacter"
 LIB = MH + "/Optional/Grooms"
 # MetaHuman library grooms per figure: kind folder, name, our material style ("hair", "brows" greying less, "fuzz").
@@ -135,7 +140,22 @@ def fbx_options(kind, skeleton=None, morphs=False):
     return o
 
 
+_imported = {}      # the shared textures this build has made: name -> (texture, kind)
+
+
+def is_shared(name):
+    return name in SHARED_SKIN or name.split("_")[1] in SHARED_TEXTURES
+
+
 def texture(name, dest, kind="color"):
+    """a file of assets/emperor/textures, in dest, or in FIGURE_TEXTURES if figures share it (imported once a build)"""
+    if is_shared(name):
+        dest = FIGURE_TEXTURES
+        if name in _imported:
+            tex, was = _imported[name]
+            if was != kind:
+                raise RuntimeError("%s: imported as %s, asked for as %s" % (name, was, kind))
+            return tex
     path = os.path.join(SRC, "textures", name + (".png" if os.path.exists(os.path.join(SRC, "textures", name + ".png")) else ".jpg"))
     tex = run_import(path, dest, name)[0]
     if kind == "normal":
@@ -145,6 +165,8 @@ def texture(name, dest, kind="color"):
         tex.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_MASKS)
         tex.set_editor_property("srgb", False)
     EAL.save_loaded_asset(tex)
+    if is_shared(name):
+        _imported[name] = (tex, kind)
     return tex
 
 
@@ -682,9 +704,10 @@ def lib_materials(ga, folder, fig, style):
 
 
 def emperor_assets():
-    for d in (EMP, GUARDS, BOX20):
+    for d in (EMP, GUARDS, BOX20, FIGURE_TEXTURES):
         if EAL.does_directory_exist(d):
             EAL.delete_directory(d)
+    _imported.clear()
     unreal.SystemLibrary.execute_console_command(None, "Interchange.FeatureFlags.Import.FBX 0")    # the FBX importer's options above
     try:
         hadrian()
@@ -696,16 +719,16 @@ def emperor_assets():
 
 
 def check_references():
-    """everything the figures use is in /Game/Emperor, /Game/Guards, the MetaHumanCharacter plugin or the engine"""
+    """everything the figures use is in their three folders, FIGURE_TEXTURES, the MetaHumanCharacter plugin or the engine"""
     reg = unreal.AssetRegistryHelpers.get_asset_registry()
     opts = unreal.AssetRegistryDependencyOptions(include_soft_package_references=True, include_hard_package_references=True)
     bad, n = set(), 0
-    for d in (EMP, GUARDS, BOX20):
+    for d in (EMP, GUARDS, BOX20, FIGURE_TEXTURES):
         for path in EAL.list_assets(d, recursive=True, include_folder=False):
             n += 1
             for dep in reg.get_dependencies(path.split(".")[0], opts) or []:
                 dep = str(dep)
-                if not dep.startswith((EMP, GUARDS, BOX20, MH + "/", "/Engine/", "/Script/", "/HairStrands/")):
+                if not dep.startswith((EMP, GUARDS, BOX20, FIGURE_TEXTURES, MH + "/", "/Engine/", "/Script/", "/HairStrands/")):
                     bad.add("%s -> %s" % (path, dep))
     if bad:
         raise RuntimeError("figures reference outside assets: " + "; ".join(sorted(bad)))

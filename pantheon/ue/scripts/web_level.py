@@ -77,7 +77,7 @@ LM_FIXED = {"Forecourt_City_Red": 256, "Forecourt_City_Ochre": 256, "Forecourt_C
             "Forecourt_Blockers": 32,
             # the coffers: at 512 (from its size) each coffer had a few texels and the dome read flat (sheet_06)
             "Dome_Inner": 2048,
-            # lightmap texels by need (round 19b, scratchpad web19b/texneed.py): a texel at most 2 screen pixels at
+            # lightmap texels by need: a texel at most 2 screen pixels at
             # 1920 wide and 90 degrees from the nearest standing place (UV1 texels a metre >= 480 / distance in m).
             # Dome_Inner meets it exactly at 2048 (24 a metre, 20 m away); the 25 meshes at 1024 are all under it
             # (most are within reach: 0-2 m) but Recess_Ceilings (1.4x, and 512 would be under), so they stay. The

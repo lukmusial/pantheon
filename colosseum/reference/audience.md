@@ -1,6 +1,6 @@
 # The audience: who sat where, and in what
 
-What the crowd shows (`AColosseumCrowd::ClassFor`, `blender/crowd_real.py`, `ue/scripts/crowd_look.py`,
+What the crowd shows (`AColosseumCrowd::ClassFor`, `blender/crowd_mh.py`, `ue/scripts/crowd_look.py`,
 `tools/crowd_places.py`) and what it rests on. By the user's decision of 2026-12-16 the audience are real, solid
 figures in natural colours, lit like the rest of the scene, no longer ghosts (the code keeps its "ghost" names and
 key G; the old capsule ghosts still build with `CROWD_LOOK=0 ue/build.sh crowd`). Ancient sources are cited by author and passage, modern ones by author and year; none was

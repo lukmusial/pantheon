@@ -8,9 +8,9 @@
 set -euo pipefail
 PRESET="${1:-MRQ_Stills}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-UE="/Users/Shared/Epic Games/UE_5.9/Engine/Binaries/Mac/UnrealEditor.app/Contents/MacOS/UnrealEditor"
+. "$ROOT/../shared/tools/ue_env.sh" || exit 1
 DIR="${PANTHEON_SEQ_DIR:-/Game/Cinematics}"
-"$UE" "$ROOT/ue/Pantheon/Pantheon.uproject" "${PANTHEON_MAP:-/Game/Maps/Pantheon}" -game \
+"$UE_APP" "$ROOT/ue/Pantheon/Pantheon.uproject" "${PANTHEON_MAP:-/Game/Maps/Pantheon}" -game \
     -LevelSequence="$DIR/${PANTHEON_SEQ:-SEQ_Flythrough}" \
     -MoviePipelineConfig="$DIR/$PRESET" \
     -RenderOffscreen -windowed -resx=1280 -resy=720 -unattended -nosplash -nop4 -NoLoadingScreen -log \

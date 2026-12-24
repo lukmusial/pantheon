@@ -21,7 +21,7 @@ set -euo pipefail
 ROOT=$(cd "${1:?usage: package_mac.sh <project folder> [version]}" && pwd)
 VERSION=${2:-1.0.0}
 : "${APP_NAME:?}" "${APP_TITLE:?}" "${APP_SUBTITLE:?}" "${APP_KEYS:?}" "${APP_INTRO:=}" "${APP_CREDITS:=}"
-UAT="/Users/Shared/Epic Games/UE_5.9/Engine/Build/BatchFiles/RunUAT.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/ue_env.sh" || exit 1
 LOG="$ROOT/dist_build.log"
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT

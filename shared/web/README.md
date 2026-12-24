@@ -3,7 +3,8 @@
 The scripts in this folder package an Unreal project of this repository for the web, run it in Chrome with the
 engine's browser harness, take screenshots from a list of viewpoints and put them side by side with the Mac app's.
 Both projects use them; nothing here is specific to one of them except the defaults named below. The engine's own
-documentation is in `/Users/Shared/Epic Games/UE_5.9/Engine/Platforms/Wasm/Docs/` (README.md first).
+documentation is in `Engine/Platforms/Wasm/Docs/` of the engine (README.md first). The scripts look for the engine in
+`/Users/Shared/Epic Games/UE_5.9`; set `UE_ROOT` if it is elsewhere (`../tools/ue_env.sh`).
 
 The web runs Unreal's mobile renderer (the mobile deferred tier on desktop GPUs, the forward tier on phones). It
 has no Nanite, Lumen, ray tracing, virtual shadow maps or volumetric fog, so a level lit by Lumen needs its own
@@ -33,6 +34,7 @@ Run the commands from the repository root. `env.sh` is sourced by every script; 
 | `run.sh` | Loads a stage in Chrome with the engine's harness (`webrun.py`) and writes `result.json`, the console log and screenshots |
 | `webshots.py` | Screenshots from a views file, through the project's shots mode (Development stages only) |
 | `compare_sheet.py` | A sheet with one row per viewpoint and one column per source (Mac app, web, ...) |
+| `engine_patches/apply.sh` | Puts our fix into the engine's browser harness (below) |
 | `serve.sh` | Serves a stage locally with the headers a web build needs, to open it in a browser by hand |
 | `with_lock.sh` | Runs a command while holding a mkdir lock (the GPU lock for browser runs, a project's content lock for cooks) |
 
@@ -81,11 +83,15 @@ with fixed waits as much as with the tour. For the Pantheon's shots list, pass `
 The engine writes no frame log on the web (`-UERunFrameLog` does not apply to Wasm), so frame times come from an
 init script in the page (scratch tools, not in the repo).
 
-The harness (`run_page.py` in the engine's `Platforms/Wasm/Build/Tools/web`, outside this repo) has a local fix as
-of 2026-12-21: Chrome's crash reporter leaves Chrome's process tree and keeps Chrome's error output pipe to the
-Playwright driver open, so the driver never saw Chrome end and every Colosseum run hung after its end until the
-watchdog (exit 126). The harness now ends every Chrome process that still holds the driver's pipes, when it stops a
-run and before the final close. A run the harness stops is still killed before the game exits.
+The harness (`run_page.py` in the engine's `Platforms/Wasm/Build/Tools/web`, outside this repository) needs a local fix,
+kept in `engine_patches/run_page.py.kill-pipe-holders.patch`: Chrome's crash reporter leaves Chrome's process tree and
+keeps Chrome's error output pipe to the Playwright driver open, so the driver never saw Chrome end and every Colosseum run
+hung after its end until the watchdog (exit 126). With the fix the harness ends every Chrome process that still holds the
+driver's pipes, when it stops a run and before the final close. A run the harness stops is still killed before the game
+exits. After installing or updating the engine:
+
+    shared/web/engine_patches/apply.sh --check      is the fix in?
+    shared/web/engine_patches/apply.sh              put it in (does nothing when it is)
 
 ### Page patches
 
@@ -139,6 +145,17 @@ the Brotli files, as a real host must.
 writes `deploy-plan.txt`, `deploy-plan.json` and the host's configuration snippet (nginx, Apache) to the plan
 folder. It checks the stage, lists every file with its content type and cache rule, and gives the switch,
 rollback and cleanup steps. A person publishes it with their own credentials after reading the plan.
+
+## The Colosseum
+
+The browser version has its own maps under `/Game/Web/Maps`: the shared map with a procedural sky, and copies of the two
+state maps with lighter meshes and collision. After any Mac build that changes what the browser shows:
+
+    colosseum/tools/web_build.sh                                          settings, recordings and seats, the web's maps
+    colosseum/tools/web_build.sh settings,phys,arch,package colosseum/dist/web/ship Shipping -nodebuginfo
+
+The script's header explains the steps. It needs the walk tests' reach floods in `colosseum/assets/reach`
+(`colosseum/tools/walk_tests.sh <out> --keep-reach`).
 
 ## The Pantheon
 

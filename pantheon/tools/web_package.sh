@@ -49,7 +49,8 @@ unset WEB_LOCK
 # the never-cook list for the plugins left out of the browser program (see above)
 NEVERCOOK=$(mktemp -t pantheon_web_nevercook)
 trap 'rm -f "$NEVERCOOK"' EXIT
-/usr/bin/python3 -I - "$ROOT/pantheon/ue/Pantheon/Pantheon.uproject" "$NEVERCOOK" "${UE_ROOT:-/Users/Shared/Epic Games/UE_5.9}" <<'PY' || exit 1
+. "$ROOT/shared/tools/ue_env.sh" || exit 1
+/usr/bin/python3 -I - "$ROOT/pantheon/ue/Pantheon/Pantheon.uproject" "$NEVERCOOK" "$UE_ROOT" <<'PY' || exit 1
 import glob, json, os, sys
 project, out, ue = sys.argv[1:4]
 denied = [p['Name'] for p in json.load(open(project))['Plugins'] if 'Wasm' in p.get('PlatformDenyList', [])]

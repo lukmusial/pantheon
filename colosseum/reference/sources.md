@@ -162,8 +162,8 @@ What the skin is made of:
   usable in Unreal projects only.
 
 ## The audience's figures (2026-12-16)
-Nothing was downloaded for them. They are made by `blender/crowd_real.py` from what the emperor's party and the
-gladiators already use, so the same credits and limits apply:
+The first figures, replaced the same evening by those of the next section (their scripts were removed on 2026-12-24). Nothing
+was downloaded for them; they were made from what the emperor's party and the gladiators already use:
 - bodies, the seated toga and tunic: assets/emperor/hadrian/SK_Hadrian.fbx and assets/gladiators/Gladiator_FullBody.fbx
   (Epic's MetaHuman content, Unreal Engine licence, usable in Unreal projects only);
 - heads: mixes of the three faces of Hadrian and the two guards, with their colour textures (the bake of Lee

@@ -1,6 +1,6 @@
 """The Colosseum's neighbourhood in both states: the valley and its hills, roads, trees and, further off, the city as
 low blocks. The monuments nearby: landmarks.py; the trees themselves: trees.py. Positions and sizes:
-reference/surroundings.json (sources in reference/surroundings_research.md).
+reference/surroundings.json (sources in reference/surroundings_research.md; corrected by hand, no script writes it).
 
 The data gives places in metres east and north of the Colosseum's centre; frame() turns them into the building's
 axes (long axis on X, towards the east entrance). The ground is one mesh, a polar grid round the building: fine

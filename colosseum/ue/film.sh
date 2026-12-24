@@ -13,9 +13,10 @@
 # neither shimmer nor smear. The photographed sky (CLOUDS=b) needs no settings; the cvars do nothing there.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"; OUT="$ROOT/$1"; mkdir -p "$OUT"
+. "$ROOT/../shared/tools/ue_env.sh" || exit 1
 SOUND=-DeterministicAudio; [ "${FILM_SOUND:-1}" = 0 ] && SOUND=-nosound
 RES="${FILM_RES:-1080x1920}"; RX="${RES%x*}"; RY="${RES#*x}"; FILMPATH="$ROOT/${FILM_PATH:-tools/film/flythrough.txt}"
-"/Users/Shared/Epic Games/UE_5.9/Engine/Binaries/Mac/UnrealEditor.app/Contents/MacOS/UnrealEditor" \
+"$UE_APP" \
     "$ROOT/ue/Colosseum/Colosseum.uproject" /Game/Maps/Colosseum -game -RenderOffscreen -windowed -ResX="$RX" -ResY="$RY" \
     -unattended -nosplash -nop4 -NoLoadingScreen $SOUND -UseFixedTimeStep -FPS=30 \
     -ColosseumFilm="$FILMPATH" -ColosseumFilmOut="$OUT" -stdout -FullStdOutLogOutput \

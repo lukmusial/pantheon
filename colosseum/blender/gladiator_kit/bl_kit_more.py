@@ -28,13 +28,13 @@ Conventions follow ../scripts/bl_kit.py (the murmillo and thraex kit):
   of a blade's edge along Blender -Y (Unreal +Y), +Z up: SetWeapon puts the origin at the right fist with X along the
   figure's blade direction.
 - Shields: the middle of the face at the origin, face +X, top +Z (SetShield).
-- One FBX per piece, SM_<Name>.fbx, exported as bl_kit.py exports them (selection only, mesh, smoothing FACE,
-  no leaf bones). Unlike bl_kit.py, faces are smooth with hard edges split by angle, so the normals survive any
+- One FBX per piece, SM_<Name>.fbx, exported with the selection only, as mesh, smoothing FACE,
+  no leaf bones. Faces are smooth with hard edges split by angle, so the normals survive any
   importer.
 
 Shapes and sizes: colosseum/reference/fighting.md and the sources in README.md.
-Helpers tube(), ellipsoid(), blade(), conform(), around_bone(), bands() are copied from bl_kit.py (which must not be
-imported: it runs on import)."""
+tube(), ellipsoid(), conform(), around_bone() and bands() are those of the first, flat kit's script (bl_kit.py, removed
+2026-12-24; in the history)."""
 import bpy, bmesh, math, json, os, sys
 import numpy as np
 from mathutils import Vector, Matrix, Quaternion
@@ -341,33 +341,6 @@ def bead(bm, c, along, rl, rr, seg=8, rings=5):
     for k in range(len(rows) - 1):
         for j in range(seg):
             bm.faces.new([rows[k][j], rows[k][(j + 1) % seg], rows[k + 1][(j + 1) % seg], rows[k + 1][j]])
-
-
-def blade(bm, centre, width, thick, normal, rib=0.0):
-    """A blade along a centreline, width across in the plane normal to 'normal'. rib > 0: a midrib (8-sided section,
-    the rib's half width as a fraction of the width); else the lozenge of bl_kit.py."""
-    rings = []
-    n = len(centre)
-    for k in range(n):
-        d = (centre[min(k + 1, n - 1)] - centre[max(k - 1, 0)]).normalized()
-        a = normal.cross(d).normalized()
-        w, t = width[k], thick[k]
-        c = centre[k]
-        if rib:
-            sec = [a * w, a * w * 0.55 + normal * t * 0.35, a * w * rib + normal * t * 0.55, normal * t,
-                   -a * w * rib + normal * t * 0.55, -a * w * 0.55 + normal * t * 0.35, -a * w,
-                   -a * w * 0.55 - normal * t * 0.35, -a * w * rib - normal * t * 0.55, -normal * t,
-                   a * w * rib - normal * t * 0.55, a * w * 0.55 - normal * t * 0.35]
-        else:
-            sec = [a * w, normal * t, -a * w, -normal * t]
-        rings.append([bm.verts.new(c + s) for s in sec])
-    m = len(rings[0])
-    for k in range(n - 1):
-        for j in range(m):
-            bm.faces.new([rings[k][j], rings[k][(j + 1) % m], rings[k + 1][(j + 1) % m], rings[k + 1][j]])
-    bm.faces.new(list(reversed(rings[0])))
-    tip = rings[-1]
-    bmesh.ops.pointmerge(bm, verts=tip, merge_co=sum((v.co for v in tip), Vector()) / len(tip))
 
 
 def lathe(bm, prof, seg=16, x0=0.0):

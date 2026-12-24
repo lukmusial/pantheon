@@ -1,5 +1,5 @@
 """The audience's figures on MakeHuman (the default look of the ghost crowd; CROWD_LOOK=0 builds the old capsule
-ghosts). Replaces blender/crowd_real.py, which made them from the three MetaHuman faces on disk.
+ghosts). Driven by tools/crowd_build.sh.
 
 Each figure of blender/crowd_mh_list.py, from its base figure (blender/crowd_mh_cast.py: MakeHuman's body with a
 face of its own, the game-engine rig, eyes, brows, lashes, hair and beard fitted and weighted), in two states: at
@@ -24,7 +24,7 @@ rest (seated; the roof's figures stand) and standing to cheer.
 Written per figure and state (0 at rest, 1 cheering) into assets/crowd/full/:
     near/Fig<NN>_<s>.fbx     the near figure: UV 0 the texture, 1-3 the two offsets, vertex colour the shade
     near/Fig<NN>_C.png       its texture (both states), 2048 x 1024
-    fig/v<NN>_<s>.npz        the same mesh with everything tools/crowd_atlas_real.py needs for the cards
+    fig/v<NN>_<s>.npz        the same mesh with everything tools/crowd_atlas_mh.py needs for the cards
     preview/v<NN>_<s>_<n>.png  four plain views
 
     blender -b --factory-startup --python blender/crowd_mh.py -- <n>[,..] [0|1] [preview]
@@ -54,7 +54,7 @@ STEP = 0.44                    # the feet's step below the seat
 STAND_FORWARD = 0.48           # a standing figure's feet are this far ahead of its seat
 RISE_LEAN = 24.0               # degrees the trunk bends forward half way up from the seat (over the spine; the head a third back)
 ROMAN = 0.955                  # the figures are a little smaller than MakeHuman's (men about 1.68 m, women 1.55 m)
-# what a texel or point is (the texture's alpha; tools/crowd_atlas_real.py and ue/scripts/crowd_look.py: DRESS):
+# what a texel or point is (the texture's alpha; tools/crowd_atlas_mh.py and ue/scripts/crowd_look.py: DRESS):
 # hair-like cards below HAIR_TOP hold their cover (0 to HAIR_TOP), 0.2 skin, 0.3 the eyes, 0.4 a thing of its own
 # colour (shoes, stripes), 0.7 the garment, 1 the outer garment (toned and tinted per seat)
 HAIR_TOP, SKIN, EYE, OWN, GARMENT, OUTER = 0.15, 0.2, 0.3, 0.4, 0.7, 1.0

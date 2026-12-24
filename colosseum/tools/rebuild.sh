@@ -1,5 +1,8 @@
 #!/bin/bash
-# Geometry, Unreal levels and stills in one go: tools/rebuild.sh <renders folder name> [past] [ruin]
+# The architecture alone, from Blender to stills: tools/rebuild.sh <renders folder name> [past] [ruin]
+# Exports the geometry (blender/build_colosseum.py), builds the stone materials and the named state maps and takes stills of
+# them. It does not make the crowd, figures, statues, sky, fountain water or the browser version: the full order is in
+# README.md. Run it holding the project's lock.
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 OUT="$1"; shift; STATES="${*:-past ruin}"; VIEWS="$PWD/tools/views.txt"; [ "$STATES" = past ] && VIEWS="$PWD/tools/views/past.txt"; [ "$STATES" = ruin ] && VIEWS="$PWD/tools/views/ruin.txt"

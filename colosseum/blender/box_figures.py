@@ -8,7 +8,7 @@ the arena (north, bay 20), the editor of the games on his chair with a Vestal an
 Reads and writes assets/emperor (git-ignored: MetaHuman-derived meshes and textures stay out of the repository):
     guards/src/, hadrian/src/   the figures as first exported from the EmperorMH test project (2026-12-15), kept as
                                 they were: GuardA, GuardB (bodies, faces, idle loops) and Hadrian (seated, dressed)
-    mh/<Preset>/                MetaHuman Creator presets exported by ue/scripts/mh_export.py (Face.fbx, Body.fbx in
+    mh/<Preset>/                MetaHuman Creator presets exported by tools/metahuman/export.sh (Face.fbx, Body.fbx in
                                 the A pose, the face textures from the Creator's local texture synthesis, body textures)
     guards/SK_<Name>.fbx, A_<Name>_Idle.fbx, <Name>_Hair.abc, <Name>_Crest.abc     written here (ue/scripts/emperor.py)
     box20/SK_<Name>.fbx, A_<Name>_Idle.fbx                                          written here
@@ -177,35 +177,6 @@ def pose_like(arm, target, locate=("root", "pelvis")):
     for pb in target.pose.bones:
         pb.matrix_basis = Matrix()
     bpy.context.view_layer.update()
-
-
-def apply_pose_as_rest(arm, meshes):
-    """the current pose becomes the rest pose, meshes and all (constraints baked first)"""
-    bpy.context.view_layer.update()
-    mats = {pb.name: pb.matrix.copy() for pb in arm.pose.bones}
-    for pb in arm.pose.bones:
-        for c in list(pb.constraints):
-            pb.constraints.remove(c)
-    for pb in sorted(arm.pose.bones, key=lambda p: len(p.parent_recursive)):
-        pb.matrix = mats[pb.name]
-        bpy.context.view_layer.update()
-    for o in meshes:
-        bpy.context.view_layer.objects.active = o
-        for m in [m for m in o.modifiers if m.type == "ARMATURE"]:
-            # keep the shape, keep the groups
-            data = o.data
-            ev = o.evaluated_get(bpy.context.evaluated_depsgraph_get())
-            new = bpy.data.meshes.new_from_object(ev)
-            o.modifiers.remove(m)
-            o.data = new
-            bpy.data.meshes.remove(data)
-            o.modifiers.new("Armature", "ARMATURE").object = arm
-    bpy.ops.object.select_all(action="DESELECT")
-    arm.select_set(True)
-    bpy.context.view_layer.objects.active = arm
-    bpy.ops.object.mode_set(mode="POSE")
-    bpy.ops.pose.armature_apply(selected=False)
-    bpy.ops.object.mode_set(mode="OBJECT")
 
 
 def neighbours(faces, n):
@@ -396,15 +367,6 @@ def level_cut(co, tris, attrs, f):
                 out_t.append((ab, vid(b), vid(c)))
                 out_t.append((ab, vid(c), ac))
     return np.array([tuple(v) for v in out_co]), out_t, out_w, hem
-
-
-def vertex_normals(co, tris):
-    n = np.zeros_like(co)
-    t = np.array(tris)
-    fn = np.cross(co[t[:, 1]] - co[t[:, 0]], co[t[:, 2]] - co[t[:, 0]])
-    for k in range(3):
-        np.add.at(n, t[:, k], fn)
-    return n / np.maximum(1e-12, np.linalg.norm(n, axis=1))[:, None]
 
 
 def smooth(co, tris, iters, fixed=None, lam=0.5):

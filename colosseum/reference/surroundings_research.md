@@ -2,6 +2,10 @@
 
 Compiled 2026-12-15. Facts only, no modelling. Every figure carries its source URL. Anything I could not source is marked **estimate**.
 
+`surroundings.json` is the source now, corrected by hand since (areas, roads, trees and six of the thirteen landmarks). The script that
+first wrote it from these notes (`tools/make_surroundings.py`) was removed on 2026-12-24: running it would have undone the
+corrections. Edit the JSON.
+
 ## Coordinate frame and method
 
 - Origin: 41.89021 N, 12.49223 E. x = east (m), y = north (m). Conversion: 1e-5 deg lat = 1.112 m, 1e-5 deg lon = 0.829 m.

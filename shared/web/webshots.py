@@ -21,7 +21,8 @@ import subprocess
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-UE_ROOT = os.environ.get("UE_ROOT", "/Users/Shared/Epic Games/UE_5.9")
+UE_ROOT = os.environ.get("UE_ROOT") or subprocess.check_output(
+    ["bash", "-c", '. "$1/../tools/ue_env.sh"; printf %s "$UE_ROOT"', "-", HERE], text=True)
 WEBRUN = os.path.join(UE_ROOT, "Engine/Platforms/Wasm/Build/Tools/web/webrun.py")
 
 

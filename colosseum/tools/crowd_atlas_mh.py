@@ -1,6 +1,5 @@
 """The audience's atlases from the MakeHuman figures blender/crowd_mh.py writes (assets/crowd/full/fig/v<NN>_<s>.npz;
-state s = 0 at rest, 1 cheering; each figure's texture near/Fig<NN>_C.png). Replaces tools/crowd_atlas_real.py, which
-did the same for blender/crowd_real.py's figures and also made the near figures' textures (now Blender's).
+state s = 0 at rest, 1 cheering; each figure's texture near/Fig<NN>_C.png, Blender's).
 
 A card shows its figure as a picture taken from the side the camera is on: 12 directions round the figure (30
 degrees apart, from the front towards its right) at 3 heights (the camera 28 degrees below, level, 30 above),

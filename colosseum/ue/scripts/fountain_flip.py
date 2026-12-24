@@ -1,6 +1,7 @@
 import os, math, json, unreal
-# The Meta Sudans falls as 3D FLIP for the desktop app's near band: one system per wedge (fountain.py place_live).
-# Assets: /Game/Fountain/Live (M_FlipWater, ET_FlipNear, NS_FlipFall). Settings from env FLIP6_* (defaults: the round 8
+# The Meta Sudans falls as 3D FLIP for the desktop app's near band: one system per wedge (fountain.py place_baked).
+# Run by tools/fountain_near.sh, which holds the settings the shipped assets were made with.
+# Assets: /Game/Fountain/Live (FLIP6_DIR: M_FlipWater, ET_FlipNear, NS_FlipFall). Settings from env FLIP6_* (defaults: the round 8
 # look, the sheet widened to a whole 22.5-degree wedge), so a re-tune needs no edit. Log: $FLIP_LOG_DIR/flip_build.txt.
 A = unreal.EditorAssetLibrary
 MEL = unreal.MaterialEditingLibrary
@@ -8,10 +9,12 @@ AT = unreal.AssetToolsHelpers.get_asset_tools()
 MP = unreal.MaterialProperty
 les = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
 actors = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
-SAM = "/Game/Fountain/Live"
+SAM = os.environ.get("FLIP6_DIR", "/Game/Fountain/Live")
 D = os.environ.get("FLIP_LOG_DIR", "/tmp")
 LOG = open(D + "/flip_build.txt", "w")
 def w(s): LOG.write(str(s) + "\n"); LOG.flush(); unreal.log_warning("[flip6] " + str(s)[:300])
+FAILS = []      # every call that failed: the run then ends with an error and without "done"
+def bad(s): FAILS.append(str(s)[:300]); w("FAIL " + str(s))
 E = os.environ.get
 CELLS = int(E("FLIP6_CELLS", "150"))        # Num Cells Max Axis (along the 450 cm height)
 PPC = int(E("FLIP6_PPC", "8"))
@@ -49,7 +52,7 @@ def sset(sp, script, module, inp, t, value, emitter=EM):
     ref = {"system": {"refPath": sp}, "emitterName": emitter, "scriptName": script, "moduleName": module, "inputNameStack": [inp]}
     v, e = call("SetStackInputData", {"stackInputRef": ref, "inputData": {"struct": {"refPath": T[t]}, "value": value}})
     ok = v not in (None, "", "EXC", "INCOMPLETE") and not e
-    w("set %s.%s = %s -> %s" % (module[:28], inp, str(value)[:60], "ok" if ok else "FAIL %s %s" % (str(v)[:120], str(e)[:200])))
+    (w if ok else bad)("set %s.%s = %s -> %s" % (module[:28], inp, str(value)[:60], "ok" if ok else "%s %s" % (str(v)[:120], str(e)[:200])))
 
 # ---- water material. FLIP6_MAT=thin (default): translucent lit, two-sided, Fresnel opacity, slight refraction
 # (a thin falling sheet: clear face-on, silvery at grazing angles). FLIP6_MAT=slw: the round 7 Single Layer Water.
@@ -57,7 +60,7 @@ MAT = E("FLIP6_MAT", "thin")
 TCOL = tuple(float(x) for x in E("FLIP6_TCOL", "0.10,0.13,0.13").split(","))
 OPA = tuple(float(x) for x in E("FLIP6_OPA", "0.05,0.40").split(","))
 
-# ---- fount37: the recorded fall as a vertex-animation texture (AColosseumDesktopWater -FountainRecordVat): one
+# ---- fount37: the recorded fall as a vertex-animation texture (AColosseumDesktopWater -FountainRecord): one
 # static mesh of unconnected triangle slots, UV0 = the corner's texel (column, row within a frame); the texture holds
 # each corner's local position (RGB, half float) and its octahedral normal (7+7 bits coded in the half float's bit
 # pattern, A) for every frame; custom primitive data 1 = the first texture row of the frame shown, 0 = LiveHide
@@ -85,11 +88,11 @@ return normalize(n);
 def add_vat(m):
     for k, v in (("tangent_space_normal", False), ("used_with_niagara_mesh_particles", False), ("used_with_niagara_sprites", False)):
         try: m.set_editor_property(k, v)
-        except Exception as ex: w("vat %s FAIL %s" % (k, ex))
+        except Exception as ex: bad("vat %s %s" % (k, ex))
     tex = MEL.create_material_expression(m, unreal.MaterialExpressionTextureObjectParameter, -1500, 1000)
     tex.set_editor_property("parameter_name", "VAT")
     try: tex.set_editor_property("sampler_type", unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR)
-    except Exception as ex: w("vat sampler FAIL %s" % ex)
+    except Exception as ex: bad("vat sampler %s" % ex)
     # the recorded texture as the default once it exists (the engine's default texture is sRGB: the linear sampler
     # would not compile with it until then)
     vt = E("FLIP6_VAT_TEX", SAM + "/T_FlipFallHQ")
@@ -141,7 +144,7 @@ def build_material(mp, vat=False):
         c = MEL.create_material_expression(m, unreal.MaterialExpressionConstant, x, y); c.set_editor_property("r", v); return c
     def prop(k, v):
         try: m.set_editor_property(k, v); w("mat %s = %s" % (k, v))
-        except Exception as ex: w("mat %s FAIL %s" % (k, ex))
+        except Exception as ex: bad("mat %s %s" % (k, ex))
     if MAT == "thin":
         prop("blend_mode", unreal.BlendMode.BLEND_TRANSLUCENT)
         prop("shading_model", unreal.MaterialShadingModel.MSM_DEFAULT_LIT)
@@ -149,7 +152,7 @@ def build_material(mp, vat=False):
         def en(t, *names):
             for n in names:
                 if hasattr(getattr(unreal, t, None), n): return getattr(getattr(unreal, t), n)
-            w("enum %s none of %s: %s" % (t, names, [x for x in dir(getattr(unreal, t, object)) if x.isupper()][:12])); return None
+            bad("enum %s none of %s: %s" % (t, names, [x for x in dir(getattr(unreal, t, object)) if x.isupper()][:12])); return None
         v = en("TranslucencyLightingMode", *E("FLIP6_TLM", "TLM_SURFACE_PER_PIXEL_LIGHTING,TLM_SURFACE_FORWARD_SHADING").split(","))
         if v is not None: prop("translucency_lighting_mode", v)
         v = en("RefractionMode", "RM_PIXEL_NORMAL_OFFSET")
@@ -199,7 +202,7 @@ def build_material(mp, vat=False):
         MEL.connect_material_expressions(fade, "", fk, "A"); MEL.connect_material_expressions(keep, "", fk, "B")
         MEL.connect_material_expressions(fk, "", ior, "Alpha")
         MEL.connect_material_property(op2, "", MP.MP_OPACITY)
-        w("thin opacity lerp %s %s" % (OPA, ok))
+        (w if all(ok) else bad)("thin opacity lerp %s %s" % (OPA, ok))
     else:
         m.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_SINGLE_LAYER_WATER)
         MEL.connect_material_property(k3((0.03, 0.05, 0.05), -500, 0), "", MP.MP_BASE_COLOR)
@@ -209,7 +212,7 @@ def build_material(mp, vat=False):
         out = MEL.create_material_expression(m, unreal.MaterialExpressionSingleLayerWaterMaterialOutput, 0, 500)
         for pin, val, y in (("ScatteringCoefficients", SCAT, 450), ("AbsorptionCoefficients", ABSO, 550),
                             ("ColorScaleBehindWater", (0.92, 0.96, 0.96), 650)):
-            w("slw pin %s %s" % (pin, MEL.connect_material_expressions(k3(val, -400, y), "", out, pin)))
+            ok = MEL.connect_material_expressions(k3(val, -400, y), "", out, pin); (w if ok else bad)("slw pin %s %s" % (pin, ok))
         MEL.connect_material_expressions(k1(0.3, -400, 750), "", out, "PhaseG")
     if vat:
         add_vat(m)
@@ -225,7 +228,7 @@ if E("FLIP6_VAT", "1") == "1":
         v = json.load(open(note))
         ok = unreal.ColosseumDesktopWater.build_replay_mesh(v["mesh"], vm, v["slots"], v["width"],
                                                          unreal.Vector(*v["min"]), unreal.Vector(*v["max"]))
-        w("replay mesh %s from %s: %s (%d slots, %d frames of %d rows)" % (v["mesh"], note, ok, v["slots"], v["frames"], v["rows"]))
+        (w if ok else bad)("replay mesh %s from %s: %s (%d slots, %d frames of %d rows)" % (v["mesh"], note, ok, v["slots"], v["frames"], v["rows"]))
 w("material %s" % mp)
 ONLY_MAT = E("FLIP6_ONLY", "") in ("material", "vat")
 if ONLY_MAT: w("material only (FLIP6_ONLY=material): the systems are left as they are")
@@ -266,7 +269,7 @@ def make_system(dp, CELLS, PPC, SDFMULT, SMOOTH, RATE):
         kill = json.loads(v)["returnValue"]["moduleName"]
         sset(sp, "ParticleUpdateScript", kill, "Kill Particles", "h", {"hlslExpression": "Particles.Position.z < Engine.Owner.Position.z - 10.0"})
     except Exception as ex:
-        w("kill module FAIL %s %s %s" % (ex, str(v)[:200], str(e)[:200]))
+        bad("kill module %s %s %s" % (ex, str(v)[:200], str(e)[:200]))
     # surface renderer (index 1, the generated mesh) gets the water material
     v, e = call("GetRendererData", {"rendererRef": {"system": {"refPath": sp}, "emitterName": EM, "rendererIndex": 1}})
     try:
@@ -277,26 +280,28 @@ def make_system(dp, CELLS, PPC, SDFMULT, SMOOTH, RATE):
         # OverrideMaterials is gated by bOverrideMaterials (EditCondition): set the flag in a call of its own first
         d0 = dict(d); f0 = {"bOverrideMaterials": True}; d0["propertyValues"] = json.dumps(f0) if js else f0
         v1, e1 = call("SetRendererData", {"rendererRef": {"system": {"refPath": sp}, "emitterName": EM, "rendererIndex": 1}, "rendererData": d0})
-        w("renderer 1 flag: %s %s" % (str(v1)[:80], str(e1)[:120]))
+        (bad if e1 or v1 in ("EXC", "INCOMPLETE") else w)("renderer 1 flag: %s %s" % (str(v1)[:80], str(e1)[:120]))
         pj = {"OverrideMaterials": [{"explicitMat": {"refPath": mp + ".M_FlipWater"}}]}
         d["propertyValues"] = json.dumps(pj) if js else pj
         v2, e2 = call("SetRendererData", {"rendererRef": {"system": {"refPath": sp}, "emitterName": EM, "rendererIndex": 1}, "rendererData": d})
-        w("renderer 1 override: %s %s" % (str(v2)[:300], str(e2)[:200]))
+        (bad if e2 or v2 in ("EXC", "INCOMPLETE") else w)("renderer 1 override: %s %s" % (str(v2)[:300], str(e2)[:200]))
         v3, e3 = call("GetRendererData", {"rendererRef": {"system": {"refPath": sp}, "emitterName": EM, "rendererIndex": 1}})
         p3 = json.loads(v3)["returnValue"]["propertyValues"]; p3 = json.loads(p3) if isinstance(p3, str) else p3
         w("renderer 1 now: %s" % str(p3.get("OverrideMaterials"))[:160])
     except Exception as ex:
-        w("renderer 1 FAIL %s %s %s" % (ex, str(v)[:200], str(e)[:200]))
+        bad("renderer 1 %s %s %s" % (ex, str(v)[:200], str(e)[:200]))
     if not SPRAY:
         v, e = call("SetEmitterEnabled", {"emitterRef": {"system": {"refPath": sp}, "emitterName": SEC}, "bEnabled": False})
-        w("spray off: %s %s" % (str(v)[:80], str(e)[:200]))
+        (bad if e or v in ("EXC", "INCOMPLETE") else w)("spray off: %s %s" % (str(v)[:80], str(e)[:200]))
     # near-band cull on the Niagara side: beyond SWITCH from the fall, kill the instance (sim and all) and restart it
     # when the camera comes back; checked every frame. Independent of AColosseumDesktopWater's soft Deactivate.
     if ET is not None:
         try: s.set_editor_property("effect_type", ET); w("effect type set on %s" % dp)
-        except Exception as ex: w("effect type FAIL %s" % ex)
-    v, e = call("GetSystemCompileState", {"system": {"refPath": sp}}); w("compile %s %s" % (str(v)[:300], str(e)[:100]))
-    A.save_asset(dp, only_if_is_dirty=False)
+        except Exception as ex: bad("effect type %s" % ex)
+    # INCOMPLETE is what a commandlet always sees here (the shipped systems' builds said it too): the shaders are compiled when the
+    # system is first drawn. Whether it runs shows in the recording (tools/fountain_near.sh record).
+    v, e = call("GetSystemCompileState", {"system": {"refPath": sp}}); (bad if e or v == "EXC" else w)("compile %s %s" % (str(v)[:300], str(e)[:100]))
+    if not A.save_asset(dp, only_if_is_dirty=False): bad("not saved " + dp)
 
 
     w('system %s cells %d ppc %d sdfmult %.2f smooth %d rate %.0f' % (dp, CELLS, PPC, SDFMULT, SMOOTH, RATE))
@@ -304,8 +309,9 @@ def make_system(dp, CELLS, PPC, SDFMULT, SMOOTH, RATE):
 def make_effect_type():
     ep = SAM + "/ET_FlipNear"
     try:
-        if A.does_asset_exist(ep): A.delete_asset(ep)
-        et = AT.create_asset("ET_FlipNear", SAM, unreal.NiagaraEffectType, unreal.NiagaraEffectTypeFactoryNew())
+        # one that is there is set again, not made anew: the systems refer to it, so it cannot be deleted
+        et = unreal.load_asset(ep) if A.does_asset_exist(ep) else AT.create_asset(
+            "ET_FlipNear", SAM, unreal.NiagaraEffectType, unreal.NiagaraEffectTypeFactoryNew())
         et.set_editor_property("update_frequency", unreal.NiagaraScalabilityUpdateFrequency.CONTINUOUS)
         et.set_editor_property("cull_reaction", unreal.NiagaraCullReaction.DEACTIVATE_IMMEDIATE_RESUME)
         ssa = et.get_editor_property("system_scalability_settings"); arr = list(ssa.get_editor_property("settings"))
@@ -318,7 +324,7 @@ def make_effect_type():
         A.save_asset(ep, only_if_is_dirty=False); w("effect type %s: %d settings, cull %.0f, immediate resume, continuous" % (ep, len(arr), SWITCH))
         return et
     except Exception as ex:
-        w("effect type create FAIL %s" % ex); return None
+        bad("effect type create %s" % ex); return None
 if not ONLY_MAT:
     ET = make_effect_type() if E("FLIP6_CULL", "1") == "1" else None
     # FLIP6_MAIN=0 (fount37): leave NS_FlipFall as it is and build only the variants
@@ -326,7 +332,7 @@ if not ONLY_MAT:
     # variants to compare (FLIP6_VARIANTS="NAME:key=value,...;..."; keys width, rgrid, sdfmult, ratemul, and (fount37)
     # cells, ppc, piter, smooth): built as NS_FlipFall_<NAME> next to the main system, e.g. a narrower sheet, a lower
     # spawn rate, a coarser surface grid, or the finer fall recorded for the Mac's replay (NS_FlipFall_HQ, see
-    # AColosseumDesktopWater LiveReplay: FLIP6_MAIN=0 FLIP6_VARIANTS="HQ:cells=225,ratemul=2.5,piter=60")
+    # AColosseumDesktopWater LiveReplay: FLIP6_MAIN=0 FLIP6_VARIANTS="HQ:cells=225,ratemul=3.4,piter=60,rgrid=1.5,sdfmult=2.4")
     for _spec in [v for v in E("FLIP6_VARIANTS", "").split(";") if v]:
         _name, _, _kv = _spec.partition(":")
         _o = dict(x.split("=") for x in _kv.split(",") if x)
@@ -354,4 +360,7 @@ if not ONLY_MAT:
     w("deps %d: %s" % (len(seen), " ".join(sorted(x for x in seen if not x.startswith("/Game/Fountain/Live")))))
     w("water plugin deps: %s" % [x for x in seen if x.startswith(("/Water/", "/WaterAdvanced/", "/Buoyancy/"))])
     w("thick %.3f mat %s cells %d ppc %d piter %d width %.0f rate %.0f sdfmult %.2f smooth %d rgrid %.1f spray %s" % (THICK, MAT, CELLS, PPC, PITER, WIDTH, RATE, SDFMULT, SMOOTH, RGRID, SPRAY))
-LOG.write("done\n"); LOG.close()
+if FAILS:
+    LOG.write("FAILED: %d calls\n" % len(FAILS)); LOG.close()
+    raise RuntimeError("[flip6] FAILED, %d calls, first: %s" % (len(FAILS), FAILS[0]))
+w("done"); LOG.close()

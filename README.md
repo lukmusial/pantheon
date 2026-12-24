@@ -6,7 +6,7 @@ Blender and Unreal Engine 5.9, each a walk-through app for macOS with films reco
 | Folder | |
 |---|---|
 | [`pantheon/`](pantheon/README.md) | Hadrian's Pantheon, c. 126 AD: the rotunda with its coloured marbles, painted statues and the dome as the night sky, the portico and the forecourt. Screenshots, keys and how it is built are in its README |
-| `colosseum/` | The Flavian Amphitheatre on a games day, and the ruin as it stands today, switched with one key |
+| [`colosseum/`](colosseum/README.md) | The Flavian Amphitheatre on a games day, and the ruin as it stands today, switched with one key. Keys, how it is built and the rebuild order are in its README |
 | [`shared/`](shared/README.md) | What the two share: the statue library and its painter, the Unreal material library, the ambientCG textures, the fire flipbooks, and the walk-through's Unreal plugin |
 
 Each project keeps its own Blender scripts (`blender/`), Unreal project and Python level scripts (`ue/`), tools,

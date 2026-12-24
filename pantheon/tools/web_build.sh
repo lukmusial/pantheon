@@ -15,7 +15,7 @@
 # "rtcGetDeviceError(EmbreeDevice) == RTC_ERROR_NONE" and the bake hangs as well. Holds the Pantheon content lock while it runs; logs in pantheon/dist/web/logs.
 set -uo pipefail
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
-UE="${UE_ROOT:-/Users/Shared/Epic Games/UE_5.9}/Engine/Binaries/Mac/UnrealEditor-Cmd"
+. "$ROOT/shared/tools/ue_env.sh" || exit 1
 PROJECT="$ROOT/pantheon/ue/Pantheon/Pantheon.uproject"
 QUALITY=${1:-Production}
 STEPS=${2:-${PANTHEON_WEB_STEPS:-copy,meshes,paintings,slim,lights,fog,usage,save}}
@@ -37,7 +37,7 @@ case ",$STEPS," in
 esac
 if [ "$STEPS" != "bake" ]; then
     echo "web_build: level ($STEPS), log $LOGS/web_level.log"
-    PANTHEON_WEB_STEPS="$STEPS" timeout -k 60 1800 "$UE" "$PROJECT" -run=pythonscript \
+    PANTHEON_WEB_STEPS="$STEPS" timeout -k 60 1800 "$UE_CMD" "$PROJECT" -run=pythonscript \
         -script="$ROOT/pantheon/ue/scripts/web_level.py" -unattended -nosplash -nop4 -AllowCommandletRendering -EnablePlugins=GeometryScripting "$STATIC" \
         > "$LOGS/web_level.log" 2>&1
     grep "WEBLEVEL" "$LOGS/web_level.log" | sed 's/.*WEBLEVEL/ /'
@@ -46,7 +46,7 @@ fi
 [ "$QUALITY" = none ] && exit 0
 echo "web_build: bake ($QUALITY), log $LOGS/bake.log"
 START=$(date +%s)
-timeout -k 60 "${PANTHEON_BAKE_TIMEOUT:-10800}" "$UE" "$PROJECT" -run=ResavePackages -buildlighting -quality="$QUALITY" \
+timeout -k 60 "${PANTHEON_BAKE_TIMEOUT:-10800}" "$UE_CMD" "$PROJECT" -run=ResavePackages -buildlighting -quality="$QUALITY" \
     -buildreflectioncaptures -map=/Game/Web/PantheonWeb -AllowCommandletRendering -messaging -unattended -nosplash -nop4 "$STATIC" \
     > "$LOGS/bake.log" 2>&1
 CODE=$?

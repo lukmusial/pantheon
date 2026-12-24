@@ -11,7 +11,7 @@ paths as before (`ROOT` in these scripts is `shared/`):
 | Folder | What is in it |
 |---|---|
 | `blender/` | The statue painter (`paint_statues.py`, run with the venv's Python, and its Blender half `polychromy_blender.py`), its colour and region settings for every statue (`polychromy_palette.json`, `polychromy_regions.json`), and the fire flipbook renderer (`render_fire_flipbook.py`) |
-| `tools/` | The painter's Python package (`polychromy/`), its environment and model weights (`polychromy_venv/`, not tracked), its per-statue cache (`polychromy_cache/`, not tracked), `assemble_flipbook.py`, and `package_mac.sh`, which makes the Mac app and disk image of either game |
+| `tools/` | The painter's Python package (`polychromy/`), its environment and model weights (`polychromy_venv/`, not tracked), its per-statue cache (`polychromy_cache/`, not tracked), `assemble_flipbook.py`, `package_mac.sh`, which makes the Mac app and disk image of either game, `facing_check.sh`, the inside-out surface check of both, `fifo_lock.sh`, a first-come lock, and `ue_env.sh`, where the engine is (`UE_ROOT`) |
 | `ue/scripts/` | `material_lib.py`, the Unreal material graphs of both projects |
 | `ue/Plugins/Monuments/` | The shared Unreal plugin: the visitor, its HUD, the hidden mosaics and their count, the leak test, the reach and free-floor tests (see below) |
 | `web/` | Shared pieces of the browser versions |
@@ -91,7 +91,7 @@ Compared file by file on 2026-12-19: "identical" means byte for byte.
 | Fire flipbooks | `blender/render_fire_flipbook.py`, `tools/assemble_flipbook.py`, `assets/fire/` | the same scripts; one flipbook | scripts identical; the flipbook identical | Scripts to `shared/blender`, `shared/tools`; data to `shared/assets/fire`; the Colosseum's flipbook is a link |
 | ambientCG textures | 11 sets in 21 folders (2K and 4K) in `assets/textures/` | 10 of the 4K sets (3 of their 10 files each) and 34 folders of its own | the 10 shared sets identical | The Pantheon's library moved to `shared/assets/textures`; the Colosseum's 10 copies replaced by links; its own sets stay |
 | Megascans | `assets/megascans/` (Fab licence, not redistributable) | not used (the leak decal material came along unused) | Pantheon only | Stays in the Pantheon |
-| Contact sheets | `tools/polychromy/contact_sheet.py` | the same, and `tools/contact.py`, `crowd_look_sheets.py` | the painter's identical; the others Colosseum only | The painter's moved with its package; the rest stays |
+| Contact sheets | `tools/polychromy/contact_sheet.py` | the same, and `tools/contact.py` | the painter's identical; the others Colosseum only | The painter's moved with its package; the rest stays |
 | Packaging | `tools/package_mac.sh` | `tools/package_mac.sh` (a copy, since the walk-through) | the same steps, different names, credits and key notes | One script, `shared/tools/package_mac.sh`; each project's `tools/package_mac.sh` only sets its names, credits and key notes |
 | Film and render scripts | `ue/render.sh`, `film.sh`, `encode.sh` (Movie Render Queue films) | `ue/film.sh`, `tools/film_encode.sh`, `film_mix.py`, `film_path.py` | diverged | Kept apart |
 | Walk-through C++ (visitor, HUD, game mode, leak test, shots and tour modes) | `ue/Pantheon/Source/Pantheon` | `ue/Colosseum/Source/Colosseum` (grown from a copy) | diverged | In the `Monuments` plugin; both games subclass its visitor and hand in their own viewpoints, help, exposure, quality and test data |

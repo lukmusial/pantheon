@@ -1,0 +1,5 @@
+# The camera held on the Meta Sudans's falls, 11 m from the axis, while tools/fountain_near.sh records the near fall
+# (AColosseumDesktopWater -FountainRecord records the first wedge, which must be loaded and drawn; the frames are not kept)
+# <seconds> <eye x y z> <look x y z> <horizontal field of view>, Blender metres
+0 -116.6 -52.8 1.6 -125.6 -59.1 3.0 70
+8 -116.6 -52.8 1.6 -125.6 -59.1 3.0 70

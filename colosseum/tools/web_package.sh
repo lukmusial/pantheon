@@ -43,10 +43,11 @@ if [ -n "${WEB_LOCK:-}" ] && [ -z "${WEB_PACKAGE_IN_LOCK:-}" ]; then
     WEB_PACKAGE_IN_LOCK=1 exec "$ROOT/shared/tools/fifo_lock.sh" "$L" bash "$0" "$OUT" "$CONFIG" "$@"
 fi
 unset WEB_LOCK
+. "$ROOT/shared/tools/ue_env.sh" || exit 1
 # the never-cook list for the plugins left out of the browser program (see above)
 NEVERCOOK=$(mktemp -t colosseum_web_nevercook)
 trap 'rm -f "$NEVERCOOK"' EXIT
-/usr/bin/python3 -I - "$ROOT/colosseum/ue/Colosseum/Colosseum.uproject" "$NEVERCOOK" "${UE_ROOT:-/Users/Shared/Epic Games/UE_5.9}" <<'PY' || exit 1
+/usr/bin/python3 -I - "$ROOT/colosseum/ue/Colosseum/Colosseum.uproject" "$NEVERCOOK" "$UE_ROOT" <<'PY' || exit 1
 import glob, json, os, sys
 project, out, ue = sys.argv[1:4]
 denied = [p['Name'] for p in json.load(open(project))['Plugins'] if 'Wasm' in p.get('PlatformDenyList', [])]

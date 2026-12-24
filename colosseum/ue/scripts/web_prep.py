@@ -95,7 +95,7 @@ def crowd_colours():
 
 def shield_downscale(factor):
     """the guards' shield faces at 1/factor of their size on the web only (Texture.Downscale, per platform)"""
-    for p in ["/Game/Guards/Textures/T_Shield_C", "/Game/Guards/Textures/T_Shield_M"]:
+    for p in ["/Game/Figures/Textures/T_Shield_C", "/Game/Figures/Textures/T_Shield_M"]:
         t = unreal.load_asset(p)
         if not t:
             log("%s: missing" % p)
@@ -121,7 +121,7 @@ def web_groups(masks, far):
     far: colour maps only seen from afar (the festive garlands and banners high on the cavea, the trees, the city's roofs).
     A switch turned off moves its textures back to World."""
     n = [0, 0]
-    for folder in ("/Game/Guards", "/Game/Emperor", "/Game/Runtime/Gladiators", "/Game/Textures", "/Game/Fab"):
+    for folder in ("/Game/Figures", "/Game/Guards", "/Game/Emperor", "/Game/Runtime/Gladiators", "/Game/Textures", "/Game/Fab"):
         for ad in reg.get_assets_by_path(folder, recursive=True):
             if str(ad.asset_class_path.asset_name) != "Texture2D":
                 continue
@@ -129,7 +129,7 @@ def web_groups(masks, far):
             is_far = p.startswith(FAR_COLOURS) and not name.endswith(("_N", "_NormalDX", "_Roughness", "_ORM", "_H"))
             t = None
             if not is_far:
-                if not folder.startswith(("/Game/Guards", "/Game/Emperor", "/Game/Runtime")) or name in SKIN_MASKS:
+                if not folder.startswith(("/Game/Figures", "/Game/Guards", "/Game/Emperor", "/Game/Runtime")) or name in SKIN_MASKS:
                     continue
                 t = unreal.load_asset(p)
                 if t.get_editor_property("compression_settings") != unreal.TextureCompressionSettings.TC_MASKS:
@@ -152,7 +152,7 @@ def web_groups(masks, far):
 
 def screen_caps(path):
     """Round 16: per-texture web caps by the largest on-screen size at the normal field of view (90 degrees, 1920 px),
-    measured from the walkable area (renders/walk/r10 reach files; scratchpad size16/tex/texneed.tsv). path: lines
+    measured from the walkable area (the reach floods in assets/reach, round size16). path: lines
     "<texture package>\t<group>", group one of the four whose Mac lines are identical (World, Project01, WorldNormalMap,
     WorldSpecular; web caps 1024, 512, 512, 256), so a move changes the web cook only (size15 texproof)."""
     groups = {"World": unreal.TextureGroup.TEXTUREGROUP_WORLD, "Project01": unreal.TextureGroup.TEXTUREGROUP_PROJECT01,

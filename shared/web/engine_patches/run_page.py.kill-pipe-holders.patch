@@ -1,0 +1,70 @@
+--- a/run_page.py
++++ b/run_page.py
+@@ -432,12 +432,59 @@
+     elif where:
+         raise ValueError("touch=<id>:end takes no point")
+     return step
++
++
++def kill_pipe_holders() -> None:
++    """Local fix (2026-12-21, put back by web39 2026-12-23; pantheon shared/web/README.md): Chrome's crash reporter
++    (chrome_crashpad_handler) leaves Chrome's process tree, is not named by the run's profile folder, and keeps Chrome's
++    error output, a socket to the Playwright driver, open; the driver then never sees Chrome end, and closing the
++    context (or the driver) hangs until the watchdog (exit 126). End every Chrome process (crash reporter or helper)
++    outside this harness's own process tree that holds a socket whose other end belongs to that tree (the driver or
++    its Chrome); no other program is touched. macOS and Linux (lsof)."""
++    if os.name == "nt":
++        return
++    try:
++        tree, todo = set(), [os.getpid()]
++        while todo:
++            p = todo.pop()
++            tree.add(p)
++            kids = subprocess.run(["pgrep", "-P", str(p)], check=False, capture_output=True, text=True).stdout.split()
++            todo += [int(k) for k in kids if int(k) not in tree]
++        rows = subprocess.run(["lsof", "-n", "-P", "-U", "-F", "pcfdn"], check=False, capture_output=True, text=True,
++                              timeout=20).stdout.splitlines()
++        ends, peers, pid, dev, chrome = {}, [], None, None, False   # socket address -> pid; (pid, peer address)
++        for row in rows:
++            tag, val = row[:1], row[1:]
++            if tag == "p":
++                pid, chrome = int(val), False
++            elif tag == "c":
++                chrome = "chrome" in val.lower()
++            elif tag == "f":
++                dev = None
++            elif tag == "d":
++                dev = val
++            elif tag == "n" and pid is not None:
++                if dev:
++                    ends[dev] = pid
++                if val.startswith("->0x") and chrome:
++                    peers.append((pid, val[2:]))
++        ours = {a for a, p in ends.items() if p in tree}
++        holders = {p for p, peer in peers if peer in ours and p not in tree and p != os.getpid()}
++        for p in holders:
++            try:
++                os.kill(p, 9)
++            except OSError:
++                pass
++    except Exception:  # never let the clean-up itself end the run
++        pass
+ 
+ 
+ def kill_profile_processes(profile: Path) -> None:
+     """On a timeout, kill only Chrome processes whose command line holds this run's profile folder."""
+     if os.name != "nt":  # Linux: no PowerShell
++        kill_pipe_holders()
+         subprocess.run(["pkill", "-f", str(profile)], check=False, capture_output=True)
++        kill_pipe_holders()
+         return
+     needle = str(profile).replace("'", "''")
+     script = ("Get-CimInstance Win32_Process -Filter \"Name='chrome.exe'\" | Where-Object { $_.CommandLine -like '*"
+@@ -1338,6 +1385,7 @@
+         finally:
+             if not timed_out:
+                 finish_trace()  # a run that ended early through an exception (the stop path ended it already)
++            kill_pipe_holders()  # before the final close: a crash reporter holding the driver's socket hangs it
+             try:
+                 context.close()
+             except Exception:

@@ -347,6 +347,35 @@ return float4(col, alpha * Opacity);
 """
 
 
+# What went wrong in this run. A build with any of it fails (check(), and with it ue/build.sh); FOUNTAIN_OPTIONAL=1 lets
+# the level build go on without: plain stand-in materials, the masked falls alone.
+OPTIONAL = os.environ.get("FOUNTAIN_OPTIONAL", "0") == "1"
+PROBLEMS = []
+
+
+def problem(text):
+    PROBLEMS.append(text)
+    unreal.log_error("[colosseum] fountain: " + text)
+
+
+def check(what):
+    """Stops the build when anything of the fountain failed so far (FOUNTAIN_OPTIONAL=1: goes on)."""
+    if PROBLEMS and not OPTIONAL:
+        raise RuntimeError("fountain %s: %d problems, first: %s (FOUNTAIN_OPTIONAL=1 builds without it)" % (what, len(PROBLEMS), PROBLEMS[0]))
+
+
+def _try_set(obj, k, v):
+    try:
+        obj.set_editor_property(k, v)
+    except Exception as e:
+        problem("%s of %s not set (%s)" % (k, obj.get_name(), e))
+
+
+def reused(path, again):
+    """Says that an asset made in an earlier build is taken as it is, and how to make it anew."""
+    unreal.log_warning("[colosseum] fountain: REUSED %s as built before; to make it anew: %s" % (path, again))
+
+
 def _instance(name, master):
     path = "/Game/Materials/MI_" + name
     mi = unreal.load_asset(path) if assets.does_asset_exist(path) else tools.create_asset(
@@ -428,10 +457,7 @@ def build_fall(path, flow):
     mat.set_editor_property("two_sided", True)
     mat.set_editor_property("opacity_mask_clip_value", 0.3333)
     for k, v in (("dither_opacity_mask", True), ("cast_ray_traced_shadows", False)):      # soft edges; no shadows of threads
-        try:
-            mat.set_editor_property(k, v)
-        except Exception as e:
-            ml.log("fountain: %s not set (%s)" % (k, e))
+        _try_set(mat, k, v)
     mat.set_editor_property("tangent_space_normal", False)
     g = ml.Graph(mat)
     ins = {"UV0": (g.expr(unreal.MaterialExpressionTextureCoordinate, -1400, 0, coordinate_index=0), ""),
@@ -462,10 +488,7 @@ def prepare(part, mesh):
     """Settings of the fountain's own meshes (build_scene.state_map calls this for each of them). The falls stay
     out of the ray-traced scene: there their strips count as solid, and stood as dark bars in the pool's reflection."""
     if part == "MetaSudansFall":
-        try:
-            mesh.set_editor_property("support_ray_tracing", False)
-        except Exception as e:
-            ml.log("fountain: support_ray_tracing not set on %s (%s)" % (part, e))
+        _try_set(mesh, "support_ray_tracing", False)
 
 
 def materials(root, import_files, marble, veins):
@@ -510,13 +533,11 @@ def materials(root, import_files, marble, veins):
 
 
 # ---- the water in motion: Niagara particles over the meshes above (2026-12-20) --------------------------------------
-# Four lightweight (stateless) Niagara systems under /Game/Fountain, each a copy of the engine's FountainLightweight
-# template with its modules set here: drops torn from the falls, falling under gravity from the cornice's drip edge
-# and stretched by their speed; the splash where the falls strike the pool; a low mist there; the spills from the
-# finial's spouts. Stateless emitters integrate each particle's path in closed form on the GPU (no simulation state),
-# so they cost little and cannot drift. All are drawn with one masked, dithered sprite material (M_FountainDrop), as
-# the rest of the fountain is masked or opaque. They are culled beyond CULL_M metres, and their emitters are pruned
-# from the browser's cook (their platform sets leave out the Wasm device profiles), so the web keeps the shader water.
+# Lightweight (stateless) Niagara systems under /Game/Fountain, each a copy of the engine's FountainLightweight template
+# with its modules set here (_system), for the splash where the falls strike the pool (splash()). Stateless emitters
+# integrate each particle's path in closed form on the GPU (no simulation state), so they cost little and cannot drift.
+# They are culled beyond CULL_M metres, and their emitters are pruned from the browser's cook (their platform sets leave
+# out the Wasm device profiles), so the web keeps the shader water.
 DRIP_R = 4.90          # the cornice's drip edge, metres from the axis (blender/meta_sudans.py: 9.8 m across)
 CULL_M = 90.0
 WASM_PROFILES = ("Wasm", "Wasm_Desktop")
@@ -536,10 +557,7 @@ def _drop_material(path):
     mat.set_editor_property("blend_mode", unreal.BlendMode.BLEND_TRANSLUCENT)     # clear water, lit per pixel, refracting
     for k, v in (("translucency_lighting_mode", unreal.TranslucencyLightingMode.TLM_SURFACE),
                  ("used_with_niagara_sprites", True), ("cast_ray_traced_shadows", False)):
-        try:
-            mat.set_editor_property(k, v)
-        except Exception as e:
-            ml.log("fountain: %s not set (%s)" % (k, e))
+        _try_set(mat, k, v)
     g = ml.Graph(mat)
     col = g.expr(unreal.MaterialExpressionParticleColor, -1200, 0)
     ins = {"UV": (g.expr(unreal.MaterialExpressionTextureCoordinate, -1200, -200, coordinate_index=0), ""),
@@ -618,10 +636,7 @@ def _system(path, mi, spawn_rate, life, size, shape, velocity, gravity=-980.0, d
                 m.set_editor_property("velocity_type", unreal.NSM_VelocityType.FROM_POINT)
                 _set(m, "point_velocity_distribution", _f(velocity[1], velocity[2]))
                 if len(velocity) > 3:        # from a point under the axis: out from the ring and up at a set angle
-                    try:
-                        m.set_editor_property("point_origin", unreal.Vector3f(0.0, 0.0, -float(velocity[3])))
-                    except Exception as ex:
-                        ml.log("fountain: point_origin not set (%s)" % ex)
+                    _try_set(m, "point_origin", unreal.Vector3f(0.0, 0.0, -float(velocity[3])))
             else:
                 m.set_editor_property("velocity_type", unreal.NSM_VelocityType.IN_CONE)
                 _set(m, "cone_direction", _v(0.0, 0.0, 1.0))
@@ -640,46 +655,13 @@ def _system(path, mi, spawn_rate, life, size, shape, velocity, gravity=-980.0, d
     r.set_editor_property("alignment", unreal.NiagaraSpriteAlignment.VELOCITY_ALIGNED if aligned else unreal.NiagaraSpriteAlignment.UNALIGNED)
     r.set_editor_property("enable_camera_distance_culling", True)
     r.set_editor_property("max_camera_distance", CULL_M * 100)
-    for k, v in (("cast_shadows", False),):
-        try:
-            r.set_editor_property(k, v)
-        except Exception as ex:
-            ml.log("fountain: %s not set (%s)" % (k, ex))
+    _try_set(r, "cast_shadows", False)
     try:
         s.request_compile(True)
     except Exception:
         pass
     assets.save_loaded_asset(s)
     return s
-
-
-def particles():
-    """The four systems and their material; returns {name: system}."""
-    base = _drop_material("/Game/Fountain/M_FountainDrop")
-    drop = _instance("FountainDrop", base)
-    mist = _instance("FountainMist", base)
-    for mi, vals in ((drop, {"Soft": 0.35, "Alpha": 0.75}), (mist, {"Soft": 1.6, "Alpha": 0.30})):
-        for k, v in vals.items():
-            mel.set_material_instance_scalar_parameter_value(mi, k, v)
-    mel.set_material_instance_vector_parameter_value(mist, "Tint", unreal.LinearColor(0.75, 0.78, 0.8, 1))
-    for mi in (drop, mist):
-        mel.update_material_instance(mi)
-        assets.save_loaded_asset(mi)
-    t = FACTS["fall_time"]
-    out = {
-        # from the drip edge, 0.38 m/s outward (they land FACTS["impact"] from the axis after fall_time)
-        "Drops": _system("/Game/Fountain/NS_MetaDrops", drop, 4200, (t * 0.97, t * 1.0), ((2.2, 3.0), (4.0, 5.5)),
-                         (DRIP_R, 0.10), ("point", 30, 46), stretch=12.0, bounds=((-600, -600, -460), (600, 600, 40))),
-        "Splash": _system("/Game/Fountain/NS_MetaSplash", drop, 7000, (0.18, 0.45), ((1.6, 2.0), (3.5, 4.5)),
-                          (FACTS["impact"], 0.30), ("cone", 60, 210, 38), drag=0.6, stretch=3.0,
-                          bounds=((-650, -650, -10), (650, 650, 120))),
-        "Mist": _system("/Game/Fountain/NS_MetaMist", mist, 70, (1.6, 2.6), ((40, 40), (90, 90)),
-                        (FACTS["impact"], 0.6), ("cone", 8, 30, 60), gravity=4.0, drag=0.8, fade=True, aligned=False,
-                        bounds=((-700, -700, -20), (700, 700, 260))),
-        "Spouts": _system("/Game/Fountain/NS_MetaSpouts", drop, 1400, (0.30, 0.36), ((0.9, 1.2), (1.6, 2.2)),
-                          (0.47, 0.03), ("point", 22, 34), stretch=4.0, bounds=((-120, -120, -80), (120, 120, 20))),
-    }
-    return out
 
 
 MIST = r"""
@@ -699,10 +681,7 @@ def _mist_material(path):
     mat.set_editor_property("blend_mode", unreal.BlendMode.BLEND_TRANSLUCENT)
     for k, v in (("translucency_lighting_mode", unreal.TranslucencyLightingMode.TLM_VOLUMETRIC_NON_DIRECTIONAL),
                  ("used_with_niagara_sprites", True), ("cast_ray_traced_shadows", False)):
-        try:
-            mat.set_editor_property(k, v)
-        except Exception as e:
-            ml.log("fountain: %s not set (%s)" % (k, e))
+        _try_set(mat, k, v)
     g = ml.Graph(mat)
     col = g.expr(unreal.MaterialExpressionParticleColor, -1200, 0)
     flow = unreal.load_asset("/Game/Textures/Fountain/FountainFlow")
@@ -742,10 +721,7 @@ def _white_material(path):
     mat.set_editor_property("blend_mode", unreal.BlendMode.BLEND_TRANSLUCENT)
     for k, v in (("translucency_lighting_mode", unreal.TranslucencyLightingMode.TLM_VOLUMETRIC_NON_DIRECTIONAL),
                  ("used_with_niagara_sprites", True), ("cast_ray_traced_shadows", False)):
-        try:
-            mat.set_editor_property(k, v)
-        except Exception as e:
-            ml.log("fountain: %s not set (%s)" % (k, e))
+        _try_set(mat, k, v)
     g = ml.Graph(mat)
     col = g.expr(unreal.MaterialExpressionParticleColor, -1200, 0)
     flow = unreal.load_asset("/Game/Textures/Fountain/FountainFlow")
@@ -816,41 +792,24 @@ RING = "/Game/Fountain/SM_PoolImpactRing"
 def impact_ring():
     """The pool's surface where the sheets strike it, dense enough for the water material's displacement (fount37):
     5.0-7.2 m from the axis, 48 rows by 1024; the first wedge lays it over the pool with the splash."""
-    if assets.does_asset_exist(RING) and os.environ.get("FOUNTAIN_RING_REBUILD", "0") != "1":
-        return unreal.load_asset(RING)            # made once (rebuilding over a saved one does not save)
+    if assets.does_asset_exist(RING):
+        if os.environ.get("FOUNTAIN_RING_REBUILD", "0") != "1":
+            reused(RING, "FOUNTAIN_RING_REBUILD=1")
+            return unreal.load_asset(RING)
+        assets.delete_asset(RING)                 # rebuilding over a saved one does not save
     pool = unreal.load_asset("/Game/Architecture/Past/Past_MetaSudansWater")
     mat = pool.get_material(0)
     ok = unreal.ColosseumDesktopWater.build_ring_mesh(RING, mat, FACTS["impact"] - 0.25, FACTS["impact"] + 1.95, 48, 1024,
                                                       8.8 / 2 + 0.38, 16.0 / 2)
     unreal.log_warning("[colosseum] fountain: impact ring %s (%s)" % (ok, mat.get_path_name() if mat else None))
-    return unreal.load_asset(RING) if ok else None
-
-
-def place_water(actors):
-    """The systems in the past's map, each where its water starts: the drip edge, the pool's surface where the falls
-    strike it, the finial's spouts. Heights from the fountain's own meshes (they stand in world space)."""
-    systems = particles()
-    water = unreal.load_asset("/Game/Architecture/Past/Past_MetaSudansWater").get_bounding_box()
-    fall = unreal.load_asset("/Game/Architecture/Past/Past_MetaSudansFall").get_bounding_box()
-    fin = unreal.load_asset("/Game/Architecture/Past/Past_MetaSudansFinial").get_bounding_box()
-    cx, cy = (water.min.x + water.max.x) / 2, (water.min.y + water.max.y) / 2
-    zw = water.max.z
-    zlip = zw + FACTS["fall_height"] * 100
-    zball = fin.max.z - 50
-    unreal.log_warning("[colosseum] fountain: axis %.0f %.0f, water %.0f, drip edge %.0f (fall mesh top %.0f), ball %.0f cm" % (cx, cy, zw, zlip, fall.max.z, zball))
-    for name, z in (("Drops", zlip), ("Splash", zw + 1), ("Mist", zw + 2), ("Spouts", zball)):
-        a = actors.spawn_actor_from_class(unreal.NiagaraActor, unreal.Vector(cx, cy, z), unreal.Rotator(0, 0, 0))
-        a.set_actor_label("MetaSudansWater_" + name)
-        c = a.get_component_by_class(unreal.NiagaraComponent)
-        c.set_asset(systems[name])
-        c.set_editor_property("ld_max_draw_distance", CULL_M * 100)
-        a.tags = ["FountainWater"]
-    return systems
+    if not ok:
+        raise RuntimeError("impact ring not built: " + RING)
+    return unreal.load_asset(RING)
 
 
 # The falls as a liquid simulation, for the desktop app only (2026-12-20): Mantaflow FLIP in Blender of one 22.5-degree
 # wedge of the ring (1.95 m chord, 2.3 cm cells), 3 s of it at 30 fps after the falls reach the pool, decimated to about
-# 21,000 triangles a frame (scratchpad fountain/flip_bake.py, abc_export.py), imported as a looping Geometry Cache and
+# 21,000 triangles a frame (tools/fountain_falls.sh: blender/fountain/flip_bake.py, abc_export.py), imported as a looping Geometry Cache and
 # repeated 16 times round the drip edge, each copy started at another point of the loop so the seams do not coincide.
 # AColosseumDesktopWater (C++) keeps the copies out of the Wasm cook and hides the masked fall meshes in the desktop app.
 LIQUID_ABC = os.environ.get("FOUNTAIN_LIQUID_ABC", os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..",
@@ -885,10 +844,7 @@ def _liquid_material(path):
     mat = ml.fresh_material(path)
     for k, v in (("blend_mode", unreal.BlendMode.BLEND_ADDITIVE), ("shading_model", unreal.MaterialShadingModel.MSM_UNLIT),
                  ("used_with_geometry_cache", True), ("two_sided", False)):
-        try:
-            mat.set_editor_property(k, v)
-        except Exception as e:
-            ml.log("fountain: %s not set (%s)" % (k, e))
+        _try_set(mat, k, v)
     g = ml.Graph(mat)
     fres = g.expr(unreal.MaterialExpressionFresnel, -900, 200, exponent=3.0, base_reflect_fraction=0.0)
     k = g.lerp(g.scalar("Sheen", 0.05, -900, 0), g.scalar("EdgeSheen", 0.2, -900, 100), fres, -650, 100)
@@ -908,9 +864,14 @@ def _liquid_material(path):
 
 
 def baked_falls(abc=LIQUID_ABC):
-    """Imports the wedge's Alembic as a Geometry Cache (metres, Y up) once; returns (cache, material)."""
+    """Imports the wedge's Alembic as a Geometry Cache (metres, Y up) once (FOUNTAIN_FALLS_REBUILD=1: again); returns
+    (cache, material)."""
     mat = _liquid_material("/Game/Fountain/M_FountainLiquid")
-    if not assets.does_asset_exist(LIQUID):
+    if assets.does_asset_exist(LIQUID) and os.environ.get("FOUNTAIN_FALLS_REBUILD", "0") != "1":
+        reused(LIQUID, "FOUNTAIN_FALLS_REBUILD=1")
+    else:
+        if not os.path.exists(abc):
+            raise RuntimeError("no %s: colosseum/tools/fountain_falls.sh bakes it" % os.path.abspath(abc))
         o = unreal.AbcImportSettings()
         o.set_editor_property("import_type", unreal.AlembicImportType.GEOMETRY_CACHE)
         cs = o.get_editor_property("conversion_settings")
@@ -938,12 +899,21 @@ def place_baked(actors):
     """The 16 wedges round the drip edge (wedge space: x along the edge, y outward, z up from the pool's surface)."""
     import math
     cache, mat = baked_falls()
-    live = unreal.load_asset(LIVE) if assets.does_asset_exist(LIVE) else None
+    # the near band's assets are made apart from the level, by tools/fountain_near.sh
+    live = unreal.load_asset(LIVE) if LIVE_CM > 0 and assets.does_asset_exist(LIVE) else None
+    if live:
+        reused(LIVE, "colosseum/tools/fountain_near.sh live")
+    elif LIVE_CM > 0:
+        problem("no live fall %s: colosseum/tools/fountain_near.sh live makes it (FOUNTAIN_LIVE=0 builds without)" % LIVE)
     water = unreal.load_asset("/Game/Architecture/Past/Past_MetaSudansWater").get_bounding_box()
     cx, cy, zw = (water.min.x + water.max.x) / 2, (water.min.y + water.max.y) / 2, water.max.z
     fall = unreal.load_asset("/Game/Architecture/Past/Past_MetaSudansFall")
     pool = unreal.load_asset("/Game/Architecture/Past/Past_MetaSudansWater")
     replay = unreal.load_asset(REPLAY) if REPLAY != "none" and assets.does_asset_exist(REPLAY) else None
+    if replay:
+        reused(REPLAY, "colosseum/tools/fountain_near.sh record")
+    elif REPLAY != "none":
+        problem("no recorded fall %s: colosseum/tools/fountain_near.sh record makes it (FOUNTAIN_REPLAY=none builds without)" % REPLAY)
     for k in range(WEDGES):
         th = 360.0 * k / WEDGES
         loc = unreal.Vector(cx + DRIP_R * 100 * math.cos(math.radians(th)), cy + DRIP_R * 100 * math.sin(math.radians(th)), zw)
@@ -981,11 +951,10 @@ def place_baked(actors):
 
 def place_all(actors):
     """The 130 AD map's moving water for the desktop app (build_scene.py calls this in the past's branch): the baked
-    falls with their live near band. The web keeps the masked falls (the wedges do not cook for Wasm). The particles
-    (place_water) are left out: their drops read as white beads beside the liquid. A failure leaves the masked falls
-    alone and the build goes on."""
-    for f in (place_baked,):
-        try:
-            f(actors)
-        except Exception as e:
-            unreal.log_error("[colosseum] fountain: %s failed (%s)" % (f.__name__, e))
+    falls with their recorded near band. The web keeps the masked falls (the wedges do not cook for Wasm). A failure
+    fails the build; with FOUNTAIN_OPTIONAL=1 it leaves the masked falls alone and the build goes on."""
+    try:
+        place_baked(actors)
+    except Exception as e:
+        problem("place_baked failed (%s)" % e)
+    check("placement")
