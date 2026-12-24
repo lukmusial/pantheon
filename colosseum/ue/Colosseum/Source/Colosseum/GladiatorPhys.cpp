@@ -361,7 +361,7 @@ void UGladiatorPhysRig::Setup(int32 InSide, AColosseumArena::EKind InKind)
 	{
 		Mode = EMode::Record;
 	}
-	else if (!FParse::Param(FCommandLine::Get(), TEXT("ColosseumPhysLive")) && LoadRecording())
+	else if (AColosseumArena::IsFilm() && !FParse::Param(FCommandLine::Get(), TEXT("ColosseumPhysLive")) && LoadRecording())
 	{
 		Mode = EMode::Replay;
 	}
@@ -866,7 +866,42 @@ void UGladiatorPhysRig::Teleport(const TArray<FTransform>& To)
 			Bodies[B]->SetPhysicsAngularVelocityInRadians(FVector::ZeroVector);
 		}
 	}
-	++Teleports;
+}
+
+void UGladiatorPhysRig::SetRunning(bool bOn)
+{
+	if (bOn == bRunning)
+	{
+		return;
+	}
+	bRunning = bOn;
+	SetComponentTickEnabled(bOn);
+	if (!bBuilt)
+	{
+		return;
+	}
+	Held.SetNum(BNum);
+	for (int32 B = 0; B < BNum; ++B)
+	{
+		UShapeComponent* C = Bodies[B];
+		if (!C)
+		{
+			continue;
+		}
+		FHeld& H = Held[B];
+		if (!bOn)
+		{
+			H = {C->GetComponentTransform(), C->GetPhysicsLinearVelocity(), C->GetPhysicsAngularVelocityInRadians()};
+			C->SetSimulatePhysics(false);     // (kinematic, at rest: it costs the solver nothing, and its joints stay)
+		}
+		else
+		{
+			C->SetSimulatePhysics(true);
+			C->SetWorldTransform(H.At, false, nullptr, ETeleportType::TeleportPhysics);
+			C->SetPhysicsLinearVelocity(H.Vel);
+			C->SetPhysicsAngularVelocityInRadians(H.Spin);
+		}
+	}
 }
 
 void UGladiatorPhysRig::Drive(const AColosseumArena::FSkel& Pose, const AColosseumArena::FSkel& S, float Dt, float ArenaClock, uint32 FightKey, bool bLandingBlow)

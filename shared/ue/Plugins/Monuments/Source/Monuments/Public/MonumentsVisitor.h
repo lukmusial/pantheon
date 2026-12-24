@@ -96,7 +96,6 @@ public:
 	TArray<FName> TourStates;           // the states the tour goes through (empty: the current one only)
 
 	// ---- world state (game-defined, e.g. past / ruin)
-	FName GetWorldState() const { return WorldState; }
 	/** The game tells the visitor the state changed (Tab then offers that state's viewpoints). */
 	void SetWorldState(FName State);
 	/** Tests ask the game for a state, at once; the game calls SetWorldState back. */
@@ -250,10 +249,7 @@ private:
 	bool bInvaderSettled = false;
 	int32 InvaderShotFrames = 0;
 	Monuments::FRestCheck InvaderRest;
-	bool bInvaderPlaced = false;
 	int32 InvaderPassed = 0;
-	TArray<FString> InvaderReport;
-	int32 AuditStep = -1;
 
 	// -<P>ViewTour, and the readiness test it shares with -<P>ShotsReady
 	void TickViewTour(float DeltaSeconds);

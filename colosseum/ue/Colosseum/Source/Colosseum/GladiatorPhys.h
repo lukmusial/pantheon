@@ -21,7 +21,8 @@
 // Chaos does not give the same result twice (contact amplifies its rounding), so a take is made reproducible by
 // recording: -ColosseumPhysRecord simulates and saves, every tick, each body's place relative to its target, with
 // the target itself and what the fight has decided (AColosseumArena::GetFightKey), to Content/Data/phys_fig<N>.bin.
-// The recording is then replayed by default (-ColosseumPhysLive simulates instead): each
+// The recording is then replayed by the film (-ColosseumPhysLive simulates instead; the walk-through always simulates, so
+// the packaged apps leave the recordings out: Config/DefaultPakFileRules.ini): each
 // body put at its recorded place relative to this tick's target, interpolated between the recorded ticks by the arena's
 // clock, so a different tick rate takes the in-between places. Replay stops, and live physics takes over from the pose
 // it had reached, as soon as the fight is not the recorded one: another decision than recorded, a target more than
@@ -56,6 +57,9 @@ public:
 	 * bodies go; the arena's clock and fight key (for the recording). Live: builds the rig on the first call, then sets
 	 * the controls. Replay: the bodies' places looked up. */
 	void Drive(const AColosseumArena::FSkel& Pose, const AColosseumArena::FSkel& OnBones, float Dt, float ArenaClock, uint32 FightKey, bool bLandingBlow = false);
+	/** Off (he is not shown): no ticks, and the bodies held where they are; on again, they go on as they were, place and
+	 * speed. */
+	void SetRunning(bool bOn);
 	/** Where the drawn wrists are in this tick's target (before Drive): the forearms end there, the fists turn there. */
 	void SetWrists(const FVector& W0, const FVector& W1) { Wrist[0] = W0; Wrist[1] = W1; }
 	/** The target pose in (the arena's joints), moved with the bodies out (after physics). */
@@ -64,7 +68,6 @@ public:
 	const TArray<FTransform>& GetDelta() const { return Delta; }
 	// where each body was driven this tick (world): with GetDelta, where each body is (Target * Delta)
 	const TArray<FTransform>& GetTarget() const { return Target; }
-	EMode GetMode() const { return Mode; }
 	bool IsReplaying() const { return Mode == EMode::Replay; }
 
 	/** This tick's target joints on the drawn bones (Drive). */
@@ -104,6 +107,9 @@ private:
 	AColosseumArena::EKind Kind = AColosseumArena::EKind::Murmillo;
 	EMode Mode = EMode::Live;
 	bool bBuilt = false;
+	bool bRunning = true;
+	struct FHeld { FTransform At = FTransform::Identity; FVector Vel = FVector::ZeroVector, Spin = FVector::ZeroVector; };
+	TArray<FHeld> Held;                  // each body as it was when stopped (SetRunning)
 	UPROPERTY()
 	TArray<TObjectPtr<UShapeComponent>> Bodies;
 	UPROPERTY()
@@ -140,7 +146,6 @@ private:
 	FVector Wrist[2] = {FVector::ZeroVector, FVector::ZeroVector};
 	float Strength[BNum];                // the drives' multipliers: 1 standing, low while he falls and lies
 	bool bGripHeld = true;
-	int32 Teleports = 0;
 	float Clock = 0.0f;
 	float LastArenaClock = 0.0f;
 	uint32 LastKey = 0;

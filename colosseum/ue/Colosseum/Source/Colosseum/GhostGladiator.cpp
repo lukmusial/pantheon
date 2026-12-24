@@ -444,6 +444,13 @@ FTransform AGhostGladiator::BoneWorld(FName BoneName) const
 void AGhostGladiator::SetShown(bool bShown)
 {
 	SetActorHiddenInGame(!bShown);
+	const bool bRun = bShown || AColosseumArena::IsFilm();
+	SetActorTickEnabled(bRun);
+	Body->SetComponentTickEnabled(bRun);
+	if (PhysRig)
+	{
+		PhysRig->SetRunning(bRun);
+	}
 }
 
 void AGhostGladiator::SetCustomDepth(bool bOn, int32 Stencil)
@@ -866,7 +873,7 @@ void AGhostGladiator::Tick(float DeltaSeconds)
 	}
 	Solve(S);
 	TickPuffs(DeltaSeconds, S);
-	FitClock += DeltaSeconds;
+	DrawnFor += DeltaSeconds;
 	LogBody();
 }
 
@@ -1129,7 +1136,7 @@ void AGhostGladiator::PhysPost(float DeltaSeconds)
 		UE_LOG(LogTemp, Display, TEXT("%s"), *Sk);
 	}
 	TickPuffs(DeltaSeconds, S);
-	FitClock += DeltaSeconds;
+	DrawnFor += DeltaSeconds;
 	LogBody();
 }
 
@@ -1458,7 +1465,7 @@ void AGhostGladiator::WritePose()
 		// right put the hair wrong.)
 		H->SetWorldTransform(RefCS[Head].Inverse() * CS[Head] * ComponentToWorld);
 	}
-	if (!HeadHair.IsEmpty() && !bHairLogged && FitClock > 0.5f)
+	if (!HeadHair.IsEmpty() && !bHairLogged && DrawnFor > 0.5f)
 	{
 		bHairLogged = true;
 		const FVector HeadAt = ComponentToWorld.TransformPosition(CS[Head].GetLocation());
@@ -1480,288 +1487,264 @@ void AGhostGladiator::Solve(const AColosseumArena::FSkel& S)
 	auto D = [&Turn](const FVector& W) { return Turn.UnrotateVector(W).GetSafeNormal(); };
 
 	const int32 N = RefCS.Num();
-	if (bRefPose)
-	{
-		CS = RefCS;
-	}
-	else
-	{
-		// the trunk's three frames: hips, chest, head (each as a turn from the reference torso)
-		const FVector SpineC = D(S.Spine);
-		const FVector UpP = (Up + 0.35f * (SpineC - Up)).GetSafeNormal();
-		const FQuat DP = FrameZY(UpP, D(S.PelvisRt)) * RefTorso.Inverse();
-		const FQuat DC = FrameZY(SpineC, D(S.Rs)) * RefTorso.Inverse();
-		const FQuat DH = FrameZY(D(S.HeadUp), D(S.Rs)) * RefTorso.Inverse();
+	// the trunk's three frames: hips, chest, head (each as a turn from the reference torso)
+	const FVector SpineC = D(S.Spine);
+	const FVector UpP = (Up + 0.35f * (SpineC - Up)).GetSafeNormal();
+	const FQuat DP = FrameZY(UpP, D(S.PelvisRt)) * RefTorso.Inverse();
+	const FQuat DC = FrameZY(SpineC, D(S.Rs)) * RefTorso.Inverse();
+	const FQuat DH = FrameZY(D(S.HeadUp), D(S.Rs)) * RefTorso.Inverse();
 
-		// arm and leg targets (component space)
-		FVector Wrist[2], Ankle[2], FistDir[2], ArmPole[2], LegPole[2], ToeDir[2];
-		FQuat HandQ[2];
+	// arm and leg targets (component space)
+	FVector Wrist[2], Ankle[2], FistDir[2], ArmPole[2], LegPole[2], ToeDir[2];
+	FQuat HandQ[2];
+	for (int32 s = 0; s < 2; ++s)
+	{
+		const float Side = s == 0 ? -1.0f : 1.0f;
+		ArmPole[s] = D(S.ArmSide[s]);           // the figure's own elbow side (continuous, damped)
+		// the grip: the weapon's axis runs through the fist from the little finger to the thumb (the left hand: the
+		// shield's grip, across to the right), the fingers across it, as near the forearm's line as they can be;
+		// biased towards the elbow's pole, so a thrust straight along the forearm keeps the hand's roll defined
+		FistDir[s] = D(S.Hand[s] - S.Elbow[s]);
+		// the grip axis: the blade (right); the shield's grip, or the trident's shaft for the net fighter (left)
+		const bool bTwoHanded = S.Kind == AColosseumArena::EKind::Retiarius && S.Net >= 0.5f;
+		const FVector Shaft = (S.Hand[0] - S.Hand[1]).GetSafeNormal();
+		FVector Grip = S.Kind == AColosseumArena::EKind::Retiarius ? D(bTwoHanded ? Shaft : S.Blade) : (s == 1 ? D(S.Blade) : D(S.ShieldR));
+		const bool bShaft = S.Kind == AColosseumArena::EKind::Retiarius || (S.Kind == AColosseumArena::EKind::Hoplomachus && s == 1);
+		if (bShaft)
+		{
+			// which way the shaft leaves the fist: the wrist straight holds a grip 75 degrees from the forearm
+			const float Ang = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(float(FVector::DotProduct(FistDir[s].GetSafeNormal(), Grip)), -1.0f, 1.0f)));
+			const float DevPlus = FMath::Abs(Ang - 75.0f), DevMinus = FMath::Abs(105.0f - Ang);
+			if (!bHavePrev)
+			{
+				ShaftSign[s] = DevPlus <= DevMinus ? 1.0f : -1.0f;
+			}
+			else if ((ShaftSign[s] > 0.0f ? DevMinus : DevPlus) + 25.0f < (ShaftSign[s] > 0.0f ? DevPlus : DevMinus))
+			{
+				ShaftSign[s] = -ShaftSign[s];
+			}
+			Grip *= ShaftSign[s];
+		}
+		FVector Fingers = Perp(FistDir[s] + ArmPole[s] * 0.35f, Grip);
+		if (bHavePrev)
+		{
+			// with the blade along the forearm any finger direction across it will do: keep the last one there
+			const float W = FMath::SmoothStep(0.25f, 0.6f, float(FVector::CrossProduct(FistDir[s], Grip).Size()));
+			const FVector Kept = Perp(PrevFingers[s], Grip);
+			const FVector Blend = Fingers * W + Kept * (1.0f - W);
+			Fingers = Blend.IsNearlyZero() ? Kept : Blend.GetSafeNormal();
+		}
+		PrevFingers[s] = Fingers;
+		HandQ[s] = FRotationMatrix::MakeFromYX(Grip, Fingers).ToQuat() * FRotationMatrix::MakeFromYX(RefThumb[s], RefFinger[s]).ToQuat().Inverse()
+			* RefCS[Arm[s].C].GetRotation();
+		// the fist on the figure's hand: the wrist where the fist's middle lands on it
+		if (bHavePrev && TurnLimit > 0.0f)
+		{
+			// the fist turns no faster than the limit: a blade swinging through the forearm's line cannot spin it
+			const float A = FMath::RadiansToDegrees(PrevHandQ[s].AngularDistance(HandQ[s]));
+			if (A > TurnLimit)
+			{
+				HandQ[s] = FQuat::Slerp(PrevHandQ[s], HandQ[s], TurnLimit / A);
+			}
+		}
+		PrevHandQ[s] = HandQ[s];
+		// two hands on the trident: the left fist on its forward grip, 60 cm up the shaft from the right
+		const FVector HandAt = (bTwoHanded && s == 0) ? S.Hand[1] + Shaft * 60.0f : S.Hand[s];
+		Wrist[s] = P(HandAt) - HandQ[s].RotateVector(FistLocalPos[s]);
+		LegPole[s] = D(S.LegSide[s]);
+		// the foot: turned to the figure's toe and pitched; the ball (heel up) or the heel (toe up) put exactly on
+		// the figure's contact, so a planted foot cannot slide
+		ToeDir[s] = D(S.FootDir[s]);
+		const FQuat Level = FrameXY(ToeDir[s], FVector::CrossProduct(Up, ToeDir[s])) * FrameXY(RefToe[s], FVector::CrossProduct(Up, RefToe[s])).Inverse();
+		const FQuat Pitch(FVector::CrossProduct(Up, ToeDir[s]).GetSafeNormal(), FMath::DegreesToRadians(S.FootPitch[s]));
+		FootQ[s] = Pitch * Level;
+		FootLevel[s] = Level;
+		const FVector BallAt = P(S.Ball[s]) + Up * BallHeight[s];
+		if (S.FootPitch[s] >= 0.0f)
+		{
+			Ankle[s] = BallAt - FootQ[s].RotateVector(RefBallRel[s]);
+		}
+		else
+		{
+			const FVector HeelAt = BallAt - Level.RotateVector(RefBallRel[s]) + Level.RotateVector(RefHeelRel[s]);
+			Ankle[s] = HeelAt - FootQ[s].RotateVector(RefHeelRel[s]);
+		}
+		(void)Side;
+	}
+	FVector Elbow[2], ArmSide[2], Knee[2], LegSide[2];
+	FVector Hinge[2][2] = {{FVector::ZeroVector, FVector::ZeroVector}, {FVector::ZeroVector, FVector::ZeroVector}};   // [arm 0 / leg 1][side]: the axis the elbow or knee bends about, normal to the limb's plane
+
+	// the pelvis lowered (never raised) just enough that each foot on the ground is within the leg's reach: a
+	// foot pulled off its place would slide
+	FVector PelvisAt = P(S.Pelvis) - DP.RotateVector(HipMidOffset);
+	{
+		float Drop = 0.0f;
 		for (int32 s = 0; s < 2; ++s)
 		{
-			const float Side = s == 0 ? -1.0f : 1.0f;
-			ArmPole[s] = D(S.ArmSide[s]);           // the figure's own elbow side (continuous, damped)
-			// the grip: the weapon's axis runs through the fist from the little finger to the thumb (the left hand: the
-			// shield's grip, across to the right), the fingers across it, as near the forearm's line as they can be;
-			// biased towards the elbow's pole, so a thrust straight along the forearm keeps the hand's roll defined
-			FistDir[s] = D(S.Hand[s] - S.Elbow[s]);
-			// the grip axis: the blade (right); the shield's grip, or the trident's shaft for the net fighter (left)
-			const bool bTwoHanded = S.Kind == AColosseumArena::EKind::Retiarius && S.Net >= 0.5f;
-			const FVector Shaft = (S.Hand[0] - S.Hand[1]).GetSafeNormal();
-			FVector Grip = S.Kind == AColosseumArena::EKind::Retiarius ? D(bTwoHanded ? Shaft : S.Blade) : (s == 1 ? D(S.Blade) : D(S.ShieldR));
-			const bool bShaft = S.Kind == AColosseumArena::EKind::Retiarius || (S.Kind == AColosseumArena::EKind::Hoplomachus && s == 1);
-			if (bShaft)
+			if (!S.Planted[s])
 			{
-				// which way the shaft leaves the fist: the wrist straight holds a grip 75 degrees from the forearm
-				const float Ang = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(float(FVector::DotProduct(FistDir[s].GetSafeNormal(), Grip)), -1.0f, 1.0f)));
-				const float DevPlus = FMath::Abs(Ang - 75.0f), DevMinus = FMath::Abs(105.0f - Ang);
-				if (!bHavePrev)
-				{
-					ShaftSign[s] = DevPlus <= DevMinus ? 1.0f : -1.0f;
-				}
-				else if ((ShaftSign[s] > 0.0f ? DevMinus : DevPlus) + 25.0f < (ShaftSign[s] > 0.0f ? DevPlus : DevMinus))
-				{
-					ShaftSign[s] = -ShaftSign[s];
-				}
-				Grip *= ShaftSign[s];
+				continue;
 			}
-			FVector Fingers = Perp(FistDir[s] + ArmPole[s] * 0.35f, Grip);
-			if (bHavePrev)
+			const FVector Hip = PelvisAt + DP.RotateVector(RefCS[Leg[s].A].GetLocation() - RefCS[Pelvis].GetLocation());
+			const float Reach = 0.995f * (Leg[s].L1 + Leg[s].L2);
+			const FVector V = Hip - Ankle[s];
+			const float H2 = float(V.X * V.X + V.Y * V.Y);
+			if (V.Size() > Reach && H2 < Reach * Reach)
 			{
-				// with the blade along the forearm any finger direction across it will do: keep the last one there
-				const float W = FMath::SmoothStep(0.25f, 0.6f, float(FVector::CrossProduct(FistDir[s], Grip).Size()));
-				const FVector Kept = Perp(PrevFingers[s], Grip);
-				const FVector Blend = Fingers * W + Kept * (1.0f - W);
-				Fingers = Blend.IsNearlyZero() ? Kept : Blend.GetSafeNormal();
+				Drop = FMath::Max(Drop, float(V.Z) - FMath::Sqrt(Reach * Reach - H2));
 			}
-			PrevFingers[s] = Fingers;
-			HandQ[s] = FRotationMatrix::MakeFromYX(Grip, Fingers).ToQuat() * FRotationMatrix::MakeFromYX(RefThumb[s], RefFinger[s]).ToQuat().Inverse()
-				* RefCS[Arm[s].C].GetRotation();
-			// the fist on the figure's hand: the wrist where the fist's middle lands on it
+		}
+		PelvisAt.Z -= Drop;
+	}
+
+	for (int32 i = 0; i < N; ++i)
+	{
+		const int32 Pa = Parent[i];
+		FTransform T = Pa == INDEX_NONE ? RefLocal[i] : FistLocal[i] * CS[Pa];    // the fingers closed, the rest as modelled
+		const FQuat R0 = RefCS[i].GetRotation();
+		switch (Role[i])
+		{
+		case RPelvis:
+			T.SetRotation(DP * R0);
+			T.SetLocation(PelvisAt);
+			break;
+		case RSpine:
+		{
+			int32 k = 0;
+			while (k < 5 && Spine[k] != i) ++k;
+			T.SetRotation(FQuat::Slerp(DP, DC, 0.2f * (k + 1)) * R0);
+			break;
+		}
+		case RNeck:
+			T.SetRotation(FQuat::Slerp(DC, DH, i == Neck[0] ? 0.33f : 0.66f) * R0);
+			break;
+		case RHead:
+			T.SetRotation(DH * R0);
+			break;
+		case RClav:
+			T.SetRotation(DC * R0);
+			break;
+		case RUpper:
+		case RThigh:
+		{
+			const bool bArm = Role[i] == RUpper;
+			const int32 s = (bArm ? Arm[1].A : Leg[1].A) == i ? 1 : 0;
+			const FChain& C = bArm ? Arm[s] : Leg[s];
+			FVector Target = bArm ? Wrist[s] : Ankle[s];
+			FVector Side;
+			FVector Mid = Limb(T.GetLocation(), Target, C.L1, C.L2, bArm ? ArmPole[s] : LegPole[s], Side, bHavePrev ? &PrevSide[bArm ? 0 : 1][s] : nullptr);
 			if (bHavePrev && TurnLimit > 0.0f)
 			{
-				// the fist turns no faster than the limit: a blade swinging through the forearm's line cannot spin it
-				const float A = FMath::RadiansToDegrees(PrevHandQ[s].AngularDistance(HandQ[s]));
-				if (A > TurnLimit)
+				// the bend plane turns about the limb's axis no faster than the limit
+				const FVector Axis = (Target - T.GetLocation()).GetSafeNormal();
+				const FVector Was = Perp(PrevSide[bArm ? 0 : 1][s], Axis);
+				const float A = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(float(FVector::DotProduct(Was, Side)), -1.0f, 1.0f)));
+				if (A > TurnLimit && !Was.IsNearlyZero())
 				{
-					HandQ[s] = FQuat::Slerp(PrevHandQ[s], HandQ[s], TurnLimit / A);
+					const FVector NewSide = FQuat::Slerp(FQuat::Identity, FQuat::FindBetweenNormals(Was, Side), TurnLimit / A).RotateVector(Was);
+					Mid += (NewSide - Side) * float(FVector::DotProduct(Mid - T.GetLocation(), Side));
+					Side = NewSide;
 				}
 			}
-			PrevHandQ[s] = HandQ[s];
-			// two hands on the trident: the left fist on its forward grip, 60 cm up the shaft from the right
-			const FVector HandAt = (bTwoHanded && s == 0) ? S.Hand[1] + Shaft * 60.0f : S.Hand[s];
-			Wrist[s] = P(HandAt) - HandQ[s].RotateVector(FistLocalPos[s]);
-			LegPole[s] = D(S.LegSide[s]);
-			// the foot: turned to the figure's toe and pitched; the ball (heel up) or the heel (toe up) put exactly on
-			// the figure's contact, so a planted foot cannot slide
-			ToeDir[s] = D(S.FootDir[s]);
-			const FQuat Level = FrameXY(ToeDir[s], FVector::CrossProduct(Up, ToeDir[s])) * FrameXY(RefToe[s], FVector::CrossProduct(Up, RefToe[s])).Inverse();
-			const FQuat Pitch(FVector::CrossProduct(Up, ToeDir[s]).GetSafeNormal(), FMath::DegreesToRadians(S.FootPitch[s]));
-			FootQ[s] = Pitch * Level;
-			FootLevel[s] = Level;
-			const FVector BallAt = P(S.Ball[s]) + Up * BallHeight[s];
-			if (S.FootPitch[s] >= 0.0f)
+			if (!bArm)
 			{
-				Ankle[s] = BallAt - FootQ[s].RotateVector(RefBallRel[s]);
+				// the knee (and its greave) never below the sand, whatever the turn limit and this body's own leg
+				// lengths make of the figure's knee: turned up about the hip-ankle line as far as it needs
+				// (AColosseumArena::Joints does the same for the figure)
+				const bool bQuilt = S.Kind == AColosseumArena::EKind::Thraex || S.Kind == AColosseumArena::EKind::Hoplomachus;
+				const float MinZ = ((bQuilt ? 11.8f : 9.5f) - float(S.Pos.Z)) * K;
+				const FVector Root = T.GetLocation();
+				const FVector Axis = (Target - Root).GetSafeNormal();
+				const FVector Cn = Root + Axis * float(FVector::DotProduct(Mid - Root, Axis));
+				const float Out = float((Mid - Cn).Size());
+				const FVector Ua = Perp(FVector::UpVector, Axis);
+				if (Mid.Z < MinZ && Out > 0.5f && !Ua.IsNearlyZero() && Ua.Z > 1e-3f)
+				{
+					const FVector Va = FVector::CrossProduct(Axis, Ua);
+					const FVector Sd = (Mid - Cn) / Out;
+					const float Need = (MinZ - float(Cn.Z)) / (Out * float(Ua.Z));
+					const float Lim = Need >= 1.0f ? 0.0f : Need <= -1.0f ? UE_PI : FMath::Acos(Need);
+					const float Th = FMath::Clamp(FMath::Atan2(float(FVector::DotProduct(Sd, Va)), float(FVector::DotProduct(Sd, Ua))), -Lim, Lim);
+					const FVector NewSd = Ua * FMath::Cos(Th) + Va * FMath::Sin(Th);
+					Mid = Cn + NewSd * Out;
+					Side = Perp(NewSd, Axis);
+				}
 			}
-			else
+			PrevSide[bArm ? 0 : 1][s] = Side;
+			(bArm ? Elbow : Knee)[s] = Mid;
+			(bArm ? ArmSide : LegSide)[s] = Side;
+			(bArm ? Wrist : Ankle)[s] = Target;
+			// the reference bend: elbows back, knees forward
+			const FVector RefDir = (RefCS[C.B].GetLocation() - RefCS[i].GetLocation()).GetSafeNormal();
+			const FVector RefSide = Perp(bArm ? -MeshFwd : MeshFwd, RefDir);
+			// the frame from the hinge, not from the bend side: the side is ever more along the lower bone as the
+			// limb folds (a knee under a kneeling man), and its perpendicular there flips; the hinge never does
+			FVector H = FVector::CrossProduct(Target - T.GetLocation(), Side).GetSafeNormal();
+			if (H.IsNearlyZero())
 			{
-				const FVector HeelAt = BallAt - Level.RotateVector(RefBallRel[s]) + Level.RotateVector(RefHeelRel[s]);
-				Ankle[s] = HeelAt - FootQ[s].RotateVector(RefHeelRel[s]);
+				H = FVector::CrossProduct(Mid - T.GetLocation(), Side).GetSafeNormal();
 			}
-			(void)Side;
+			Hinge[bArm ? 0 : 1][s] = H;
+			const FVector Xu = (Mid - T.GetLocation()).GetSafeNormal();
+			T.SetRotation(FrameXY(Xu, FVector::CrossProduct(H, Xu)) * FrameXY(RefDir, RefSide).Inverse() * R0);
+			break;
 		}
-		FVector Elbow[2], ArmSide[2], Knee[2], LegSide[2];
-		FVector Hinge[2][2] = {{FVector::ZeroVector, FVector::ZeroVector}, {FVector::ZeroVector, FVector::ZeroVector}};   // [arm 0 / leg 1][side]: the axis the elbow or knee bends about, normal to the limb's plane
-
-		// the pelvis lowered (never raised) just enough that each foot on the ground is within the leg's reach: a
-		// foot pulled off its place would slide
-		FVector PelvisAt = P(S.Pelvis) - DP.RotateVector(HipMidOffset);
+		case RLower:
+		case RCalf:
 		{
-			float Drop = 0.0f;
-			for (int32 s = 0; s < 2; ++s)
-			{
-				if (!S.Planted[s])
-				{
-					continue;
-				}
-				const FVector Hip = PelvisAt + DP.RotateVector(RefCS[Leg[s].A].GetLocation() - RefCS[Pelvis].GetLocation());
-				const float Reach = 0.995f * (Leg[s].L1 + Leg[s].L2);
-				const FVector V = Hip - Ankle[s];
-				const float H2 = float(V.X * V.X + V.Y * V.Y);
-				if (V.Size() > Reach && H2 < Reach * Reach)
-				{
-					Drop = FMath::Max(Drop, float(V.Z) - FMath::Sqrt(Reach * Reach - H2));
-				}
-			}
-			PelvisAt.Z -= Drop;
+			const bool bArm = Role[i] == RLower;
+			const int32 s = (bArm ? Arm[1].B : Leg[1].B) == i ? 1 : 0;
+			const FChain& C = bArm ? Arm[s] : Leg[s];
+			const FVector Target = bArm ? Wrist[s] : Ankle[s];
+			const FVector RefDir = (RefCS[C.C].GetLocation() - RefCS[i].GetLocation()).GetSafeNormal();
+			const FVector RefSide = Perp(bArm ? -MeshFwd : MeshFwd, RefDir);
+			const FVector Xl = (Target - T.GetLocation()).GetSafeNormal();
+			const FVector H = Hinge[bArm ? 0 : 1][s];
+			T.SetRotation(FrameXY(Xl, H.IsNearlyZero() ? (bArm ? ArmSide : LegSide)[s] : FVector::CrossProduct(H, Xl)) * FrameXY(RefDir, RefSide).Inverse() * R0);
+			break;
 		}
-
-		for (int32 i = 0; i < N; ++i)
+		case RHand:
 		{
-			const int32 Pa = Parent[i];
-			FTransform T = Pa == INDEX_NONE ? RefLocal[i] : FistLocal[i] * CS[Pa];    // the fingers closed, the rest as modelled
-			const FQuat R0 = RefCS[i].GetRotation();
-			switch (Role[i])
+			// a fist that holds no grip (the net fighter's right, with his net bunched in it or cast, while the trident
+			// is in his left; a shield hand whose board is laid down) is not turned to a grip: it is carried by the forearm as the
+			// bind pose has it, turned thumb up (NeutralTwist about the forearm's line), the wrist straight. Turned
+			// to the trident it held nothing of, the net fighter's right hand stood 120 to 180 degrees off that,
+			// wrung at the wrist (film 67-72). It turns between the two over 0.3 s.
+			const int32 s = Arm[1].C == i ? 1 : 0;
+			const bool bEmpty = EmptyFist(S, s);
+			const float Want = bEmpty ? 1.0f : 0.0f;
+			EmptyW[s] = bHavePrev && LastDelta > 0.0f ? FMath::FInterpConstantTo(EmptyW[s], Want, LastDelta, 1.0f / 0.3f) : Want;
+			FQuat Q = HandQ[s];
+			const int32 Lo = Arm[s].B;
+			if (EmptyW[s] > 0.0f && CS.IsValidIndex(Lo))
 			{
-			case RPelvis:
-				T.SetRotation(DP * R0);
-				T.SetLocation(PelvisAt);
-				break;
-			case RSpine:
-			{
-				int32 k = 0;
-				while (k < 5 && Spine[k] != i) ++k;
-				T.SetRotation(FQuat::Slerp(DP, DC, 0.2f * (k + 1)) * R0);
-				break;
+				const FQuat Bind = RefCS[Lo].GetRotation().Inverse() * RefCS[i].GetRotation();
+				const FVector Axis = RefCS[i].GetRotation().Inverse().RotateVector(RefCS[i].GetLocation() - RefCS[Lo].GetLocation()).GetSafeNormal();
+				const FQuat Natural = CS[Lo].GetRotation() * Bind * FQuat(Axis, FMath::DegreesToRadians(NeutralTwist));
+				Q = FQuat::Slerp(Q, Natural, FMath::SmoothStep(0.0f, 1.0f, EmptyW[s])).GetNormalized();
 			}
-			case RNeck:
-				T.SetRotation(FQuat::Slerp(DC, DH, i == Neck[0] ? 0.33f : 0.66f) * R0);
-				break;
-			case RHead:
-				T.SetRotation(DH * R0);
-				break;
-			case RClav:
-				T.SetRotation(DC * R0);
-				break;
-			case RUpper:
-			case RThigh:
-			{
-				const bool bArm = Role[i] == RUpper;
-				const int32 s = (bArm ? Arm[1].A : Leg[1].A) == i ? 1 : 0;
-				const FChain& C = bArm ? Arm[s] : Leg[s];
-				FVector Target = bArm ? Wrist[s] : Ankle[s];
-				FVector Side;
-				FVector Mid = Limb(T.GetLocation(), Target, C.L1, C.L2, bArm ? ArmPole[s] : LegPole[s], Side, bHavePrev ? &PrevSide[bArm ? 0 : 1][s] : nullptr);
-				if (bHavePrev && TurnLimit > 0.0f)
-				{
-					// the bend plane turns about the limb's axis no faster than the limit
-					const FVector Axis = (Target - T.GetLocation()).GetSafeNormal();
-					const FVector Was = Perp(PrevSide[bArm ? 0 : 1][s], Axis);
-					const float A = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(float(FVector::DotProduct(Was, Side)), -1.0f, 1.0f)));
-					if (A > TurnLimit && !Was.IsNearlyZero())
-					{
-						const FVector NewSide = FQuat::Slerp(FQuat::Identity, FQuat::FindBetweenNormals(Was, Side), TurnLimit / A).RotateVector(Was);
-						Mid += (NewSide - Side) * float(FVector::DotProduct(Mid - T.GetLocation(), Side));
-						Side = NewSide;
-					}
-				}
-				if (!bArm)
-				{
-					// the knee (and its greave) never below the sand, whatever the turn limit and this body's own leg
-					// lengths make of the figure's knee: turned up about the hip-ankle line as far as it needs
-					// (AColosseumArena::Joints does the same for the figure)
-					const bool bQuilt = S.Kind == AColosseumArena::EKind::Thraex || S.Kind == AColosseumArena::EKind::Hoplomachus;
-					const float MinZ = ((bQuilt ? 11.8f : 9.5f) - float(S.Pos.Z)) * K;
-					const FVector Root = T.GetLocation();
-					const FVector Axis = (Target - Root).GetSafeNormal();
-					const FVector Cn = Root + Axis * float(FVector::DotProduct(Mid - Root, Axis));
-					const float Out = float((Mid - Cn).Size());
-					const FVector Ua = Perp(FVector::UpVector, Axis);
-					if (Mid.Z < MinZ && Out > 0.5f && !Ua.IsNearlyZero() && Ua.Z > 1e-3f)
-					{
-						const FVector Va = FVector::CrossProduct(Axis, Ua);
-						const FVector Sd = (Mid - Cn) / Out;
-						const float Need = (MinZ - float(Cn.Z)) / (Out * float(Ua.Z));
-						const float Lim = Need >= 1.0f ? 0.0f : Need <= -1.0f ? UE_PI : FMath::Acos(Need);
-						const float Th = FMath::Clamp(FMath::Atan2(float(FVector::DotProduct(Sd, Va)), float(FVector::DotProduct(Sd, Ua))), -Lim, Lim);
-						const FVector NewSd = Ua * FMath::Cos(Th) + Va * FMath::Sin(Th);
-						Mid = Cn + NewSd * Out;
-						Side = Perp(NewSd, Axis);
-					}
-				}
-				PrevSide[bArm ? 0 : 1][s] = Side;
-				(bArm ? Elbow : Knee)[s] = Mid;
-				(bArm ? ArmSide : LegSide)[s] = Side;
-				(bArm ? Wrist : Ankle)[s] = Target;
-				// the reference bend: elbows back, knees forward
-				const FVector RefDir = (RefCS[C.B].GetLocation() - RefCS[i].GetLocation()).GetSafeNormal();
-				const FVector RefSide = Perp(bArm ? -MeshFwd : MeshFwd, RefDir);
-				// the frame from the hinge, not from the bend side: the side is ever more along the lower bone as the
-				// limb folds (a knee under a kneeling man), and its perpendicular there flips; the hinge never does
-				FVector H = FVector::CrossProduct(Target - T.GetLocation(), Side).GetSafeNormal();
-				if (H.IsNearlyZero())
-				{
-					H = FVector::CrossProduct(Mid - T.GetLocation(), Side).GetSafeNormal();
-				}
-				Hinge[bArm ? 0 : 1][s] = H;
-				const FVector Xu = (Mid - T.GetLocation()).GetSafeNormal();
-				T.SetRotation(FrameXY(Xu, FVector::CrossProduct(H, Xu)) * FrameXY(RefDir, RefSide).Inverse() * R0);
-				break;
-			}
-			case RLower:
-			case RCalf:
-			{
-				const bool bArm = Role[i] == RLower;
-				const int32 s = (bArm ? Arm[1].B : Leg[1].B) == i ? 1 : 0;
-				const FChain& C = bArm ? Arm[s] : Leg[s];
-				const FVector Target = bArm ? Wrist[s] : Ankle[s];
-				const FVector RefDir = (RefCS[C.C].GetLocation() - RefCS[i].GetLocation()).GetSafeNormal();
-				const FVector RefSide = Perp(bArm ? -MeshFwd : MeshFwd, RefDir);
-				const FVector Xl = (Target - T.GetLocation()).GetSafeNormal();
-				const FVector H = Hinge[bArm ? 0 : 1][s];
-				T.SetRotation(FrameXY(Xl, H.IsNearlyZero() ? (bArm ? ArmSide : LegSide)[s] : FVector::CrossProduct(H, Xl)) * FrameXY(RefDir, RefSide).Inverse() * R0);
-				break;
-			}
-			case RHand:
-			{
-				// a fist that holds no grip (the net fighter's right, with his net bunched in it or cast, while the trident
-				// is in his left; a shield hand whose board is laid down) is not turned to a grip: it is carried by the forearm as the
-				// bind pose has it, turned thumb up (NeutralTwist about the forearm's line), the wrist straight. Turned
-				// to the trident it held nothing of, the net fighter's right hand stood 120 to 180 degrees off that,
-				// wrung at the wrist (film 67-72). It turns between the two over 0.3 s.
-				const int32 s = Arm[1].C == i ? 1 : 0;
-				const bool bEmpty = EmptyFist(S, s);
-				const float Want = bEmpty ? 1.0f : 0.0f;
-				EmptyW[s] = bHavePrev && LastDelta > 0.0f ? FMath::FInterpConstantTo(EmptyW[s], Want, LastDelta, 1.0f / 0.3f) : Want;
-				FQuat Q = HandQ[s];
-				const int32 Lo = Arm[s].B;
-				if (EmptyW[s] > 0.0f && CS.IsValidIndex(Lo))
-				{
-					const FQuat Bind = RefCS[Lo].GetRotation().Inverse() * RefCS[i].GetRotation();
-					const FVector Axis = RefCS[i].GetRotation().Inverse().RotateVector(RefCS[i].GetLocation() - RefCS[Lo].GetLocation()).GetSafeNormal();
-					const FQuat Natural = CS[Lo].GetRotation() * Bind * FQuat(Axis, FMath::DegreesToRadians(NeutralTwist));
-					Q = FQuat::Slerp(Q, Natural, FMath::SmoothStep(0.0f, 1.0f, EmptyW[s])).GetNormalized();
-				}
-				T.SetRotation(Q);
-				break;
-			}
-			case RFoot:
-			{
-				const int32 s = Leg[1].C == i ? 1 : 0;
-				T.SetRotation(FootQ[s] * R0);
-				break;
-			}
-			case RBall:
-			{
-				// heel up: the toes stay flat on the ground
-				const int32 s = Ball[1] == i ? 1 : 0;
-				T.SetRotation((S.FootPitch[s] > 0.0f ? FootLevel[s] : FootQ[s]) * R0);
-				break;
-			}
-			default:
-				break;
-			}
-			CS[i] = T;
+			T.SetRotation(Q);
+			break;
 		}
-		bHavePrev = true;
-		if (FitClock > 1.0f)
+		case RFoot:
 		{
-			FitClock = 0.0f;
-			float WorstFist = 0.0f, WorstBall = 0.0f;
-			for (int32 s = 0; s < 2; ++s)
-			{
-				const FVector Fist = ComponentToWorld.TransformPosition(CS[Arm[s].C].TransformPosition(FistLocalPos[s]));
-				WorstFist = FMath::Max(WorstFist, float(FVector::Dist(Fist, S.Hand[s])));
-				if (Ball[s] != INDEX_NONE && S.FootPitch[s] >= 0.0f)
-				{
-					// the ball of the foot against the figure's contact (BallHeight above it)
-					const FVector BallW = ComponentToWorld.TransformPosition(CS[Ball[s]].GetLocation());
-					WorstBall = FMath::Max(WorstBall, float(FVector::Dist2D(BallW, S.Ball[s])));
-				}
-			}
-			LastFit = FString::Printf(TEXT("figure %d: worst fist error %.1f cm, ball %.1f cm"), Index, WorstFist, WorstBall);
+			const int32 s = Leg[1].C == i ? 1 : 0;
+			T.SetRotation(FootQ[s] * R0);
+			break;
 		}
+		case RBall:
+		{
+			// heel up: the toes stay flat on the ground
+			const int32 s = Ball[1] == i ? 1 : 0;
+			T.SetRotation((S.FootPitch[s] > 0.0f ? FootLevel[s] : FootQ[s]) * R0);
+			break;
+		}
+		default:
+			break;
+		}
+		CS[i] = T;
 	}
+	bHavePrev = true;
 
 	WritePose();
 	auto FistAt = [&](int32 s) { return ComponentToWorld.TransformPosition(CS[Arm[s].C].TransformPosition(FistLocalPos[s])); };
@@ -1796,7 +1779,7 @@ void AGhostGladiator::Solve(const AColosseumArena::FSkel& S)
 		const FQuat Q = FQuat::FindBetweenNormals(A, B);
 		return FQuat::Slerp(FQuat::Identity, Q, 1.0f - MaxDeg / Ang).RotateVector(A).GetSafeNormal();
 	};
-	if (Weapon && bRet && !bRefPose)
+	if (Weapon && bRet)
 	{
 		// the trident: with the net, in the left hand at its forward grip, prongs down; after the cast, in both
 		const bool bTwo = S.Net >= 0.5f;
@@ -1810,13 +1793,13 @@ void AGhostGladiator::Solve(const AColosseumArena::FSkel& S)
 	}
 	if (NetHeld)
 	{
-		NetHeld->SetVisibility(S.bHasNet && !bRefPose);
+		NetHeld->SetVisibility(S.bHasNet);
 		NetHeld->SetWorldTransform(FTransform(FRotationMatrix::MakeFromXZ(S.Fw, Up).ToQuat(), FistAt(1)));
 	}
 	if (NetThrown)
 	{
 		// thrown: across in 0.45 s, opening from 0.3 to full; then hanging over him, or spread flat on the sand
-		NetThrown->SetVisibility(!S.bHasNet && !bRefPose);
+		NetThrown->SetVisibility(!S.bHasNet);
 		const float Fly = FMath::Clamp(S.NetTime / 0.45f, 0.0f, 1.0f);
 		const bool bOn = S.NetAt.Z > 50.0;
 		const FVector C = FMath::Lerp(S.NetFrom, S.NetAt, FMath::SmoothStep(0.0f, 1.0f, Fly)) + Up * (FMath::Sin(UE_PI * Fly) * 50.0f);
@@ -1852,7 +1835,7 @@ void AGhostGladiator::Solve(const AColosseumArena::FSkel& S)
 		const bool bSpear = KitKind == AColosseumArena::EKind::Hoplomachus;
 		// (the spear as the trident above: never more than 25 degrees off the figure's own)
 		FVector Along = Clear(bSpear ? WithinOf(GripW * ShaftSign[1], S.Blade, 25.0f) : GripW, Fist, bSpear ? 130.0f : 47.0f, bSpear ? 65.0f : 9.0f, bSpear ? 2.0f : 1.5f, bSpear ? 1.4f : 3.0f);
-		if ((bPhys || S.bWeaponLoose) && !bRefPose)
+		if (bPhys || S.bWeaponLoose)
 		{
 			// (through the physics rig: the blade where its body is, and edge on as it is)
 			Along = S.Blade.GetSafeNormal();
@@ -1865,7 +1848,7 @@ void AGhostGladiator::Solve(const AColosseumArena::FSkel& S)
 		// round the edge, each point need only keep off the board. The deepest point moves, a few times over.
 		FQuat BladeFixT = FQuat::Identity;
 		float BW, BH, BSag, BTh;
-		if (Shield && !bRefPose && !bPhys && !S.bShieldDropped && !S.bWeaponLoose && AColosseumArena::GetBoard(KitKind, BW, BH, BSag, BTh))
+		if (Shield && !bPhys && !S.bShieldDropped && !S.bWeaponLoose && AColosseumArena::GetBoard(KitKind, BW, BH, BSag, BTh))
 		{
 			const FVector Bf = S.ShieldF.GetSafeNormal(), Bu = S.ShieldU.GetSafeNormal(), Br = FVector::CrossProduct(Bu, Bf).GetSafeNormal();
 			const FVector Bc = FistAt(0) + Bf * 5.0f;
@@ -1991,13 +1974,13 @@ void AGhostGladiator::Solve(const AColosseumArena::FSkel& S)
 			}
 		}
 		const FQuat Q = bCurvedWeapon ? FRotationMatrix::MakeFromXZ(Along, -Edge).ToQuat() : FrameXY(Along, Edge);
-		Weapon->SetWorldTransform(FTransform(bRefPose ? FQuat(Up, 0.0) * FrameXY(S.Fw, S.Rt) : Q, bRefPose ? S.Pos + S.Rt * 70.0 + Up * 100.0 : Fist));
+		Weapon->SetWorldTransform(FTransform(Q, Fist));
 	}
 	if (Shield)
 	{
 		FQuat Q = FRotationMatrix::MakeFromXZ(S.ShieldF, S.ShieldU).ToQuat();
-		FVector At = bRefPose ? S.Pos - S.Rt * 80.0 + Up * 100.0 + S.Fw * 20.0 : S.ShieldC;
-		if (!bRefPose && !S.bShieldDropped)
+		FVector At = S.ShieldC;
+		if (!S.bShieldDropped)
 		{
 			// held: in the arena's frame (its tilt, the lower edge swung off his knees by the contact solve), the grip bar
 			// 5 cm behind the face's middle in the drawn left fist

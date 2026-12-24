@@ -228,6 +228,10 @@ void AColosseumArrival::Tick(float DeltaSeconds)
 		}
 		break;
 	case EState::Playing:
+		if (Arena->IsPaused())
+		{
+			break;     // (switched to today, or the ghosts off: the greeting goes on with the arena)
+		}
 		SinceSand += DeltaSeconds;
 		TickPlaying();
 		break;

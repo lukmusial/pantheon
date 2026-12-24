@@ -76,13 +76,7 @@ bool AColosseumDesktopWater::HideReplaced()
 			{
 				Mesh->SetCustomPrimitiveDataFloat(MacDataIndex, 1.f);   // no dithered mist: the splash system has its own
 			}
-			if (SwitchDistance > 0.f)
-			{
-				// the far form: keep the mesh, but draw it only beyond the switch distance
-				Mesh->MinDrawDistance = SwitchDistance;
-				Mesh->MarkRenderStateDirty();
-			}
-			else if (HideMeshDataIndex >= 0)
+			if (HideMeshDataIndex >= 0)
 			{
 				Mesh->SetCustomPrimitiveDataFloat(HideMeshDataIndex, 1.f);
 			}
@@ -94,27 +88,6 @@ bool AColosseumDesktopWater::HideReplaced()
 		}
 	}
 	return bFound;
-}
-
-void AColosseumDesktopWater::UpdateNear()
-{
-	const APlayerController* PC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr;
-	if (!PC || !PC->PlayerCameraManager) return;
-	const FVector Eye = PC->PlayerCameraManager->GetCameraLocation();
-	for (AActor* Near : NearActors)
-	{
-		if (!Near) continue;
-		const int32 State = FVector::Dist(Eye, Near->GetActorLocation()) <= SwitchDistance ? 1 : 0;
-		if (State == NearState) continue;
-		TArray<UActorComponent*> Comps;
-		Near->GetComponents(Comps);
-		for (UActorComponent* Comp : Comps)
-		{
-			if (!Comp->IsA<UPrimitiveComponent>()) continue;
-			if (State) Comp->Activate(false); else Comp->Deactivate();
-		}
-	}
-	NearState = FVector::Dist(Eye, GetActorLocation()) <= SwitchDistance ? 1 : 0;
 }
 
 void AColosseumDesktopWater::Tick(float DeltaSeconds)
@@ -147,16 +120,10 @@ void AColosseumDesktopWater::Tick(float DeltaSeconds)
 		const bool bHidden = HideReplaced();
 		if (bHidden || Waited > 600.f)
 		{
-			UE_LOG(LogTemp, Display, TEXT("[colosseum] desktop water: %s %s after %.1f s (switch %.0f cm)"),
-				bHidden ? (SwitchDistance > 0.f ? TEXT("set far-only") : TEXT("hid")) : TEXT("did not find"), *GetNameSafe(HideMesh),
-				Waited, SwitchDistance);
+			UE_LOG(LogTemp, Display, TEXT("[colosseum] desktop water: %s %s after %.1f s"),
+				bHidden ? TEXT("hid") : TEXT("did not find"), *GetNameSafe(HideMesh), Waited);
 			bHideDone = true;
 		}
-	}
-	const bool bWatchNear = SwitchDistance > 0.f && bDeactivateNearBeyond && NearActors.Num() > 0;
-	if (bWatchNear)
-	{
-		UpdateNear();
 	}
 	if (Live)
 	{
@@ -174,7 +141,7 @@ void AColosseumDesktopWater::Tick(float DeltaSeconds)
 	{
 		UpdateRecord(DeltaSeconds);
 	}
-	if ((bHideDone || !HideMesh) && !bWatchNear && !Live && !bReplay && Splashes.Num() == 0 && !Recorder && !bFreeze && FarHz <= 0.f)
+	if ((bHideDone || !HideMesh) && !Live && !bReplay && Splashes.Num() == 0 && !Recorder && !bFreeze && FarHz <= 0.f)
 	{
 		SetActorTickEnabled(false);
 	}
@@ -183,27 +150,6 @@ void AColosseumDesktopWater::Tick(float DeltaSeconds)
 void AColosseumDesktopWater::BeginPlay()
 {
 	Super::BeginPlay();
-	// -FountainSwitch=<cm> overrides a configured switch (for look passes and benches without a content rebuild)
-	float SwitchOverride = 0.f;
-	if (SwitchDistance > 0.f && FParse::Value(FCommandLine::Get(), TEXT("FountainSwitch="), SwitchOverride) && SwitchOverride > 0.f)
-	{
-		SwitchDistance = SwitchOverride;
-		UE_LOG(LogTemp, Display, TEXT("[colosseum] desktop water: switch distance %.0f cm from the command line"), SwitchDistance);
-	}
-	if (SwitchDistance > 0.f)
-	{
-		// the near form: drawn only within the switch distance
-		for (AActor* Near : NearActors)
-		{
-			if (!Near) continue;
-			TArray<UPrimitiveComponent*> Prims;
-			Near->GetComponents(Prims);
-			for (UPrimitiveComponent* Prim : Prims)
-			{
-				Prim->SetCullDistance(SwitchDistance);
-			}
-		}
-	}
 	GWedges.AddUnique(this);
 	bLog = FParse::Param(FCommandLine::Get(), TEXT("FountainLog"));
 	int32 Switch = 1;
@@ -307,7 +253,7 @@ void AColosseumDesktopWater::BeginPlay()
 		Ring->SetCustomPrimitiveDataFloat(0, 1.f);   // "Mac": the sheets' foam, waves and churn
 		Ring->RegisterComponent();
 	}
-	if (bFreeze || FarHz > 0.f || !bHideDone || Live || Splashes.Num() > 0 || Recorder || (SwitchDistance > 0.f && bDeactivateNearBeyond && NearActors.Num() > 0))
+	if (bFreeze || FarHz > 0.f || !bHideDone || Live || Splashes.Num() > 0 || Recorder)
 	{
 		SetActorTickEnabled(true);
 	}

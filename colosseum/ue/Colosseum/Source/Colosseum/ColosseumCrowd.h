@@ -5,7 +5,7 @@
 // Two looks, by what the content build left in place (ue/scripts/build_scene.py, CROWD_LOOK):
 //
 // The full look (default): real figures, by the user's decision of 2026-12-16 no longer ghosts (the names stay).
-// Content/Data/crowd_figures.txt lists the figures (blender/crowd_real.py): a number and a class each (0 senator,
+// Content/Data/crowd_figures.txt lists the figures (blender/crowd_mh.py): a number and a class each (0 senator,
 // 1 knight, 2 citizen in the toga, 3 tunic, 4 dark cloak, 5 woman, 6 standing room). Each seat gets its class
 // here, once, by the seating law (senators on the podium, knights in the rows behind, citizens above, the poor
 // in dark cloaks higher still, the women in the wooden gallery, the rest standing on the roof), and one of that
@@ -54,15 +54,12 @@ public:
 	bool IsNearSettled(FString* Why) const;
 	/** 1, 2 or 3: half, three quarters or all of the crowd. */
 	void SetQuality(int32 InQuality);
-	int32 GetQuality() const { return Quality; }
 	/** How much the whole crowd cheers (0-1), and a wave of cheering at an azimuth round the arena
 	 * (radians, Unreal's atan2(y, x)) with its strength (0-1). The crowd follows these eased. */
 	void SetMood(float Excitement, float WaveAngle, float WaveStrength);
 	/** The film's clock (seconds from its first frame, negative in the warm-up) and frame: the crowd then lives by
 	 * these instead of the engine's time. */
 	void SetFilmClock(float Seconds, int32 Frame);
-	int32 NumSeats() const { return Seats; }
-	int32 NumShown() const;
 
 	/** The old look's seated kind of figure (crowd_figures.py) for a seat's random value and tier. */
 	static int32 KindFor(float Random, int32 Tier);
@@ -184,6 +181,10 @@ private:
 	TMap<int32, float> SwapStep;
 	TMap<int32, float> SeatPriority;
 	TMap<int32, float> SeatFacePx;
+	// PickBySize's and UpdateNear's working lists, kept so that a frame allocates nothing
+	TArray<TPair<float, int32>> RankedSeats;
+	TArray<TPair<float, int32>> FoundSeats;
+	TSet<int32> WantedSeats;
 	TMap<int32, int32> SeatBank;                 // each meshed seat's level of detail (the bank of NearKinds)
 	static constexpr int32 NearLodBanks = 4;     // NearKinds: the components as built, then the same at LOD1, LOD2, LOD3
 	int32 NearBase = 0;                          // how many components a bank has

@@ -59,19 +59,6 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Colosseum|Splash")
 	static bool BuildRingMesh(const FString& Path, UMaterialInterface* Material, float Inner, float Outer, int32 Rings, int32 Segments, float Rin, float Rout);
 
-	// distance switch (cm). 0: the HideMesh actors are hidden outright. Above 0: they stay, drawn only beyond this
-	// distance (MinDrawDistance), and the NearActors' primitives (a live Niagara fountain) are drawn only within it
-	UPROPERTY(EditAnywhere, Category = "Colosseum", meta = (ClampMin = "0"))
-	float SwitchDistance = 0.f;
-
-	UPROPERTY(EditAnywhere, Category = "Colosseum")
-	TArray<TObjectPtr<AActor>> NearActors;
-
-	// also stop the NearActors' simulations (Deactivate) while the camera is beyond the switch distance, so the far
-	// band pays nothing for them; they restart on the way back in
-	UPROPERTY(EditAnywhere, Category = "Colosseum")
-	bool bDeactivateNearBeyond = true;
-
 	// The live form of this wedge (the near band): a Niagara FLIP system made at play, attached to the wedge, run only
 	// while the camera is within LiveDistance of the wedge and the wedge faces it (not behind the fountain's drum).
 	// The cache stays the far form: its material's "Hold" parameter keeps it drawn while the live fall fills (FillTime)
@@ -186,7 +173,6 @@ public:
 
 private:
 	bool HideReplaced();
-	void UpdateNear();
 	void StartLive();
 	void UpdateLive(float DeltaSeconds);
 	bool WantLive(const FVector& Eye, double* Facing = nullptr) const;
@@ -205,7 +191,6 @@ private:
 	void Note(const TCHAR* What) const;
 	float Waited = 0.f;
 	bool bHideDone = false;
-	int32 NearState = -1; // -1 unknown, 0 beyond, 1 within
 
 	UPROPERTY(Transient)
 	TObjectPtr<class UNiagaraComponent> Live;

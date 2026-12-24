@@ -107,6 +107,15 @@ private:
 	bool Heard(EGroup Group) const;
 	void Cut(EGroup Group, float FadeSeconds);
 	void Clash(int32 Bout, bool bHit);
+	/** The salute's voices, From seconds into their shout. */
+	void Shout(float From);
+	/** The arena's clock, which stands still while the arena is not shown: the herald and the salute go by it. */
+	double GamesTime() const;
+	/** The people are heard again: the herald and the shout go on from where the arena is. */
+	void ResumeVoices();
+	/** A group's loops: stopped once it has faded out (silent, they would still take a voice each), and started again
+	 * where they would be. Not in the film. */
+	void RunLoops(EGroup Group, bool bOn);
 	FVector SeatToward(const FVector& Where, float Jitter);
 	void UpdateRoom();
 	void Log(const FString& What) const;
@@ -207,7 +216,13 @@ private:
 	float FilmClock = -1.0f;     // < 0: not the film
 	bool bAnnounced = false;
 	bool bSaluted = false;
-	double HeraldEnds = -1.0;
+	double HeraldAt = -1.0;          // GamesTime when he began (< 0: he does not speak)
+	double HeraldEnds = -1.0;        // GamesTime
+	double SaluteDue = -1.0;         // GamesTime: the programme's salute to come
+	double ShoutAt = -1.0;           // GamesTime when the shout began
+	bool bWasHeard[3] = {false, false, false};
+	bool bLoopsOn[3] = {true, true, true};
+	TMap<const UAudioComponent*, float> LoopStart;   // where in its recording each loop began
 	ERoom Room = ERoom::None;
 	float Gain = 1.0f;
 	bool bOcclusion = true;

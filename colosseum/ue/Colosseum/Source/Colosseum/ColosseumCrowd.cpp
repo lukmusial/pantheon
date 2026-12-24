@@ -1,4 +1,5 @@
 #include "ColosseumCrowd.h"
+#include "ColosseumArena.h"
 
 #include "GroomAsset.h"
 #include "GroomComponent.h"
@@ -710,20 +711,11 @@ void AColosseumCrowd::SetQuality(int32 InQuality)
 	ApplyVisibility();
 }
 
-int32 AColosseumCrowd::NumShown() const
-{
-	int32 N = 0;
-	for (int32 i = 0; i < Groups.Num(); ++i)
-	{
-		N += Groups[i]->IsVisible() ? Groups[i]->GetInstanceCount() : 0;
-	}
-	return N;
-}
-
 void AColosseumCrowd::SetMood(float Excitement, float WaveAngle, float WaveStrength)
 {
 	// -ColosseumExcitement=: hold the crowd at one excitement, for stills of it cheering
-	FParse::Value(FCommandLine::Get(), TEXT("ColosseumExcitement="), Excitement);
+	static const float Held = [] { float V = -1.0f; FParse::Value(FCommandLine::Get(), TEXT("ColosseumExcitement="), V); return V; }();
+	Excitement = Held >= 0.0f ? Held : Excitement;
 	MoodExcitement = Excitement;
 	MoodWaveAngle = WaveAngle;
 	MoodWaveStrength = WaveStrength;
@@ -773,6 +765,18 @@ void AColosseumCrowd::Tick(float DeltaSeconds)
 	}
 	else
 	{
+		if (!bShown && !AColosseumArena::IsFilm())
+		{
+			// not shown: nothing to draw. The mood stands still with the arena; its samples move along with the
+			// clock, so that shown again it goes on from there
+			const double Then = Clock;
+			ClockWas = Clock = GetWorld()->GetTimeSeconds();
+			for (FMoodSample& M : MoodHistory)
+			{
+				M.Time += static_cast<float>(Clock - Then);
+			}
+			return;
+		}
 		ClockWas = Clock;
 		Clock = GetWorld()->GetTimeSeconds();
 		Dt = FMath::Min(DeltaSeconds, 0.1f);
@@ -885,7 +889,8 @@ void AColosseumCrowd::UpdateNear(float DeltaSeconds)
 			C->SetCastShadow(NearShadow != 0);
 		}
 	}
-	TArray<TPair<float, int32>> Found;
+	TArray<TPair<float, int32>>& Found = FoundSeats;
+	Found.Reset();
 	FVector2D ViewSize(0.0, 0.0);
 	if (GEngine && GEngine->GameViewport)
 	{
@@ -975,7 +980,7 @@ void AColosseumCrowd::UpdateNear(float DeltaSeconds)
 		if (Found.Num() > NearMax)
 		{
 			Cut = FMath::Min(Cut, Found[NearMax].Key);
-			Found.SetNum(NearMax);
+			Found.SetNum(NearMax, EAllowShrinking::No);
 		}
 		// The full look's figures nearly match their cards. Each seat changes from card to mesh at once, at its own
 		// distance within the band (the materials test the seat's pivot against NearFade + NearWidth x its own share), so
@@ -1295,9 +1300,13 @@ void AColosseumCrowd::PickBySize(const FVector& Camera, const FRotator& View, fl
 	constexpr float HeadUp = 118.0f;
 	constexpr float Spans[4] = {15.0f, 50.0f, 118.0f, 175.0f};
 	constexpr float Around = 400.0f;                      // cm: seats out of view this near still count
-	TArray<TPair<float, int32>> Ranked;
-	TArray<float> PxOf;
-	PxOf.SetNumZeroed(AllSeats.Num());
+	// a face smaller than MinPx, or than 0.8 of it for a seat on its way in, is not wanted: most of the seats go by
+	// their squared distance alone (a hair more than the limit, the exact test follows)
+	const float PxLimit = 0.8f * MinPx;
+	const double Reach = 1.001 * Face * Focal / PxLimit;
+	const bool bReject = Reach > 20.0;                    // (D is never under 10 below)
+	auto PxAt = [&](const FNearSeat& S, float D) { return Face * S.Size * Focal / D; };
+	RankedSeats.Reset();
 	for (int32 i = 0; i < AllSeats.Num(); ++i)
 	{
 		const FNearSeat& S = AllSeats[i];
@@ -1306,9 +1315,12 @@ void AColosseumCrowd::PickBySize(const FVector& Camera, const FRotator& View, fl
 			continue;
 		}
 		const FVector To = S.Pos + FVector(0.0, 0.0, HeadUp * S.Size) - Camera;
+		if (bReject && S.Size > 0.5f && To.SizeSquared() > FMath::Square(Reach * S.Size))
+		{
+			continue;
+		}
 		const float D = FMath::Max(static_cast<float>(To.Size()), 10.0f);
-		const float Px = Face * S.Size * Focal / D;
-		PxOf[i] = Px;
+		const float Px = PxAt(S, D);
 		const bool bWas = SwapStep.Contains(i);
 		const float Keep = bWas ? 0.8f : 1.0f;
 		if (Px < MinPx * Keep)
@@ -1335,34 +1347,35 @@ void AColosseumCrowd::PickBySize(const FVector& Camera, const FRotator& View, fl
 		}
 		const float Middle = 1.0f / (1.0f + 0.5f * FMath::Square(FMath::Min(Edge, 1.5f)));
 		const float Priority = Px * Middle * (bWas ? 1.25f : 1.0f) + (Px >= MeshPx * Keep ? 1.0e4f : 0.0f);
-		Ranked.Emplace(-Priority, i);
+		RankedSeats.Emplace(-Priority, i);
 	}
-	Ranked.Sort([](const TPair<float, int32>& A, const TPair<float, int32>& B) { return A.Key < B.Key; });
-	if (Ranked.Num() > Budget)
+	RankedSeats.Sort([](const TPair<float, int32>& A, const TPair<float, int32>& B) { return A.Key < B.Key; });
+	if (RankedSeats.Num() > Budget)
 	{
-		Ranked.SetNum(Budget);
+		RankedSeats.SetNum(Budget, EAllowShrinking::No);
 	}
-	TSet<int32> Wanted;
+	WantedSeats.Reset();
 	SeatPriority.Reset();
 	SeatFacePx.Reset();
-	for (const TPair<float, int32>& R : Ranked)
+	for (const TPair<float, int32>& R : RankedSeats)
 	{
-		Wanted.Add(R.Value);
+		WantedSeats.Add(R.Value);
 		SeatPriority.Add(R.Value, -R.Key);
-		SeatFacePx.Add(R.Value, PxOf[R.Value]);
+		const FNearSeat& S = AllSeats[R.Value];
+		SeatFacePx.Add(R.Value, PxAt(S, FMath::Max(static_cast<float>((S.Pos + FVector(0.0, 0.0, HeadUp * S.Size) - Camera).Size()), 10.0f)));
 	}
 	// the hand-over: a wanted card comes back to its seat in eight steps, then its mesh takes over; one no longer
 	// wanted gives its mesh up at once and its card goes out again
 	const float SwapTime = FMath::Max(CVarSwapTime.GetValueOnGameThread(), 0.0f);
 	const float Step = SwapTime > 0.0f ? 8.0f * DeltaSeconds / SwapTime : 8.0f;
-	for (int32 Seat : Wanted)
+	for (int32 Seat : WantedSeats)
 	{
 		float& St = SwapStep.FindOrAdd(Seat, 0.0f);
 		St = FMath::Min(St + Step, 8.0f);
 	}
 	for (auto It = SwapStep.CreateIterator(); It; ++It)
 	{
-		if (!Wanted.Contains(It.Key()))
+		if (!WantedSeats.Contains(It.Key()))
 		{
 			It.Value() = FMath::Min(It.Value(), 7.999f) - Step;
 			if (It.Value() <= 0.0f)
@@ -1406,14 +1419,14 @@ void AColosseumCrowd::PickBySize(const FVector& Camera, const FRotator& View, fl
 				continue;
 			}
 			UE_LOG(LogTemp, Display, TEXT("ColosseumCrowd probe: seat %d at %.0f %.0f px %.0f share %d/%d wanted %d step %.2f kind %d group %d inst %d dist %.0f"),
-				i, Sx, Sy, PxOf[i], S.Share, Quality, Wanted.Contains(i) ? 1 : 0, SwapStep.FindRef(i), S.Kind, S.Group, S.Instance, To.Size());
+				i, Sx, Sy, S.Share < Quality ? PxAt(S, FMath::Max(static_cast<float>(To.Size()), 10.0f)) : 0.0f, S.Share, Quality, WantedSeats.Contains(i) ? 1 : 0, SwapStep.FindRef(i), S.Kind, S.Group, S.Instance, To.Size());
 		}
 	}
 	static const bool bLog = FParse::Param(FCommandLine::Get(), TEXT("ColosseumCrowdLog"));
 	if (bLog)
 	{
 		UE_LOG(LogTemp, Display, TEXT("ColosseumCrowd by size: fov %.1f, %d wanted (budget %d), %d meshed, %d changing over, farthest meshed %.0f cm"),
-			Fov, Wanted.Num(), Budget, Found.Num(), SwapStep.Num() - Found.Num(), Found.Num() ? Found.Last().Key : 0.0f);
+			Fov, WantedSeats.Num(), Budget, Found.Num(), SwapStep.Num() - Found.Num(), Found.Num() ? Found.Last().Key : 0.0f);
 	}
 }
 

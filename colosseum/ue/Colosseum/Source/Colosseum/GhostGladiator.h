@@ -56,10 +56,9 @@ public:
 	UStaticMeshComponent* SetShield(UStaticMesh* Mesh);
 	/** Materials: the body's, the kit's (helmet, greaves...) on every slot. */
 	void SetMaterials(UMaterialInterface* BodyMaterial, UMaterialInterface* KitMaterial);
-	/** For fitting the kit: the reference pose, stood at the figure's place. */
-	void SetRefPose(bool bIn) { bRefPose = bIn; }
 	/** Forget the last pose (the hands' last turn, the fingers' roll): the arena has started its fights afresh. */
-	void ResetMotion() { bHavePrev = false; ShieldTilt = 0.0f; ShaftSign[0] = ShaftSign[1] = 1.0f; }
+	void ResetMotion() { bHavePrev = false; ShaftSign[0] = ShaftSign[1] = 1.0f; }
+	/** Hidden, he stands still: no ticks, no bone refresh, his physics bodies held (not in the film). */
 	void SetShown(bool bShown);
 	/** Custom depth and stencil for the "front surface only" translucency (the stencil tells the figures apart). */
 	void SetCustomDepth(bool bOn, int32 Stencil);
@@ -71,10 +70,6 @@ public:
 
 	TArray<UPrimitiveComponent*> GetPrimitives() const;
 	UPoseableMeshComponent* GetBody() const { return Body; }
-	/** Mesh cm per world cm. */
-	float GetScale() const { return K; }
-	/** Measurements of the fit, once a second into the log: how far the fists and ankles are from the figure's. */
-	FString FitReport() const { return LastFit; }
 	/** A bone's world transform this tick (for the motion trace). */
 	FTransform BoneWorld(FName BoneName) const;
 
@@ -146,9 +141,6 @@ private:
 	TArray<TObjectPtr<USceneComponent>> HeadHair;
 	void AddHeadHair(const TCHAR* GroomPath, float StrandWidth);
 	bool bHairLogged = false;
-	/** (Unused since 2026-12-16: the arena's contact solve now swings the board's lower edge off his knees, and the
-	 * shield is drawn in the arena's frame, its grip bar in the drawn left fist.) */
-	float ShieldTilt = 0.0f;
 	/** A shaft through the fist (the spear, the trident) may leave it either way: +1 the point on the thumb's side,
 	 * -1 on the little finger's, whichever keeps the wrist nearer straight (kept until the other is clearly better). */
 	float ShaftSign[2] = {1.0f, 1.0f};
@@ -169,7 +161,6 @@ private:
 	int32 Index = 0;
 	bool bCurvedWeapon = false;
 	FVector BladeFixV = FVector::ZeroVector, BladeFixVel = FVector::ZeroVector;   // the drawn blade's turn off his own board (Solve)
-	bool bRefPose = false;
 
 	// the reference skeleton
 	TArray<FTransform> RefLocal, RefCS, FistLocal;
@@ -187,7 +178,6 @@ private:
 	FVector FistLocalPos[2];                          // the fist's middle in the hand bone's frame
 	FVector RefFinger[2], RefThumb[2];                // the hand's reference axes (component space)
 	FTransform ComponentToWorld;
-	FString LastFit;
 	// the roll of each limb and fist last tick: where the pole lines up with the limb (or the blade with the forearm)
 	// the roll is undefined, and the last one is kept instead of letting it flip
 	FVector PrevSide[2][2];          // [arm 0, leg 1][side]
@@ -212,11 +202,7 @@ private:
 	static constexpr float NeutralTwist = -90.0f;
 	/** The figure's pose this tick (for the motion trace). */
 	AColosseumArena::FSkel LastSkel;
-public:
-	const AColosseumArena::FSkel& GetLastSkel() const { return LastSkel; }
-	void SetTurnLimit(float Deg) { TurnLimit = Deg; }
-private:
 	/** Largest turn of a fist, or of an arm's bend plane, in one tick (degrees; 0: no limit). */
 	float TurnLimit = 16.0f;
-	float FitClock = 0.0f;
+	float DrawnFor = 0.0f;     // s (the hair's log line)
 };

@@ -1,13 +1,17 @@
 #include "ColosseumWalkTests.h"
 
+#include "ColosseumArena.h"
 #include "ColosseumTime.h"
 #include "ColosseumVisitor.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/PoseableMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
+#include "GhostGladiator.h"
 #include "HAL/FileManager.h"
 #include "Misc/CommandLine.h"
 #include "Misc/FileHelper.h"
@@ -141,7 +145,13 @@ void AColosseumWalkTests::Tick(float DeltaSeconds)
 			break;
 		}
 		Say(FString::Printf(TEXT("==== %s"), *StateName().ToString()));
-		Phase = EPhase::Reach;
+		Phase = StateIndex == 0 && Tests.Contains(TEXT("hide")) ? EPhase::Hide : EPhase::Reach;
+		break;
+	case EPhase::Hide:
+		if (TickHide())
+		{
+			Phase = EPhase::Reach;
+		}
 		break;
 	case EPhase::Reach:
 		if (Tests.Contains(TEXT("reach")) || Tests.Contains(TEXT("random")))
@@ -612,6 +622,170 @@ void AColosseumWalkTests::RunProbe()
 	}
 	FFileHelper::SaveStringArrayToFile(Out, *(Dir / FString::Printf(TEXT("probe_%s.txt"), *StateName().ToString())));
 	Say(FString::Printf(TEXT("probe %s: %d rays"), *StateName().ToString(), Out.Num()));
+}
+
+bool AColosseumWalkTests::TickHide()
+{
+	AColosseumArena* Arena = Time->GetArena();
+	if (!Arena)
+	{
+		return false;
+	}
+	static const float Until = [] { float V = 150.0f; FParse::Value(FCommandLine::Get(), TEXT("ColosseumHideClock="), V); return V; }();
+	const float Clock = Arena->GetClock();
+	// the bodies as drawn in the last frame: how much each bone's step of a tick differs from its step before
+	// (a hand struck, or taking a new grip, changes its step by up to 52 cm in the fights never hidden, and that can fall in
+	// the ticks after a hide as in any other)
+	constexpr float QuickestMove = 55.0f;
+	static const FName Bones[] = {TEXT("pelvis"), TEXT("spine_05"), TEXT("head"), TEXT("hand_l"), TEXT("hand_r"), TEXT("calf_l"), TEXT("calf_r"),
+		TEXT("foot_l"), TEXT("foot_r")};
+	float Moved = 0.0f, Jolt = 0.0f;
+	int32 Figure = 0, JoltFigure = -1;
+	FName JoltBone;
+	for (TActorIterator<AGhostGladiator> It(GetWorld()); It; ++It, ++Figure)
+	{
+		const UPoseableMeshComponent* Mesh = It->FindComponentByClass<UPoseableMeshComponent>();
+		if (!Mesh)
+		{
+			continue;
+		}
+		FGhostSample& G = Ghosts.FindOrAdd(Figure);
+		const bool bFirst = G.Last.IsEmpty();
+		G.Last.SetNumZeroed(UE_ARRAY_COUNT(Bones));
+		G.Step.SetNumZeroed(UE_ARRAY_COUNT(Bones));
+		TArray<FVector, TInlineAllocator<16>> At;
+		for (const FName& Bone : Bones)
+		{
+			At.Add(const_cast<UPoseableMeshComponent*>(Mesh)->GetBoneLocationByName(Bone, EBoneSpaces::WorldSpace));
+			BadBones += At.Last().ContainsNaN() || At.Last().Z < -100.0 || At.Last().Z > 400.0 ? 1 : 0;
+		}
+		for (int32 i = 0; i < At.Num(); ++i)
+		{
+			const FVector Step = At[i] - G.Last[i];
+			if (!bFirst)
+			{
+				Moved = FMath::Max(Moved, static_cast<float>(Step.Size()));
+				const float J = static_cast<float>((Step - G.Step[i]).Size());
+				if (J > Jolt)
+				{
+					Jolt = J;
+					JoltFigure = Figure;
+					JoltBone = Bones[i];
+				}
+			}
+			if (!bFirst && !Arena->IsPaused() && HiddenFrames == 0)
+			{
+				G.Step[i] = Step;      // (kept while hidden, for the first step after)
+			}
+			G.Last[i] = At[i];
+		}
+	}
+	if (Arena->IsPaused())
+	{
+		// (the first hidden frame still shows the last step before it)
+		if (++HiddenFrames > 1)
+		{
+			WorstHidden = FMath::Max(WorstHidden, Moved);
+			ClockHidden = FMath::Max(ClockHidden, Clock - HideClock);
+		}
+		ShownFrames = 0;
+	}
+	else
+	{
+		HiddenFrames = 0;
+		if (++ShownFrames <= 6 && HideCount > 0)
+		{
+			if (Jolt > WorstShown)
+			{
+				WorstShown = Jolt;
+				Say(FString::Printf(TEXT("hide %d: at clock %.2f, %d frames after, figure %d %s: step changed by %.1f cm"), HideCount, Clock, ShownFrames,
+					JoltFigure, *JoltBone.ToString(), Jolt));
+			}
+		}
+		else if (HideClock > 1.0f)
+		{
+			WorstPlain = FMath::Max(WorstPlain, Jolt);
+		}
+	}
+	if (HideClock < 0.0f)
+	{
+		HideNext = Clock + 0.2f;      // (the bones' steps are known from the second tick on)
+	}
+	HideClock = Clock;
+	if (HideKind < 0)
+	{
+		if (Clock < HideNext || !Time->IsReady() || Time->IsSwitching())
+		{
+			return false;
+		}
+		if (Clock >= Until)
+		{
+			Say(FString::Printf(TEXT("%s hide: %d times (%d in the salute, %d in the fights); step change at most %.1f cm shown again, %.1f cm otherwise; hidden: moved %.3f cm, clock %.4f s; %d bad bones"),
+				WorstShown <= FMath::Max(WorstPlain, QuickestMove) && WorstHidden < 0.01f && ClockHidden <= 0.0f && BadBones == 0 && HideCount > 0 ? TEXT("PASS") : TEXT("FAIL"), HideCount, HideSalute, HideFight, WorstShown, WorstPlain, WorstHidden, ClockHidden, BadBones));
+			return true;
+		}
+		HideKind = HideRand.RandRange(0, 9);
+		HideKind = HideKind < 3 ? 0 : HideKind < 6 ? 1 : HideKind < 8 ? 2 : 3;
+		++HideCount;
+		(Arena->IsSaluting() ? HideSalute : HideFight)++;
+		HidePresses = 0;
+		HideFrames = 0;
+		UE_LOG(LogMonuments, Display, TEXT("[walk] hide %d kind %d at clock %.3f%s"), HideCount, HideKind, Clock, Arena->IsSaluting() ? TEXT(" (salute)") : TEXT(""));
+	}
+	if (HideFrames-- > 0)
+	{
+		return false;
+	}
+	bool bDone = false;
+	switch (HideKind)
+	{
+	case 0:      // the state, there and back
+	case 1:      // the ghosts, off and on
+		if (HidePresses == 0)
+		{
+			HideKind == 0 ? Time->SetPast(false) : Time->SetGhosts(false);
+			HideFrames = HideRand.RandRange(0, 90);
+		}
+		else
+		{
+			HideKind == 0 ? Time->SetPast(true) : Time->SetGhosts(true);
+			bDone = true;
+		}
+		break;
+	case 2:      // both, over and over: several in one frame, then one a frame
+		for (int32 k = 0; k < 4; ++k)
+		{
+			Time->SetGhosts(k % 2 != 0);
+		}
+		Time->SetPast(HidePresses % 2 != 0);
+		bDone = HidePresses >= 11;
+		break;
+	default:     // the real switch, T pressed again and again; then back
+		if (HidePresses < 40 || Time->IsSwitching() || !Time->IsReady())
+		{
+			if (HidePresses < 40 || HidePresses % 7 == 0)
+			{
+				Time->Switch();
+			}
+			bDone = HidePresses > 3000;
+		}
+		else if (!Time->IsPast())
+		{
+			Time->Switch();
+		}
+		else
+		{
+			bDone = true;
+		}
+		break;
+	}
+	++HidePresses;
+	if (bDone)
+	{
+		HideKind = -1;
+		HideNext = Clock + (Arena->IsSaluting() ? HideRand.FRandRange(0.15f, 1.0f) : HideRand.FRandRange(0.2f, 5.0f));
+	}
+	return false;
 }
 
 bool AColosseumWalkTests::TickSwitch(float DeltaSeconds)

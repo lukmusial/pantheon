@@ -486,7 +486,6 @@ bool AF3GhostDriver::InitRig()
 	R.CalfLength = FVector::Dist(At(R.Calf[0]), At(R.Foot[0]));
 	R.KneelBack = R.CalfLength - Thigh * FMath::Sin(FMath::DegreesToRadians(22.0f));
 	R.HipX = FMath::Abs(At(R.Thigh[0]).X);
-	R.HipZ = At(R.Thigh[0]).Z;
 	R.AnkleZ = At(R.Foot[0]).Z;
 	R.BallZ = At(R.Ball[0]).Z;
 	R.FootLength = FVector::Dist(At(R.Foot[0]), At(R.Ball[0]));

@@ -89,7 +89,6 @@ private:
 	float RowTime = 0.0f;
 	bool bRecording = false;
 	TSet<FString> Shot;
-	double LastDistance = 0.0;
 	int32 PlaysBefore = 0;
 	float WalkFrameMs = 0.0f;
 	int32 WalkFrames = 0;

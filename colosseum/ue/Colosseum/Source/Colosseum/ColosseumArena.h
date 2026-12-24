@@ -53,6 +53,11 @@ public:
 	virtual void Tick(float DeltaSeconds) override;
 
 	void SetShown(bool bInShown);
+	/** The film (-ColosseumFilm=): it directs the arena by its own clock. */
+	static bool IsFilm();
+	/** Not shown: the programme, the fights and the bodies stand still, and go on from there when shown again (the
+	 * film's go on throughout, as its clock does). */
+	bool IsPaused() const { return !bShown && !IsFilm(); }
 	void SetCrowd(AColosseumCrowd* InCrowd) { Crowd = InCrowd; }
 
 	/** Where a bout is (the pair's midpoint, world cm); -1: the lead bout (murmillo and thraex, before the box),
@@ -187,18 +192,10 @@ public:
 		FVector NetFrom = FVector::ZeroVector, NetAt = FVector::ZeroVector;   // the thrown net: from the hand, to where it falls
 		float NetTime = 0.0f;
 	};
-	int32 GetNumFigures() const { return Figures.Num(); }
 	EKind GetKind(int32 Index) const { return Figures.IsValidIndex(Index) ? Figures[Index].Kind : EKind::Murmillo; }
 	bool GetSkel(int32 Index, FSkel& Out) const;
 	/** GhostMH: the mist of one figure on or off, and its density and glow (the arena's defaults: 0.035, 0.02). */
 	void SetMist(int32 Index, bool bOn, float Density = -1.0f, float Glow = -1.0f);
-	/** GhostMH, for tests: a bout's pair put at once at its home, facing each other at their range, circling. */
-	void StartAtHome(int32 Bout);
-	/** GhostMH, for tests: figure Who of a bout makes the named move of his list next (a knockdown if bDown). */
-	bool ForceMove(int32 Bout, int32 Who, const FString& Name, bool bDown, float PushScale = 1.0f);
-	/** GhostMH, for tests: a bout's phase (EPhase as a number: 1 approach, 2 circling, 3 closing, 4 attacking,
-	 * 5 breaking off, 7 resting) and the move a figure is playing (empty for none). */
-	int32 GetBoutPhase(int32 Bout) const;
 	/** The arena's own clock (seconds it has ticked), as its logs print it. */
 	float GetClock() const { return Clock; }
 	/** What the fight of figure Fig's bout has decided so far, as a number: a CRC of its BlowLog decisions in order (each
@@ -211,7 +208,6 @@ public:
 	/** A held shield's board by type, as the contact solve has it (cm): half width, half height, how far its edges curve
 	 * back, its thickness; false for a type with none. */
 	static bool GetBoard(EKind Kind, float& HalfW, float& HalfH, float& Sag, float& Thick);
-	FString GetActionName(int32 Index) const;
 
 protected:
 	virtual void BeginPlay() override;
@@ -254,7 +250,7 @@ private:
 	enum class EStep : uint8 { None, Advance, Retreat, Lateral, Lunge, Recover, Adjust, Pivot, Gait };
 	struct FFoot
 	{
-		FVector2D Pos = FVector2D::ZeroVector;     // the ball of the foot (the old planner: the ankle)
+		FVector2D Pos = FVector2D::ZeroVector;     // the ball of the foot
 		FVector2D From = FVector2D::ZeroVector;
 		FVector2D To = FVector2D::ZeroVector;
 		float U = 1.0f;       // through the step; below 0 the weight leaving it, 1 on the ground
@@ -414,7 +410,6 @@ private:
 		FVector AimHand = FVector::ZeroVector;     // the weapon hand where the blow puts its point on the mark
 		FVector AimDir = FVector::ForwardVector;   // and the blade's direction there
 		float AimW = 0.0f;                         // 0..1: how far the hand is steered to it
-		FVector AimMark = FVector::ZeroVector;     // the point on the other (his skin, or his shield's face) the blow is put on
 		int32 AimPart = -1;                        // which of the other's parts that is (the contact solve's numbering; 32 and up his shield)
 		FEase Jolt;                                // a blow caught on the shield: the board knocked back (cm)
 		FVector BeatVec = FVector::ZeroVector;     // a blow that is to land: his shield hand carried off its line (the guard beaten), world cm
@@ -482,7 +477,6 @@ private:
 		bool bForceHit = false;
 		int32 Clashes = 0;                         // this bout's share of the arena's counts (the sound)
 		int32 Hits = 0;
-		float ForcePush = 1.0f;                    // GhostMH tests: the next contact this much harder
 		float GapTimer = 0.0f;                     // the next half step in or out of the pair's range while circling
 		float Burst = 0.0f;                        // rad/s: a quick circling step to take the angle, dying away
 		EPhase Was = EPhase::Salute;               // the phase last tick (a breath after each exchange)
@@ -524,7 +518,6 @@ private:
 	void Animate(FFigure& F, float Dt) const;
 	void Move(FFigure& F, float Dt) const;
 	void StepFeet(FFigure& F, float Dt) const;
-	void StepFeetOld(FFigure& F, float Dt) const;
 	void StepStride(FFigure& F, float Dt) const;
 	void PlanStep(FFigure& F, int32 s, const FVector2D Home[2], const float HomeYaw[2], bool bDrag) const;
 	void MoveBody(FFigure& F, float Dt) const;
@@ -597,9 +590,5 @@ private:
 
 	bool bShown = false;
 	TArray<bool> MistOn;   // per figure
-public:
-	/** GhostMH: the old footwork (feet chasing the stance's middle), for comparison. */
-	bool bOldFeet = false;
-private:
 	bool bReady = false;
 };

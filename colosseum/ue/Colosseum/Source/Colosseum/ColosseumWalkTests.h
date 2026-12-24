@@ -8,6 +8,12 @@
 //   route    walks with the real character movement along the routes of colosseum/tools/walk_routes.txt (or
 //            -ColosseumWalkRoutes=<file>): from each route's first point the visitor is pushed towards each next point
 //            in turn; PASS when it reaches the last, FAIL where it stops making headway (stuck, blocked, falling)
+//   hide     (only when asked) the games hidden and shown again at random moments of the salute and the fights, up to
+//            the arena clock -ColosseumHideClock=<s> (default 150): the state set directly, the ghosts off, both
+//            many times in a row, the real switch and T pressed during it. While hidden the arena's clock and the bodies
+//            must stand still; shown again no body may jump more than the fights' own quickest change of a tick
+//            (with -ColosseumRunLog the BlowLog and PhysLog lines must also be those of a run never hidden, with the same
+//            sound setting: the salute's length goes by its voices)
 //   probe    (only when asked) -ColosseumProbe=<file>: rays "name x y z tx ty tz" (Blender metres) traced against
 //            the state's collision; hits, normals and what was hit go to probe_<state>.txt (for placing things)
 // The same file's "target" lines are places the reach test reports as reached or not (a vomitorium onto each
@@ -43,13 +49,14 @@ public:
 	TObjectPtr<AColosseumTime> Time;
 
 private:
-	enum class EPhase : uint8 { Start, Ready, Reach, Leak, Switch, Random, Route, NextState, Done };
+	enum class EPhase : uint8 { Start, Ready, Hide, Reach, Leak, Switch, Random, Route, NextState, Done };
 
 	void Say(const FString& Line);
 	void RunReachTest();
 	void RunLeakTest();
 	void RunProbe();
 	bool TickSwitch(float DeltaSeconds);
+	bool TickHide();
 	bool TickRandom(float DeltaSeconds);
 	bool TickRoute(float DeltaSeconds);
 	void LoadRoutes();
@@ -74,6 +81,20 @@ private:
 	TArray<FVector> Spots;
 	int32 Passed = 0, Failed = 0;
 	FString ItemInfo;
+
+	// hide
+	struct FGhostSample { TArray<FVector> Last, Step; };
+	TMap<int32, FGhostSample> Ghosts;     // by figure
+	FRandomStream HideRand{42};
+	int32 HideKind = -1;                  // what is under way (-1: nothing)
+	int32 HideFrames = 0;                 // frames until its next step
+	int32 HideCount = 0, HiddenFrames = 0, ShownFrames = 0;
+	int32 HidePresses = 0;
+	float HideNext = 1.0f;                // the arena clock of the next one
+	float HideClock = -1.0f;              // the arena clock at the last tick
+	bool bWasHidden = false;
+	float WorstPlain = 0.0f, WorstShown = 0.0f, WorstHidden = 0.0f, ClockHidden = 0.0f;
+	int32 HideSalute = 0, HideFight = 0, BadBones = 0;
 
 	// routes and reach targets (colosseum/tools/walk_routes.txt; Blender metres, feet)
 	struct FWalkRoute

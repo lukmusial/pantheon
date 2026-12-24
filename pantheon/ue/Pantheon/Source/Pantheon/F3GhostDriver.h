@@ -144,8 +144,7 @@ private:
 		float ThighLength = 42.0f;
 		float CalfLength = 42.0f;
 		float HipX = 9.0f;             // the hip joints' distance from the middle
-		float HipZ = 95.0f;            // their height, the ankles' and the balls of the feet's, standing
-		float AnkleZ = 8.0f;
+		float AnkleZ = 8.0f;           // the ankles' height, and the balls of the feet's, standing
 		float BallZ = 2.5f;
 		float FootLength = 14.0f;      // ankle to the ball of the foot
 		float UpperArmLength = 28.0f;

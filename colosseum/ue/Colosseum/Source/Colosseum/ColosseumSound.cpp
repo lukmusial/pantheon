@@ -7,6 +7,7 @@
 #include "ColosseumTime.h"
 #include "Components/AudioComponent.h"
 #include "Engine/World.h"
+#include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 #include "HAL/FileManager.h"
 #include "Kismet/GameplayStatics.h"
@@ -191,6 +192,7 @@ UAudioComponent* AColosseumSound::MakeLoop(USoundWave* Sound, const FVector& Pos
 	if (Sound->bLooping)
 	{
 		C->Play(StartTime);
+		LoopStart.Add(C, StartTime);
 	}
 	return C;
 }
@@ -397,7 +399,6 @@ void AColosseumSound::Cut(EGroup Group, float FadeSeconds)
 	if (Group == EGroup::People && Herald && Herald->IsPlaying())
 	{
 		Herald->FadeOut(FadeSeconds, 0.0f);
-		HeraldEnds = -1.0;
 	}
 	Log(FString::Printf(TEXT("cut group %d over %.2f s"), int32(Group), FadeSeconds));
 }
@@ -479,13 +480,18 @@ bool AColosseumSound::Announce()
 	{
 		Arena->HushCrowd();   // the herald calls the gladiators on: the crowd falls quiet until their salute is over
 	}
-	if (!Herald || !Heard(EGroup::People))
+	if (!Herald)
+	{
+		return false;
+	}
+	HeraldAt = GamesTime();
+	HeraldEnds = HeraldAt + Announcer->GetDuration();
+	if (!Heard(EGroup::People))
 	{
 		return false;
 	}
 	Herald->SetVolumeMultiplier(HeraldVol * Gain);
 	Herald->Play(0.0f);
-	HeraldEnds = GetWorld()->GetTimeSeconds() + Announcer->GetDuration();
 	Log(TEXT("the herald"));
 	return true;
 }
@@ -497,7 +503,7 @@ float AColosseumSound::GetHeraldSeconds() const
 
 bool AColosseumSound::IsHeraldSpeaking() const
 {
-	return Herald && Herald->IsPlaying() && GetWorld()->GetTimeSeconds() < HeraldEnds;
+	return Herald && Herald->IsPlaying() && GamesTime() < HeraldEnds;
 }
 
 void AColosseumSound::Salute()
@@ -506,6 +512,14 @@ void AColosseumSound::Salute()
 	{
 		return;
 	}
+	ShoutAt = GamesTime();
+	Shout(0.0f);
+	Arena->SaluteVoices(0.0f, SaluteLength(), SaluteWords(), 3);   // the weapons stay up until the shout is over
+	Log(TEXT("the salute"));
+}
+
+void AColosseumSound::Shout(float From)
+{
 	// the eight in the line before the box, pair by pair, each a few hundredths of a second apart. Each pair has a
 	// voice of its own: the one track of all four voices from every pair, 30 ms apart, made a comb echo (a buzz)
 	const int32 Pairs = FMath::Min(Arena->GetNumBouts(), 4);
@@ -513,10 +527,74 @@ void AColosseumSound::Salute()
 	for (int32 b = 0; b < Pairs; ++b)
 	{
 		Schedule(0.0f, bSolo ? SaluteSolo[b].Get() : SaluteVoices.Get(), Arena->GetFightCentre(b) + FVector(0.0, 0.0, 160.0), SaluteVol, VoiceAtt,
-			EGroup::People, 0.03f * (3 - b));
+			EGroup::People, From + 0.03f * (3 - b));
 	}
-	Arena->SaluteVoices(0.0f, SaluteLength(), SaluteWords(), 3);   // the weapons stay up until the shout is over
-	Log(TEXT("the salute"));
+}
+
+double AColosseumSound::GamesTime() const
+{
+	return Arena ? double(Arena->GetClock()) : GetWorld()->GetTimeSeconds();
+}
+
+void AColosseumSound::ResumeVoices()
+{
+	const double Now = GamesTime();
+	if (Herald && HeraldAt >= 0.0 && Now >= HeraldAt && Now < HeraldEnds - 0.3)
+	{
+		Herald->SetVolumeMultiplier(HeraldVol * Gain);
+		Herald->Play(float(Now - HeraldAt));
+		Log(FString::Printf(TEXT("the herald goes on from %.2f s"), Now - HeraldAt));
+	}
+	if (ShoutAt >= 0.0 && Now >= ShoutAt && Now < ShoutAt + SaluteLength() - 0.3)
+	{
+		Shout(float(Now - ShoutAt));
+		Log(FString::Printf(TEXT("the salute goes on from %.2f s"), Now - ShoutAt));
+	}
+}
+
+void AColosseumSound::RunLoops(EGroup Group, bool bOn)
+{
+	if (bFilm || bLoopsOn[uint8(Group)] == bOn)
+	{
+		return;
+	}
+	bLoopsOn[uint8(Group)] = bOn;
+	TArray<UAudioComponent*, TInlineAllocator<48>> Loops;
+	switch (Group)
+	{
+	case EGroup::People:
+		Loops.Append(CrowdMurmur);
+		Loops.Append(CrowdCheer);
+		break;
+	case EGroup::City:
+		Loops.Append(CityLoops);
+		Loops.Add(Fountain);
+		Loops.Add(HighWind);
+		break;
+	default:
+		Loops.Append(ModernLoops);
+		Loops.Add(RuinWind);
+		break;
+	}
+	int32 Count = 0;
+	for (UAudioComponent* C : Loops)
+	{
+		const float* Start = C ? LoopStart.Find(C) : nullptr;
+		if (!Start)
+		{
+			continue;
+		}
+		++Count;
+		if (bOn)
+		{
+			C->Play(float(FMath::Fmod(*Start + GetWorld()->GetTimeSeconds(), double(FMath::Max(C->Sound->GetDuration(), 0.1f)))));
+		}
+		else
+		{
+			C->Stop();
+		}
+	}
+	Log(FString::Printf(TEXT("group %d: %d loops %s"), int32(Group), Count, bOn ? TEXT("started") : TEXT("stopped")));
 }
 
 namespace
@@ -623,7 +701,9 @@ void AColosseumSound::Tick(float DeltaSeconds)
 	}
 	const bool bPast = Time->IsPast();
 	const bool bSwitching = Time->IsSwitching();
-	const bool bWantedBefore[3] = {Heard(EGroup::People), Heard(EGroup::City), Heard(EGroup::Ruin)};
+	// (as it was in the last tick: the state and the ghosts can also change without a switch; the film goes by this one)
+	const bool bWantedBefore[3] = {bFilm ? Heard(EGroup::People) : bWasHeard[0], bFilm ? Heard(EGroup::City) : bWasHeard[1],
+		bFilm ? Heard(EGroup::Ruin) : bWasHeard[2]};
 
 	// the switch: to the ruin, the people stop under a gust of wind; back to the past, the ruin's sounds go
 	if (bSwitching && !bWasSwitching)
@@ -659,7 +739,13 @@ void AColosseumSound::Tick(float DeltaSeconds)
 		{
 			Cut(Groups[g], FadeDown[g]);
 		}
+		if (g == 0 && !bFilm && bWant && !bWantedBefore[g])
+		{
+			ResumeVoices();
+		}
+		bWasHeard[g] = bWant;
 		Level[g] = FMath::Clamp(Level[g] + (bWant ? DeltaSeconds / FadeUp[g] : -DeltaSeconds / FadeDown[g]), 0.0f, 1.0f);
+		RunLoops(Groups[g], Level[g] > 0.0f);
 	}
 	Shots[0].RemoveAll([](const TWeakObjectPtr<UAudioComponent>& C) { return !C.IsValid() || !C->IsPlaying(); });
 	Shots[1].RemoveAll([](const TWeakObjectPtr<UAudioComponent>& C) { return !C.IsValid() || !C->IsPlaying(); });
@@ -787,19 +873,26 @@ void AColosseumSound::Tick(float DeltaSeconds)
 			}
 			if (bCues && !bFirstTick && bRaised && !bWasRaised)
 			{
-				const double Left = HeraldEnds - Now;
-				if (Herald && Herald->IsPlaying() && Left > 4.5)
+				const double Left = HeraldEnds - GamesTime();
+				// (by the games' clock, not by whether he plays: he may just have been cut by a switch)
+				const bool bSpeaks = HeraldAt >= 0.0 && Left > 0.0;
+				if (bSpeaks && Left > 4.5)
 				{
 					Herald->FadeOut(1.5f, 0.0f);
+					HeraldAt = -1.0;
 				}
 				// (the shout's "Ave!" as the weapons reach the top, 0.3 s after the cue)
-				const float Delay = (Herald && Herald->IsPlaying() && Left <= 4.5) ? float(Left) + 0.3f : 0.15f;
+				const float Delay = (bSpeaks && Left <= 4.5) ? float(Left) + 0.3f : 0.15f;
 				if (SaluteVoices)
 				{
 					Arena->SaluteVoices(Delay, SaluteLength(), SaluteWords(), 3);   // (told now, so the weapons are not lowered before it starts)
 				}
-				FTimerHandle Unused;
-				GetWorldTimerManager().SetTimer(Unused, FTimerDelegate::CreateUObject(this, &AColosseumSound::Salute), Delay, false);
+				SaluteDue = GamesTime() + Delay;
+			}
+			if (SaluteDue >= 0.0 && GamesTime() >= SaluteDue)
+			{
+				SaluteDue = -1.0;
+				Salute();
 			}
 			bWasSaluting = bSaluting;
 			bWasRaised = bRaised;
