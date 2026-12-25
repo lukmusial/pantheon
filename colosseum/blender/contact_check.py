@@ -2,6 +2,7 @@
 figures (assets/emperor, as ue/scripts/emperor.py imports them), posed by their idle loops.
 
     blender -b --factory-startup -P blender/contact_check.py -- [Editor Vestal GuardC Hadrian GuardA GuardB] [--frames N] [--json out.json]
+        [--dir folder] [--strict]
 
 Each figure's mesh (SK_<Name>.fbx) is posed by its idle (A_<Name>_Idle.fbx) at N frames spread over the loop, and with
 its seat placed as the game places it (the editor's chair is the architecture's Throne_20, the Vestal's seat and
@@ -13,6 +14,15 @@ Hadrian's throne their own meshes). Every vertex is tested with signed distances
              only where the point lies straight over the sheet, within 2 cm): an inner layer through an outer one
   hands      the hands' vertices under a garment (as for layers) and the triangle pairs where a hand cuts a sheet
 and the worst depth over the frames is reported per pair, with the bone nearest to it.
+
+And four checks of what a visitor sees of the seated figures of box 20 (rays from outside, over the same frames):
+  bare       skin that the clothes should cover (all but the head, the neck's opening, the forearms and hands, the feet)
+             and that some ray from level, above or a little below reaches past the clothes and the seat
+  inside     places where such a ray meets a garment's inner side first, away from the sleeves' ends and the hem: a hole
+  hem        a garment's edge seen in the lap or between the knees, where the cloth should run on,
+             with nothing within 3 cm under it
+  fingers    each finger's bend at its knuckle, middle and last joint against a relaxed hand's range (calm_hands.CALM)
+Exit code 1 when --strict is given and one of these fails.
 """
 import json
 import math
@@ -23,6 +33,9 @@ import bpy
 import numpy as np
 from mathutils import Vector, kdtree
 from mathutils.bvhtree import BVHTree
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import calm_hands                                           # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = os.path.join(ROOT, "assets", "emperor")
@@ -41,6 +54,7 @@ FIGURES = {
 # the garments' layers, inner to outer
 GUARD_LAYERS = [("Tunic", "Skirt"), ("Mail",), ("Belt", "BeltPlates"), ("Cloak",)]
 LAYERS = {
+    # (TunicLong and the neck patches: pieces of the first version of the two seated figures, so it can still be checked)
     "Editor": [("Tunic", "TunicLong", "TunicNeck", "TunicNeckTop"), ("Toga",)],
     "Vestal": [("Tunic", "TunicLong"), ("Toga",), ("Veil",)],
     "Hadrian": [("Tunic",), ("Toga",)],
@@ -153,6 +167,16 @@ def oriented_sides(pose, core_tree):
     return s
 
 
+def labelled_sides(o):
+    """+1 / -1 per polygon where box_figures.py `garment_piece` marked a garment's inner side (its UVMap 10 m on);
+    None for the others"""
+    uv = o.data.uv_layers.get("UVMap") or (o.data.uv_layers[0] if o.data.uv_layers else None)
+    if uv is None:
+        return None
+    s = np.array([-1.0 if all(uv.data[li].uv.x > 5.0 for li in p.loop_indices) else 1.0 for p in o.data.polygons])
+    return s if (s < 0).any() else None
+
+
 def sheet_side(tree, sides, p, reach):
     """signed distance of p from an open sheet (+ on its outer side), or None where p does not lie straight over it"""
     loc, nrm, i, d = tree.find_nearest(Vector(p), reach)
@@ -175,6 +199,172 @@ class Worst:
             self.r[key] = {"depth_mm": round(depth * 1000, 1), "count_over_1mm": int(count), "where": where, "frame": frame}
         elif cur is not None:
             cur["count_over_1mm"] = max(cur["count_over_1mm"], int(count))
+
+
+# what each seated figure's clothes leave bare: the arm from this share of the forearm on (its right, its left)
+SLEEVES = {"Editor": {"r": 0.0, "l": 0.0}, "Vestal": {"r": 0.05, "l": 0.05}}
+
+
+# a garment's inner side counts as seen through a gap when this many of the 60 rays reach it (fewer: the slit any
+# loose edge leaves along the layer under it, seen only from one direction)
+OPEN_RAYS = 6
+
+
+def outside_rays(n=60):
+    """directions a visitor looks from: all round, from above, and from up to 25 degrees below"""
+    k = np.arange(n) + 0.5
+    z = 1 - (1 + 0.42) * k / n
+    ph = np.pi * (1 + 5 ** 0.5) * k
+    r = np.sqrt(1 - z * z)
+    return [Vector(d) for d in np.stack([r * np.cos(ph), r * np.sin(ph), z], 1)]
+
+
+def polygon_area(co, poly):
+    a = co[poly[0]]
+    return sum(0.5 * float(np.linalg.norm(np.cross(co[poly[i]] - a, co[poly[i + 1]] - a))) for i in range(1, len(poly) - 1))
+
+
+class Seen:
+    """the checks from outside for one seated figure"""
+
+    def __init__(self, name, arm, body, body_dom, parts, sheets):
+        self.name, self.arm, self.dom, self.sheets = name, arm, body_dom, sheets
+        self.polys = [tuple(p.vertices) for p in body.data.polygons]
+        self.rays = outside_rays()
+        self.rims = {}
+        for k in sheets:                                    # a cloth's edge: where its two sides meet, a sharp turn
+            me = parts[k].data
+            by = {}
+            for p in me.polygons:
+                for e in p.edge_keys:
+                    by.setdefault(e, []).append(p.index)
+            self.rims[k] = by
+        self.area = {"bare": {}, "inside": {}, "hem": {}}
+        self.fingers = {}
+
+        self.at = {}                                        # {(what, which): [(area, place, bone)] in the worst frame}
+
+    def open_to(self, o, n, least, trees):
+        """how many of the rays off o, on the side n points to, leave the figure freely"""
+        return sum(1 for d in self.rays if d.dot(n) > least and all(t.ray_cast(o, d, 3.0)[0] is None for t in trees))
+
+    def joint(self, b):
+        return np.array(self.arm.matrix_world @ self.arm.pose.bones[b].head)
+
+    def covered_zone(self, p, bone):
+        """True where the clothes should cover the skin"""
+        if bone.startswith(("head", "neck", "FACIAL", "foot", "ball", "hand", "wrist") + FINGERS) or "toe" in bone or "metacarpal" in bone:
+            return False
+        nk = self.nk
+        if math.hypot(p[0] - nk[0], p[1] - nk[1]) < 0.115 and p[2] > nk[2] - 0.17:      # the neck's opening
+            return False
+        if p[2] < 0.27:                                     # the shins, seen under the hem from below
+            return False
+        for s in ("l", "r"):
+            if bone.endswith("_" + s) and bone.startswith(("lowerarm", "upperarm")):
+                e, w = self.el[s], self.wr[s]
+                if float((p - e) @ (w - e)) / float((w - e) @ (w - e)) > SLEEVES[self.name][s] - 0.10:
+                    return False
+        return True
+
+    def frame(self, f, bp, poses, sides, seat_trees):
+        self.nk = self.joint("neck_01")
+        self.el = {s: self.joint("lowerarm_" + s) for s in "lr"}
+        self.wr = {s: self.joint("hand_" + s) for s in "lr"}
+        cloth = [poses[k].tree for k in poses if k in self.sheets] + [t for t, _ in seat_trees.values()]
+        every = [bp.tree] + cloth                           # (the skin too: a ray may not leave through her hollow body)
+        bare, places = {}, {}
+        for poly in self.polys:
+            ctr = bp.co[list(poly)].mean(axis=0)
+            if not self.covered_zone(ctr, self.dom[poly[0]]):
+                continue
+            n = np.cross(bp.co[poly[1]] - bp.co[poly[0]], bp.co[poly[2]] - bp.co[poly[0]])
+            n = Vector(n).normalized()
+            o = Vector(ctr) + n * 0.0005
+            if self.open_to(o, n, 0.15, every) >= 3:
+                k = region_of(self.dom[poly[0]], self.sets)
+                bare[k] = bare.get(k, 0.0) + polygon_area(bp.co, poly) * 1e4
+                places.setdefault(("bare", k), []).append(np.round(ctr, 3).tolist() + [self.dom[poly[0]]])
+        inside, hem = {}, {}
+        under = {j: poses[j].tree for j in poses if j in self.sheets}
+        under["skin"] = bp.tree
+        for k in self.sheets:
+            ps = poses[k]
+            for i, poly in enumerate(ps.polys):
+                ctr = ps.co[list(poly)].mean(axis=0)
+                if ctr[2] < 0.22 or not self.away(ctr):
+                    continue
+                a, b, c = ps.co[poly[0]], ps.co[poly[1]], ps.co[poly[2]]
+                n = np.cross(b - a, c - a)
+                ln = float(np.linalg.norm(n))
+                if ln < 1e-12 or sides[k][i] > 0:           # the outer side
+                    continue
+                n = Vector(n / ln)
+                o = Vector(ctr) + n * 0.0005
+                if self.open_to(o, n, 0.25, every) >= OPEN_RAYS:
+                    inside[k] = inside.get(k, 0.0) + polygon_area(ps.co, poly) * 1e4
+                    places.setdefault(("inside", k), []).append(np.round(ctr, 3).tolist() + [""])
+            nrm = {}
+
+            def normal(i):
+                if i not in nrm:
+                    q = ps.polys[i]
+                    v = np.cross(ps.co[q[1]] - ps.co[q[0]], ps.co[q[2]] - ps.co[q[0]])
+                    nrm[i] = v / max(1e-12, float(np.linalg.norm(v)))
+                return nrm[i]
+            for (a, b), fs in self.rims[k].items():
+                m = (ps.co[a] + ps.co[b]) / 2
+                if not (abs(m[0]) < 0.12 and -0.56 < m[1] < -0.06 and self.lap - 0.10 < m[2] < self.lap + 0.22):
+                    continue
+                if len(fs) == 2 and float(normal(fs[0]) @ normal(fs[1])) > 0.35:
+                    continue
+                if any(t.find_nearest(Vector(m), 0.03)[0] is not None for j, t in under.items() if j != k):
+                    continue                                # a hem lying on the garment or the skin under it
+                n = Vector(sum(normal(i) for i in fs)).normalized()
+                o = Vector(m) + n * 0.0008
+                if any(d.dot(n) > 0.1 and all(t.ray_cast(o, d, 3.0)[0] is None for t in every) for d in self.rays):
+                    hem[k] = hem.get(k, 0.0) + float(np.linalg.norm(ps.co[a] - ps.co[b])) * 100
+                    places.setdefault(("hem", k), []).append(np.round(m, 3).tolist() + [""])
+        for what, d in (("bare", bare), ("inside", inside), ("hem", hem)):
+            for k, x in d.items():
+                if x > self.area[what].get(k, (0, 0))[0]:
+                    self.area[what][k] = (round(x, 1), f)
+                    self.at["%s %s" % (what, k)] = places[(what, k)]
+        for s in "lr":
+            hand = [b for b in ("index", "middle", "ring", "pinky")]
+            W = self.wr[s]
+            a = self.joint("middle_01_" + s) - W
+            sd = self.joint("index_01_" + s) - self.joint("pinky_01_" + s)
+            n = np.cross(a, sd)
+            n /= np.linalg.norm(n)
+            if n @ (self.joint("thumb_02_" + s) - W) < 0:   # the thumb lies on the palm's side of the hand
+                n = -n
+            for g in hand:
+                P = [self.joint("%s_0%d_%s" % (g, j, s)) for j in (1, 2, 3)]
+                own = [i for i, b in enumerate(self.dom) if b.startswith(g + "_03") and b.endswith("_" + s)]
+                c = bp.co[own]
+                d = np.linalg.norm(c - P[2], axis=1)
+                tip = c[np.argsort(-d)[:max(4, len(c) // 10)]].mean(0)
+                self.fingers["%s_%s" % (g, s)] = [round(x) for x in calm_hands.joint_angles(P, tip, W, n)]
+
+    def away(self, p):
+        """not in a sleeve's mouth, the neck's opening or under the arms"""
+        nk = self.nk
+        if math.hypot(p[0] - nk[0], p[1] - nk[1]) < 0.15 and p[2] > nk[2] - 0.18:
+            return False
+        for s in "lr":
+            e, w = self.el[s], self.wr[s]
+            t = float((p - e) @ (w - e)) / float((w - e) @ (w - e))
+            q = e + min(1.0, max(-0.6, t)) * (w - e)
+            if np.linalg.norm(p - q) < 0.13:
+                return False
+        return True
+
+    def result(self):
+        lo, hi = zip(*calm_hands.CALM)
+        bad = {k: v for k, v in self.fingers.items() if any(x < a or x > b for x, a, b in zip(v, lo, hi))}
+        return {"bare_cm2": self.area["bare"], "inside_cm2": self.area["inside"], "hem_cm": self.area["hem"],
+                "fingers_deg": self.fingers, "fingers_outside": bad, "places": self.at}
 
 
 def check(name, frames=13):
@@ -218,8 +408,21 @@ def check(name, frames=13):
     others = [k for k in parts if k not in ("Body", "AFace")]
     layers = LAYERS.get(name, [])
     sheets = sorted({k for g in layers for k in g if k in parts})
+    labels = {k: labelled_sides(parts[k]) for k in sheets}
+    skin_polys = [tuple(p.vertices) for p in body.data.polygons]
+    count = {}
+    for p in body.data.polygons:
+        for e in p.edge_keys:
+            count[e] = count.get(e, 0) + 1
+    rim = {i for e, n in count.items() if n == 1 for i in e}    # where the skin ends (cut away under the clothes)
+    at_rim = [any(i in rim for i in p) for p in skin_polys]
     W = Worst()
     contact = {}
+    look = None
+    if name in SLEEVES:
+        look = Seen(name, arm, body, body_dom, parts, sheets)
+        look.sets = arm_sets
+        look.lap = float((arm.matrix_world @ arm.data.bones["calf_l"].head_local).z) - 0.03
     sc = bpy.context.scene
     fr = sorted(set(int(round(f0 + (f1 - f0) * k / max(1, frames - 1))) for k in range(frames)))
     log("%s: %d parts, frames %s, seats %s" % (name, len(parts), fr, list(seat_trees)))
@@ -244,8 +447,8 @@ def check(name, frames=13):
         for k, ps in poses.items():
             per = {}
             for p in ps.co:
-                loc, nrm, _, d = skin_tree.find_nearest(Vector(p), 0.03)
-                if loc is None:
+                loc, nrm, j, d = skin_tree.find_nearest(Vector(p), 0.03)
+                if loc is None or (j < len(at_rim) and at_rim[j]):
                     continue
                 s = (Vector(p) - loc).dot(nrm)
                 if s < 0:
@@ -290,7 +493,7 @@ def check(name, frames=13):
                 if n:
                     W.add("seat: hand_%s cuts %s (triangle pairs)" % (s, sname), n / 1000.0, n, "", f)
         # layers: an inner sheet's points outside the sheet over it
-        sides = {k: oriented_sides(poses[k], core_tree) for k in sheets}
+        sides = {k: labels[k] if labels[k] is not None else oriented_sides(poses[k], core_tree) for k in sheets}
         for gi, inner in enumerate(layers):
             for outer in layers[gi + 1:]:
                 for ki in inner:
@@ -331,9 +534,13 @@ def check(name, frames=13):
                             dep, wp = -v, bp.co[i].copy()
                 if wp is not None:
                     W.add("hands: hand_%s under %s" % (s, k), dep, cnt, where(wp), f)
+        if look:
+            look.frame(f, bp, poses, sides, seat_trees)
         log("%s: frame %d checked" % (name, f))
     out = {"figure": name, "frames": fr, "worst": dict(sorted(W.r.items(), key=lambda kv: -kv[1]["depth_mm"])),
            "hand_clearance_mm": {k: (min(v), max(v)) for k, v in contact.items()}}
+    if look:
+        out["seen"] = look.result()
     for k, v in out["worst"].items():
         if "triangle pairs" in k:
             v["depth_mm"] = None
@@ -351,7 +558,23 @@ def summary(res):
                 lines.append("  %-52s %6d pairs (frame %d)" % (k, v["count_over_1mm"], v["frame"]))
             else:
                 lines.append("  %-52s %6.1f mm  %5d pts>1mm  %s (frame %d)" % (k, v["depth_mm"], v["count_over_1mm"], v["where"], v["frame"]))
+        if "seen" in r:
+            q = r["seen"]
+            for k, what, u in (("bare_cm2", "bare skin seen where the clothes should cover it", "cm2"),
+                               ("inside_cm2", "a garment's inner side seen through a gap", "cm2"),
+                               ("hem_cm", "a garment's edge seen in the lap or between the knees", "cm")):
+                lines.append("  SEEN %s: %s" % (what, ", ".join("%s %.1f %s (frame %d)" % (n, x, u, f) for n, (x, f) in q[k].items()) or "none"))
+            lines.append("  FINGERS (knuckle, middle, last joint; at rest %s): %s" % (
+                " ".join("%d..%d" % c for c in calm_hands.CALM), "  ".join("%s %s" % (k, v) for k, v in q["fingers_deg"].items())))
+            lines.append("  FINGERS outside the range: %s" % (", ".join(q["fingers_outside"]) or "none"))
     return "\n".join(lines)
+
+
+def seen_fails(r, bare=30.0, inside=100.0, length=2.0):
+    """over the limits (cm2, cm): what still shows below them lies in the sleeves' mouths and along a loose edge"""
+    q = r.get("seen")
+    return q and (sum(x for x, _ in q["bare_cm2"].values()) > bare or sum(x for x, _ in q["inside_cm2"].values()) > inside or
+                  sum(x for x, _ in q["hem_cm"].values()) > length or q["fingers_outside"])
 
 
 if __name__ == "__main__" and "--" in sys.argv:
@@ -359,6 +582,8 @@ if __name__ == "__main__" and "--" in sys.argv:
     frames = int(args[args.index("--frames") + 1]) if "--frames" in args else 13
     jpath = args[args.index("--json") + 1] if "--json" in args else None
     names = [a for a in args if a in FIGURES] or list(FIGURES)
+    if "--dir" in args:                                     # figures built elsewhere (box_figures.py --out)
+        FIGURES = {k: (os.path.abspath(args[args.index("--dir") + 1]),) + v[1:] for k, v in FIGURES.items()}
     res = [check(n, frames) for n in names]
     text = summary(res)
     print(text)
@@ -367,3 +592,6 @@ if __name__ == "__main__" and "--" in sys.argv:
             json.dump(res, fh, indent=1)
         with open(os.path.splitext(jpath)[0] + ".txt", "w") as fh:
             fh.write(text + "\n")
+    if "--strict" in args and any(seen_fails(r) for r in res):
+        print("[contact] FAIL: see SEEN and FINGERS above")
+        sys.exit(1)

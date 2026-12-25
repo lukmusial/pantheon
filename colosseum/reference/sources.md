@@ -301,9 +301,9 @@ Looked at, not used:
   neck, its two broad stripes running down from the shoulders; their purple is a bright Tyrian red-violet so they read
   as purple in the box's shade (the shade an estimate); the toga's border the same purple. He sits with his hands on the chair's arms (estimate),
   his palms 3 mm over the arm rails and his fingers loosely curled round their front ends; he sits 14 cm further forward on the chair
-  than first built, so his calves clear its front. His toga and tunic are settled again by cloth simulation (Blender's
-  solver, colliding with his hands, arms and the chair) where they meet his hands and the chair (box_figures.py
-  `seated_contact`, seat_contact.py).
+  than first built, so his calves clear its front. His tunic, to the ankles, and
+  his toga over it are cut round the seated figure and simulated whole (Blender's cloth solver, colliding with his
+  skin, shoes and chair, the toga also with the tunic; seated_drape.py), kept as meshes.
 - The Vestal Virgin beside him: Suetonius, Augustus 44.3 (the Vestals given a place of their own in the theatre,
   facing the praetor's tribunal); Tacitus, Annals 4.16 (Livia given a seat among the Vestals in the theatre). Her dress after the
   Vestal statues of the Atrium Vestae and R. van Deman, "The value of the Vestal statues as originals" (AJA 12, 1908):
@@ -320,12 +320,13 @@ Looked at, not used:
   under the infula, the braids themselves hidden under the veil. So she shows a band of parted, waved hair between the
   infula and the brow and over the temples, going back under the veil behind the ears; the braids are not modelled
   (they would not show). The strands are our own (box_figures.py `vestal_hair`), kept 1.5 mm inside the veil and the
-  fillet; their colour is her brows' (estimate). Her hands rest in her lap (estimate), palms down 2 mm over the palla
-  along the slope of the thighs, the fingers gently curved onto it (the hands of seated female portrait statues of the
-  Agrippina and Livia types; photographs of relaxed hands), the palla settled again round them by cloth simulation.
-- Fingers of both seated box figures: relaxed rather than splayed (seat_contact.py `relax_fingers`): no joint bent
-  back, a slight spread, the bend growing from the index to the little finger (estimate from photographs of hands at
-  rest).
+  fillet; their colour is her brows' (estimate). Her hands rest in her lap (estimate), palms down on the palla
+  along the slope of the thighs, the fingers together and nearly straight (the hands of seated female portrait statues
+  of the Agrippina and Livia types; photographs of relaxed hands), the palla settled round them by cloth simulation.
+  Her stola and palla are simulated whole on her as the editor's clothes are.
+- Fingers of both seated box figures: the MetaHuman presets' own relaxed hand (calm_hands.py), bent alike from finger to
+  finger; only the knuckles bend a little further to what the hand lies on (the ranges an estimate from photographs of
+  hands at rest).
 - A third guard stands at the box's rail: the same kit as the emperor's guards (estimate: no source says who guarded
   the editor's box).
 - Faces and bodies of the new figures: MetaHuman presets (Lorenzo, Vivian, Victor; Epic's MetaHuman licence, not in git),

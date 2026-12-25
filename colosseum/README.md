@@ -67,8 +67,8 @@ Run from this folder. Later steps read what earlier ones wrote; each script's he
    `assets/crowd/full/state`, and the Unreal build takes nothing else); `tools/sailors_place.py` and `blender/sailors.py`
    for the awning's crew.
 6. **Figures of the boxes and gladiators:** `tools/metahuman/export.sh` (MetaHuman presets; the high-resolution face
-   textures need a signed-in editor), `blender/box_figures.py`, and the gladiators' kit as
-   `assets/gladiators/README.md` says.
+   textures need a signed-in editor), `blender/box_figures.py` (the guards), `tools/seated_figures.sh` (the editor and the
+   Vestal: hands, simulated clothes and their check), and the gladiators' kit as `assets/gladiators/README.md` says.
 7. **Sound:** `reference/sound.md`.
 8. **The Unreal module:** build `ColosseumEditor` (Mac, Development).
 9. **The fountain's falls all round:** `tools/fountain_falls.sh`, a Blender bake; and the live fall near the visitor,

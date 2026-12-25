@@ -3,7 +3,7 @@ the arena (north, bay 20), the editor of the games on his chair with a Vestal an
 "The boxes on the short axis").
 
     blender -b --factory-startup -P blender/box_figures.py -- guard GuardA|GuardB|GuardC
-    blender -b --factory-startup -P blender/box_figures.py -- seated Editor|Vestal
+    blender -b --factory-startup -P blender/box_figures.py -- seated Editor|Vestal [--hands <pose>] [--out <folder>]
 
 Reads and writes assets/emperor (git-ignored: MetaHuman-derived meshes and textures stay out of the repository):
     guards/src/, hadrian/src/   the figures as first exported from the EmperorMH test project (2026-12-15), kept as
@@ -24,10 +24,11 @@ holder and a horsehair crest), fitted to the skull by casting rays at it and ski
 stays on the head however he moves. Shoes, shield, spear and sword are kept from the first export.
 
 Seated figures. The editor and the Vestal are new MetaHuman Creator figures (presets, local only) seated in Hadrian's
-pose; their clothes are Hadrian's drape (tunic and toga, simulated in the first export) carried over onto their bodies:
-Hadrian's body is matched to theirs through the UVs, his clothes are bound to it with a surface deform and follow it
-into the new shape. The editor wears it as the toga praetexta; for the Vestal the tunic becomes a stola to the feet,
-the toga a palla, and she gets the suffibulum, the infula and the vittae.
+pose on his skeleton. Their bodies are made whole from the presets' own; their hands are the presets' relaxed hands
+laid on what they rest on (calm_hands.py), and their clothes are cut round them as posed and simulated whole, from the
+neck to the ankles, against the skin, the seat and one another (seated_drape.py), then carried back to the rest pose
+through their skinning. The editor wears a senator's tunic and the toga praetexta; the Vestal a stola to the feet, a
+palla, the suffibulum, the infula and the vittae. tools/seated_figures.sh makes both again and checks them.
 """
 import json
 import math
@@ -39,9 +40,12 @@ import bpy
 import numpy as np
 from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
+from mathutils.kdtree import KDTree
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import calm_hands as CH                                     # noqa: E402
 import seat_contact as SC                                   # noqa: E402
+import seated_drape as SD                                   # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = os.path.join(ROOT, "assets", "emperor")
@@ -1487,7 +1491,7 @@ def hadrian():
 
 # ---------------------------------------------------------------- new faces and bodies on built figures
 
-BOX20 = os.path.join(SRC, "box20")
+BOX20 = sys.argv[sys.argv.index("--out") + 1] if "--out" in sys.argv else os.path.join(SRC, "box20")
 
 
 def mh_part(fbx):
@@ -1898,8 +1902,9 @@ def vestal_headdress(name, arm, face, body, clothes):
     hd = Head(face, None)
     c = hd.centre
     B = Body(body, arm)
-    trees = [object_tree(o) for o in [body] + clothes]
     chin = hd.eye_top - 0.125
+    dress = SD.dressed(body, face, clothes)
+    trees = [SC.tree_of(*dress)]                            # she and her clothes, one closed surface
     # the veil: a lat-long grid round the head's centre; on the head 2.2 cm off the skin (over the hair and the
     # fillet), below the ears falling and widening over the shoulders
     nphi, ne = 144, 96
@@ -1948,32 +1953,17 @@ def vestal_headdress(name, arm, face, body, clothes):
     co.append(tuple(c + Vector((0, 0, 1)) * (float(Rh[0].mean()) + 0.012)))
     tris += [(pole, j, (j + 1) % nphi) for j in range(nphi)]
     co = np.array(co)
-    for _ in range(4):                                      # over the shoulders and the palla, never through them
-        co = push_out(co, trees, 0.010, reach=0.06)
-        co = smooth(co, tris, 10, lam=0.5)
-    co = smooth(co, tris, 15, lam=0.5)
-    neck = Vector((c.x, c.y, chin - 0.05))
+    # below the chin one cloth spread over that head part and over her shoulders, stola and palla
+    top = SD.closed(co, [t for t in tris if min(co[i][2] for i in t) > chin - 0.02])
+    co, tris = SD.spread([(top[0], top[1], 0.0), (dress[0], dress[1], 0.010)])
+    co, tris = SD.cut(co, [tuple(int(i) for i in t) for t in tris], np.ones(len(co)))         # (its largest piece: the outside)
 
-    def over_all(pts, gap=0.006, below=chin - 0.03, held=None):
-        """points below the chin that lie under the outermost layer (the palla, or the stola where the palla leaves
-        her) lifted onto it, gap over it, straight out from the neck: the veil lies over the dress, never inside it"""
-        pts = np.array(pts)
-        for i, p in enumerate(pts):
-            if p[2] > below or (held is not None and held[i]):
-                continue
-            dvec = Vector(p) - neck
-            if dvec.length < 1e-4:
-                continue
-            dvec.normalize()
-            start = Vector(p) + dvec * 0.12
-            best = None
-            for t in trees:
-                loc, nrm, _, d = t.ray_cast(start, -dvec, 0.24)
-                if loc is not None and nrm.dot(dvec) > 0.0 and (best is None or d < best[1]):
-                    best = (loc + nrm * gap, d)
-            if best is not None and (best[0] - Vector(p)).dot(dvec) > 0.0 and (best[0] - Vector(p)).length < 0.10:
-                pts[i] = np.array(best[0])
-        return pts
+    def over_all(pts, gap=0.006, held=None):
+        """points nearer than gap to her clothes' closed outside, or in it, set gap over it"""
+        out = push_out(np.array(pts), trees, gap, reach=0.06)
+        if held is not None:
+            out[held] = np.array(pts)[held]
+        return out
     for _ in range(3):
         co = smooth(over_all(co, 0.010), tris, 4, lam=0.5)
     co = over_all(co, 0.010)
@@ -1985,15 +1975,13 @@ def vestal_headdress(name, arm, face, body, clothes):
     def field(i, p):
         """>= 0 where the veil is: outside the face's opening (an ellipse, 62 deg either side in the grid's own
         directions, from just over the fillet to the chin) and above the hem"""
-        if i == pole:
-            return 1.0
-        k, j = divmod(i, nphi)
-        phi = -180.0 + 360.0 * j / nphi
+        phi = math.degrees(math.atan2(p[0] - c.x, -(p[1] - c.y)))
         face_open = 1.0 - math.hypot(phi / 62.0, (p[2] - zc) / zh)
         hem = c.z - 0.33 - 0.04 * smoothstep(120, 40, abs(phi))      # over the upper chest in front
         return min(-face_open * 40.0, (p[2] - hem) * 10.0)
     co, tris, _, hem = level_cut(co, tris, [{}] * len(co), np.array([field(i, p) for i, p in enumerate(co)]))
-    co = np.array(co)
+    co, tris = SD.cut(np.array(co), tris, np.ones(len(co)))
+    log("%s: veil of %d points before settling, %d on its edges" % (name, len(co), int(SD.Sheet(len(co), tris).rim.sum())))
     # the cut edge smoothed along itself (a straight cut across draped rows still steps from row to row)
     nb = neighbours(tris, len(co))
     count = {}
@@ -2093,6 +2081,9 @@ def vestal_headdress(name, arm, face, body, clothes):
         q = outermost(p)
         if q is not None:
             stitch[i] = q
+    for _ in range(40):                                     # an even hem over the step between the stola and the palla
+        stitch = {i: q * 0.5 + 0.25 * sum(stitch.get(j, q) for j in bnb[i]) if len(bnb[i]) == 2 else q for i, q in stitch.items()}
+    stitch = {i: np.array(q) for i, q in zip(stitch, over_all(list(stitch.values()), 0.006))} if stitch else stitch
     log("%s: %d hem points sewn to the palla (%.1f mm away median before settling)" % (name, len(stitch),
         np.median([np.linalg.norm(co[i] - q) for i, q in stitch.items()]) * 1000 if stitch else 0))
     co = settle_cloth(co, tris, pin, [face, body] + clothes, {face: 0.008}, stitch=stitch, frames=45)
@@ -2163,11 +2154,25 @@ def vestal_headdress(name, arm, face, body, clothes):
                  if (lambda h: h[0] is not None and (Vector(p) - h[0]).dot(h[1]) < 0.0)(t.find_nearest(Vector(p), 0.02)))
     log("%s: veil points inside her after settling: %d" % (name, inside))
     log("%s: veil settled, %d of %d points pinned" % (name, int(pin.sum()), len(co)))
+    # the hem cut once more, clean: at every bearing from the neck the highest the settled edge comes within 12 degrees,
+    # eased round the figure
+    low = co[list(stitch)]
+    phi = np.degrees(np.arctan2(low[:, 0] - c.x, -(low[:, 1] - c.y)))
+    grid = np.arange(-180.0, 180.0, 3.0)
+    h = np.array([low[np.abs((phi - a + 180) % 360 - 180) < 12, 2].max(initial=low[:, 2].min()) for a in grid])
+    for _ in range(12):
+        h = (np.roll(h, 1) + 2 * h + np.roll(h, -1)) / 4
+    a = np.degrees(np.arctan2(co[:, 0] - c.x, -(co[:, 1] - c.y)))
+    f = co[:, 2] - np.interp(a, np.append(grid, 180.0), np.append(h, h[0])) - 0.002
+    co, tris = SD.cut(co, tris, np.where(co[:, 2] > chin - 0.05, 1.0, f))
+    s = SD.Sheet(len(co), tris)
+    co = s.smooth(co, 6, fixed=~s.rim | (co[:, 2] > chin - 0.06))
+    tris = SD.triangles(tris)
 
     def drape_w(p):
         t = smoothstep(chin + 0.02, chin - 0.10, p[2])
         return normalise(blend({"head": 1.0}, normalise(B.nearest_weights(p)), t))
-    parts = [piece(name + "_Veil", "Veil", co, tris, arm, {i: drape_w(p) for i, p in enumerate(co)}, thick=0.002)]
+    parts = [piece(name + "_Veil", "Veil", co, tris, arm, eased([drape_w(p) for p in co], tris, 60), thick=0.002)]
     # the infula: three cords round the head at the hairline, white between red, rising a little behind
     for dz, mat in ((-0.009, "InfulaRed"), (0.0, "InfulaWhite"), (0.009, "InfulaRed")):
         pts = []
@@ -2191,6 +2196,8 @@ def vestal_headdress(name, arm, face, body, clothes):
             o = Vector((c.x, c.y, z)) + dvec * 0.5
             hit = vt.ray_cast(o, -dvec, 1.0)
             base = (hit[0] + hit[1] * 0.004) if hit[0] is not None else Vector((c.x, c.y, z)) + dvec * 0.12
+            if k > 3 and (hit[0] is None or (base - (Vector(rows[-1][0]) + Vector(rows[-1][1])) / 2).length > 0.04):
+                break                               # it ends on the shoulder
             rows.append([tuple(base - side * 0.012), tuple(base + side * 0.012)])
         rco = np.array([p for r in rows for p in r])
         rf = [(2 * k, 2 * k + 1, 2 * k + 3, 2 * k + 2) for k in range(len(rows) - 1)]
@@ -2404,19 +2411,28 @@ def figure_textures(name, mh):
     log("%s textures: face %s (%dx%d), body tinted by %s" % (name, os.path.relpath(face_bc, SRC), W, H, tuple(round(float(x), 2) for x in gain)))
 
 
-# where the seated figures' wrists rest (the hand bone's head, the figure's own metres, facing -Y; its right side is -X):
-# the editor's on the guest chair's arms (build_colosseum Throne_<bay>: its arms 0.32-0.42 bay units out, at box 20's
-# depth 0.17-0.23 m, their tops 0.70 m over the box floor; he sits 0.018 m above it), the Vestal's in her lap. Only a
-# first reach: seated_contact then rests the hands on what they touch (seat_contact.rest_hand)
-SEATED_HANDS = {"Editor": {"hand_r": (-0.20, -0.20, 0.71), "hand_l": (0.20, -0.20, 0.71)},
-                "Vestal": {"hand_r": (-0.07, -0.25, 0.655), "hand_l": (0.07, -0.25, 0.655)}}
+# how each seated figure's hands lie ("--hands <pose>" picks another), laid on what is under them (calm_hands.lay): the
+# palm's middle (x mirrored for the right hand) and the hand's turn inwards in degrees
+HAND_POSES = {
+    # on the chair's arm rails, the fingers just over their front ends
+    "Editor": {"rails": {}},
+    "Vestal": {
+        "thighs": {"palm": (0.125, -0.295), "yaw": 8},      # one on each thigh, palms down
+        "folded": {},                                                # the right over the left in her lap
+        "near": {"palm": (0.095, -0.262), "yaw": 26},                # both near the body, turned in
+    }}
 # the editor's chair is the architecture's Throne_20 (build_colosseum imperial_box), its seat 0.42 m over the box floor;
 # he sits 14 cm forward of its middle (ue/scripts/emperor.py BOX20_FIGURES), so the seat's front edge is behind his
 # knees: at the middle its thick slab cut 5 cm into his calves
 CHAIR_FBX = os.path.join(ROOT, "assets", "architecture", "fbx", "past", "Past_Throne_20.fbx")
 EDITOR_AT = (0.0, 26.515, 4.818)
-# the garments settled again on the posed figure, where they meet the hands, the seat and the posed arms
-SETTLED = ("Toga", "Tunic", "TunicLong", "TunicNeck", "TunicNeckTop")
+# the garments (seated_drape.py): the tunic to the ankles, her stola the wider and fuller; over it his toga, her palla
+CLOTHES = {
+    "Editor": {"tunic": dict(neck=(0.085, 0.030, 0.0), sleeve=(1.05, 1.05), bend=6.0, cloth=(1.18, 0.96, 0.95), pleats=(15, 0.024, 0.008)),
+               "mantle": dict(line=(0.07, 0.88, 0.03), foot=(0.17, 0.15), folds=(7, 0.03), gap=0.02, cloth=(1.15, 1.03, 1.0), bend=5.0)},
+    "Vestal": {"tunic": dict(neck=(0.080, 0.030, 0.0), sleeve=(1.15, 1.15), bend=10.0, cloth=(1.25, 0.96, 0.95), pleats=(17, 0.028, 0.010)),
+               "mantle": dict(line=(0.055, 0.90, 0.02), foot=(0.42, 0.22), sleeve_end=1.35, folds=(9, 0.022), cloth=(1.10, 1.0, 1.0))},
+}
 
 
 def seat_solids(name):
@@ -2424,7 +2440,7 @@ def seat_solids(name):
     if name == "Editor":
         path, off = CHAIR_FBX, -Vector(EDITOR_AT)
     else:
-        path, off = os.path.join(BOX20, "SM_VestalSeat.fbx"), Vector()
+        path, off = os.path.join(SRC, "box20", "SM_VestalSeat.fbx"), Vector()
     objs = import_fbx(path)
     co, polys = [], []
     for o in objs:
@@ -2436,208 +2452,350 @@ def seat_solids(name):
     return np.array(co), polys
 
 
-def seated_contact(name, arm, parts, rest_pelvis):
-    """the seated figure's hands at rest on what they touch and its clothes settled round them (seat_contact.py), in
-    the pose of the idle's first frame: the editor's palms on his chair's arm rails, the fingers over their front
-    ends; the Vestal's on her lap, pressing a little into the palla, which the cloth solver settles under and round
-    them. Every
-    garment is settled again where it meets the hands, the seat or the posed arms, and carried back to the rest pose.
-    The body was cut away under the clothes in the first export: cloth is lifted out of the arms and hands only
-    (closed), and settled without gravity. Returns the hands' holds for bake_idle."""
-    body, face = parts["Body"], parts["AFace"]
-    idle = os.path.join(SRC, "hadrian", "A_Hadrian_Idle.fbx")
-    iarm, shift, f0, f1 = idle_setup(arm, idle, rest_pelvis, held=("l", "r"))
-    # (the long hem, hanging between the knees under the toga, only put back under it: its top edge, hidden, is too
-    # ragged to simulate)
-    garments = [o for o in arm.children if o.type == "MESH" and o.name.split("_", 1)[-1] in SETTLED]
-    hem = [o for o in garments if o.name.endswith("_TunicLong")]
-    meshes = [o for o in arm.children if o.type == "MESH"]
-    dom = SC.dominant(body)
-    arm_bones = SC.subtree(arm, "clavicle_l") | SC.subtree(arm, "clavicle_r")
-    limb_bones = arm_bones - {"clavicle_l", "clavicle_r"}
-    core = set(i for i, g in enumerate(dom) if g not in arm_bones)
-    cpolys = SC.polys_of(body)
-    core_polys = [p for p in cpolys if all(v in core for v in p)]
-    limb_polys = [p for p in cpolys if all(dom[v] in limb_bones for v in p)]     # the arms and hands: closed
-    skin_mats = [i for i, sl in enumerate(face.material_slots) if sl.material and sl.material.name.startswith(("Skin_Head", "head_shader"))]
-    face_polys = SC.polys_of(face, skin_mats)
-    solids = [seat_solids(name)]
-    solid_trees = [SC.tree_of(c, p) for c, p in solids]
-    for side in ("l", "r"):                         # the arms brought near first
-        SC.two_bone(arm, side, Vector(SEATED_HANDS[name]["hand_" + side]), Vector((0.7 if side == "l" else -0.7, 0.5, -0.25)))
+ELBOWS = {"r": Vector((-0.7, 0.5, -0.25)), "l": Vector((0.7, 0.5, -0.25))}             # out and back
 
-    def skin(polys):
-        cco = SC.posed_co(body)
-        return np.vstack([cco, SC.posed_co(face)]), polys + [tuple(i + len(cco) for i in p) for p in face_polys]
 
-    def settle(groups, polys, what):
-        skin_co, skin_polys = skin(polys)
-        inner = [o for o in garments if not o.name.endswith("_Toga") and o not in hem]
-        outer = [o for o in garments if o.name.endswith("_Toga")]
-        core_tree = SC.tree_of(skin_co[:len(body.data.vertices)], core_polys)
-        # the toga first, round the hands, the seat and the body; then the tunics, under it
-        res = SC.settle_posed([[(o, SC.posed_co(o)) for o in outer], [(o, SC.posed_co(o)) for o in inner]] +
-                              ([[(o, SC.posed_co(o)) for o in hem]] if hem else []),
-                              # colliding with the arms and hands (closed) and the seat; not the trunk and legs, cut
-                              # away under the clothes in the first export (cloth starting inside them blew apart)
-                              skin_co, limb_polys, solids, groups, core_tree, lift_polys=limb_polys, push_only=hem)
-        hand_bones = SC.subtree(arm, "hand_l") | SC.subtree(arm, "hand_r")
-        hand_polys = [p for p in cpolys if all(dom[v] in hand_bones for v in p)]
-        SC.clear_hands([(o, SC.posed_co(o)) for o in outer + inner + hem], res, skin_co[:len(body.data.vertices)], hand_polys)
-        for o, moved in res.items():
-            idx = np.array(sorted(moved))
-            rest = SC.unpose(o, arm, idx, np.array([moved[i] for i in idx]))
-            for k, i in enumerate(idx):
-                o.data.vertices[int(i)].co = Vector(rest[k])
-            o.data.update()
-            log("%s: %s, %d points of %s settled" % (name, what, len(idx), o.name))
-        bpy.context.view_layer.update()
-        for o in hem:                                   # the hem's hidden top, where it shows past the toga (in its
-            toga = next(g for g in garments if g.name.endswith("_Toga"))      # gap between the knees): under it
-            tco = SC.posed_co(toga)
-            ttree = SC.tree_of(tco, SC.polys_of(toga))
-            hco = SC.posed_co(o)
-            idx, new = [], []
-            for i, p in enumerate(hco):
-                if not (abs(p[0]) < 0.26 and -0.41 < p[1] < 0.1 and p[2] > 0.45):    # the lap, behind the knees' front
-                    continue
-                # seen (from above, the front or the sides, as one sees the box) past the toga: under its top below
-                def hidden(q):
-                    return all(ttree.ray_cast(Vector(q), Vector(d).normalized(), 0.4)[0] is not None
-                               for d in ((0, 0, 1), (0, -1, 1), (0, -1, 0.3), (1, -1, 0.5), (-1, -1, 0.5)))
-                if hidden(p):
-                    continue
-                for k in range(1, 26):              # down until hidden
-                    q = (p[0], p[1], p[2] - 0.01 * k)
-                    if hidden(q):
-                        idx.append(i)
-                        new.append((q[0], q[1], q[2] - 0.004))
-                        break
-            # and its ragged top edge in the lap (thin spikes seen past the toga from above) smoothed out among its
-            # neighbours
-            hco2 = hco.copy()
-            for i, q in zip(idx, new):
-                hco2[i] = q
-            box = (np.abs(hco2[:, 0]) < 0.22) & (hco2[:, 1] > -0.45) & (hco2[:, 1] < -0.05) & (hco2[:, 2] > 0.5)
-            nb = [set() for _ in range(len(hco2))]
-            for poly in o.data.polygons:
-                vs = list(poly.vertices)
-                for a in vs:
-                    if box[a]:
-                        nb[a].update(vs)
-            sm = [i for i in np.nonzero(box)[0] if len(nb[i]) > 1]
-            for _ in range(25):
-                upd = {i: hco2[[j for j in nb[i] if j != i]].mean(axis=0) for i in sm}
-                for i, q in upd.items():
-                    hco2[i] = q
-            moved = sorted(set(idx) | set(int(i) for i in sm))
-            idx, new = moved, [tuple(hco2[i]) for i in moved]
-            log("%s: %d points of %s's top edge in the lap smoothed" % (name, len(sm), o.name))
-            if idx:
-                idx = np.array(idx)
-                rest = SC.unpose(o, arm, idx, np.array(new))
-                for k, i in enumerate(idx):
-                    o.data.vertices[int(i)].co = Vector(rest[k])
-                o.data.update()
-                bpy.context.view_layer.update()
-            log("%s: %d points of %s's hidden top tucked under the palla" % (name, len(idx), o.name))
-        if os.environ.get("BOX_FIGURES_DEBUG"):         # the posed figure after each settling, for a look
-            bpy.ops.wm.save_as_mainfile(filepath="%s_%s_%s.blend" % (os.environ["BOX_FIGURES_DEBUG"], name, what.split()[-1]), copy=True)
-            if os.environ.get("BOX_FIGURES_STOP") == what.split()[-1]:
-                raise SystemExit("stopped after %s" % what)
+def lay_hands(name, pose, arm, body, mh, seat, lap, last=True):
+    """the figure's hands laid on what they rest on (calm_hands.lay): the editor's on his chair's arm rails, the
+    Vestal's on her lap (lap: the settled palla). Returns ({side: hold for bake_idle}, {side: (points, polygons)})"""
+    tmpl, tarm = mh_part(os.path.join(SRC, "mh", mh, "Body.fbx"))
+    tco, tw = world_co(tmpl), weights_of(tmpl)
+    hands = {s: CH.CalmHand(tco, tw, tarm, s) for s in "rl"}
+    remove([tmpl, tarm])
+    for h in hands.values():
+        h.apart = CH.CLOSE if last and name == "Vestal" else CH.SPREAD
+    P = HAND_POSES[name][pose]
+    polys = SC.polys_of(body)
 
-    core_tree = SC.tree_of(SC.posed_co(body), core_polys)
+    def polys_of_hand(h):
+        own = {int(i): k for k, i in enumerate(h.idx)}
+        return [tuple(own[i] for i in p) for p in polys if all(i in own for i in p)]
     surf = SC.Surfaces()
-    for c, p in solids:
-        surf.solid(c, p)
-    if name == "Vestal":                            # her lap: the clothes on it (not the palla round her arms)
-        for o in garments:
-            if o.name.endswith(("_Toga", "_Tunic", "_TunicLong")):
-                gd = SC.dominant(o)
-                surf.height(SC.posed_co(o), [p for p in SC.polys_of(o) if not any(gd[v] in arm_bones for v in p)], core_tree,
-                            keep=lambda c: -0.50 < c[1] < -0.08 and abs(c[0]) < 0.22 and 0.45 < c[2] < 0.75)
-    for o in meshes:
-        for m in o.modifiers:
-            if m.type == "ARMATURE":
-                m.show_viewport = o is body
-    hold, hands = {}, {}
-    for side in ("r", "l"):
-        hand = SC.Hand(arm, body, side, dom)
-        hands[side] = hand
-        sx = -1.0 if side == "r" else 1.0
-        hint = Vector((0.7 * sx, 0.5, -0.25))
+    if name == "Editor":
+        surf.solid(*seat)
+    else:
+        nrm = SC.vertex_normals(lap.co, lap.faces)
+        up = [f for f in lap.faces if nrm[list(f), 2].mean() > 0.2 and lap.co[list(f), 2].mean() < 0.80 and lap.co[list(f), 1].mean() < 0.0]
+        surf.heights.append((SC.tree_of(lap.co, up), 0.80))
+    holds, laid = {}, {}
+    for s in ("l", "r"):                            # (the left first: folded, the right lies on it)
+        sx = 1.0 if s == "l" else -1.0
+        h = hands[s]
+        kw = {}
         if name == "Editor":
-            c = solids[0][0]
+            c = seat[0]
             rail = c[(c[:, 2] > 0.55) & (c[:, 2] < 0.75) & (c[:, 0] * sx > 0.12)]
-            x_c, y_front, z_top = (rail[:, 0].min() + rail[:, 0].max()) / 2, rail[:, 1].min(), rail[:, 2].max()
-            log("%s: hand_%s on the rail x %.3f..%.3f, front end y %.3f, top z %.3f" % (name, side, rail[:, 0].min(), rail[:, 0].max(), y_front, z_top))
-            W, Rw = SC.rest_hand(hand, surf, (x_c, y_front + 0.05, z_top), (0, -1, 0), (0, 0, -1), hint, 0.0035, 0.003,
-                                 relax=(SC.RELAX_GRIP, SC.THUMB_GRIP),     # loosely round the rail's front end,
-                                 knuckles_at=(x_c, y_front + 0.012, z_top))  # the knuckles just behind it
+            x, y, z = (rail[:, 0].min() + rail[:, 0].max()) / 2, rail[:, 1].min(), rail[:, 2].max()
+            at, a_t, up, joints = (x - sx * 0.004, y + 0.075, z), (0, -1, 0), (0, 0, 1), CH.GRIP
+            kw = dict(sink=0.0, knuckle0=16.0, limits=(6, 34), only=("middle", "ring"), pitch=(-6, 7), roll=(-4, 5), thumb=(16.0, 24.0, 12.0, 10.0))
+        elif pose == "folded":
+            at0 = (0.028, -0.262) if s == "l" else (-0.022, -0.270)
+            hit = surf.down((at0[0], at0[1], 0.80), (0, 0, -1), 1.0)
+            yaw = math.radians(62 if s == "l" else 58)
+            at, a_t, up, joints = hit[0], (-sx * math.sin(yaw), -math.cos(yaw), 0), (0, -0.10, 1.0), CH.LAP
+            kw = dict(pitch=(-22, 23), roll=(-16, 17), limits=(1, 26))
         else:
-            hit = None
-            for dx in (0.0, 0.01, -0.01, 0.02, -0.02):    # on the top of the thigh, the fingers clear of the gap
-                hit = surf.down((sx * (0.125 + dx), -0.29, 1.2), (0, 0, -1), reach=1.0)
-                if hit is not None:
-                    break
-            if hit is None:
-                raise RuntimeError("%s: no lap under hand_%s" % (name, side))
-            up = hit[1].normalized()
-            if up.z < 0:
-                up = -up
-            yaw = math.radians(10)
-            a_t = Vector((-sx * math.sin(yaw), -math.cos(yaw), 0))
-            a_t = (a_t - up * a_t.dot(up)).normalized()         # along the thigh's slope (the left thigh is the lower)
-            W, Rw = SC.rest_hand(hand, surf, hit[0], a_t, -up, hint, 0.002, 0.002, roll=True,
-                                 roll_range=25, relax=(SC.RELAX_LAP, SC.THUMB_LAP))   # palms down, soft on the lap
-        fingers = {n: arm.pose.bones[n].matrix_basis.copy() for n in hand.bones if n != "hand_" + side}
-        hold[side] = (W, Rw, fingers, hint)
-    for o in meshes:
-        for m in o.modifiers:
-            if m.type == "ARMATURE":
-                m.show_viewport = True
-    for side, (W, Rw, fingers, hint) in hold.items():
-        hands[side].hold(W, Rw, hint, SC.rest_relation(arm, side))
-    # the clothes on the posed figure, round the hands, the seat and the posed arms
-    bco = SC.posed_co(body)
-    skin_co, skin_polys = skin(cpolys)
-    skin_tree = SC.tree_of(skin_co, limb_polys)                 # cloth inside the arms or hands
-    near_seat, inside = [], []
-    for o in garments:
-        for p in SC.posed_co(o):
-            for t in solid_trees:                   # in the seat, or touching it
-                loc, nrm, _, d = t.find_nearest(Vector(p), 0.03)
-                if loc is not None and (Vector(p) - loc).dot(nrm) < 0.005:
-                    near_seat.append(p)
-                    break
-            loc, nrm, _, d = skin_tree.find_nearest(Vector(p), 0.02)
-            if loc is not None and (Vector(p) - loc).dot(nrm) < 0.0005:
-                inside.append(p)
-    hand_pts = np.vstack([bco[hands[s].all] for s in hands])
-    log("%s: settling round %d hand points, %d garment points near the seat, %d inside the skin" % (name, len(hand_pts), len(near_seat), len(inside)))
-    settle([(hand_pts, 0.05), (np.array(near_seat), 0.03), (np.array(inside), 0.03)], cpolys, "round the hands, the seat and the arms")
+            x, y = sx * P["palm"][0], P["palm"][1]
+            near, far = (np.array(surf.down((x, y + d, 0.80), (0, 0, -1), 1.0)[0]) for d in (0.06, -0.06))
+            line, yaw = CH.unit(far - near), math.radians(P["yaw"])            # along the thigh's slope
+            a_t = (-sx * math.sin(yaw), line[1] * math.cos(yaw), line[2])
+            up = np.cross(line, (1, 0, 0))
+            at, up, joints = (near + far) / 2, up if up[2] > 0 else -up, CH.LAP
+        mats, X, _ = CH.lay(h, surf, at, a_t, up, joints, **kw)
+        holds[s] = CH.set_hand(arm, mats, ELBOWS[s])
+        off = CH.dress(body, arm, h) if last else 0.0
+        laid[s] = (X, polys_of_hand(h))
+        log("%s: hand_%s at wrist %s; its skin from the A pose, %.1f mm at most from the export's" % (
+            name, s, tuple(round(v, 3) for v in holds[s][0]), off * 1000))
+        if pose == "folded" and s == "l":           # the right hand's lap: the palla and the left hand on it
+            surf.heights.append((SC.tree_of(X, laid[s][1]), 0.80))
+    return holds, laid
+
+
+def eased(w, faces, rounds):
+    """bone weights {bone: x} per point eased over a cloth, so that a fold moves as one and none tears where the arm's
+    skin meets the trunk's. Returns {point: weights}"""
+    names = sorted({b for x in w for b in x})
+    col = {b: k for k, b in enumerate(names)}
+    W = np.zeros((len(w), len(names)))
+    for i, x in enumerate(w):
+        for b, y in x.items():
+            W[i, col[b]] = y
+    W = SD.Sheet(len(w), faces).smooth(W, rounds)
+    return {i: normalise({names[k]: W[i, k] for k in np.nonzero(W[i] > 0.004)[0]}, 8) for i in range(len(w))}
+
+
+def cloth_uv(o, S, co, least=0.07):
+    """the UVMap of a settled cloth, in metres on the cloth: cut into a few large panels by the way the cloth faces (six
+    ways, eased; a panel under `least` m2 goes to its neighbours), each panel unwrapped, then set to its true size and
+    turned upright. A plain projection smears the weave on every fold that stands across it"""
+    me = o.data
+    nf = len(me.polygons)
+    n = S.smooth(SC.vertex_normals(co, [list(p.vertices) for p in me.polygons]), 40)
+    way = np.concatenate([n, -n], axis=1)
+    hot = np.zeros_like(way)
+    hot[np.arange(len(way)), way.argmax(1)] = 1.0
+    hot = S.smooth(hot, 40)
+    lab = np.array([hot[list(p.vertices)].mean(0).argmax() for p in me.polygons])
+    area = np.array([p.area for p in me.polygons])
+    by_edge = {}
+    for p in me.polygons:
+        for k in p.edge_keys:
+            by_edge.setdefault(k, []).append(p.index)
+    near = [[] for _ in range(nf)]
+    for fs in by_edge.values():
+        for a in fs:
+            near[a] += [b for b in fs if b != a]
+
+    def panels():
+        isl, out = np.full(nf, -1), []
+        for f in range(nf):
+            if isl[f] < 0:
+                isl[f], todo, own = len(out), [f], []
+                while todo:
+                    a = todo.pop()
+                    own.append(a)
+                    for b in near[a]:
+                        if isl[b] < 0 and lab[b] == lab[f]:
+                            isl[b] = len(out)
+                            todo.append(b)
+                out.append(own)
+        return isl, out
+    while True:
+        isl, own = panels()
+        small = min((x for x in own if any(lab[b] != lab[x[0]] for a in x for b in near[a])), key=lambda x: area[x].sum(), default=None)
+        if small is None or area[small].sum() >= least:
+            break
+        beside = [lab[b] for a in small for b in near[a] if lab[b] != lab[small[0]]]
+        lab[small] = np.bincount(beside).argmax()
+    keys = {tuple(sorted(e.vertices)): e for e in me.edges}
+    for k, fs in by_edge.items():
+        keys[tuple(sorted(k))].use_seam = len({isl[f] for f in fs}) > 1
+    bpy.ops.object.select_all(action="DESELECT")
+    o.select_set(True)
+    bpy.context.view_layer.objects.active = o
+    bpy.ops.object.mode_set(mode="EDIT")
+    bpy.ops.mesh.select_all(action="SELECT")
+    bpy.ops.uv.unwrap(method="MINIMUM_STRETCH", iterations=60, no_flip=True, margin=0.0)
+    bpy.ops.object.mode_set(mode="OBJECT")
+    uv = me.uv_layers["UVMap"].data
+    worst = []
+    for x in own:
+        loops = [list(me.polygons[f].loop_indices) for f in x]
+        flat = [l for ls in loops for l in ls]
+        a = np.array([complex(*uv[l].uv) for l in flat])
+        ax = {0: (1, 2), 1: (0, 2), 2: (0, 1)}[lab[x[0]] % 3]
+        q = co[[me.loops[l].vertex_index for l in flat]]
+        b = q[:, ax[0]] + 1j * q[:, ax[1]]
+        a, mid = a - a.mean(), b.mean()
+        turn, flip = (np.conj(a) * (b - mid)).sum(), (a * (b - mid)).sum()
+        if abs(flip) > abs(turn):
+            a, turn = np.conj(a), flip
+        a = a * turn / max(abs(turn), 1e-12)
+
+        i, flat_area = 0, []
+        for ls in loops:
+            z = a[i:i + len(ls)]
+            i += len(ls)
+            flat_area.append(abs((np.conj(z) * np.roll(z, -1)).imag.sum()) / 2)
+        flat_area = np.array(flat_area)
+        a = a * math.sqrt(area[x].sum() / max(flat_area.sum(), 1e-12)) + mid
+        worst += list(flat_area / flat_area.sum() * area[x].sum() / np.maximum(area[x], 1e-12))
+        for l, z in zip(flat, a):
+            uv[l].uv = (z.real, z.imag)
+    lo, hi = np.percentile(worst, [1, 99])
+    log("%s: %d panels of cloth, the weave %.2f to %.2f of its true area" % (o.name, len(own), lo, hi))
+
+
+def open_folds(o, posed, n, thick):
+    """the inner side of a cloth with thickness (its points from n on) taken away where it comes out through the outer
+    side: in a fold tighter than the cloth is thick. posed: the outer side's points as settled"""
+    me = o.data
+    outer = [list(p.vertices) for p in me.polygons if all(v < n for v in p.vertices)]
+    inner = [p for p in me.polygons if all(v >= n for v in p.vertices)]
+    co = posed - SC.vertex_normals(posed, outer) * thick
+    tree = BVHTree.FromPolygons([tuple(p) for p in posed], outer)
+    skin = SC.vertex_normals(posed, outer)
+    bad = set()
+    pairs = BVHTree.FromPolygons([tuple(p) for p in co], [[v - n for v in p.vertices] for p in inner]).overlap(tree)
+    bad.update(inner[a].index for a, _ in pairs)
+    for p in inner:
+        vs = [v - n for v in p.vertices]
+        for q in list(co[vs]) + [co[vs].mean(0)]:
+            loc, nrm, _, d = tree.find_nearest(Vector(q), 0.01)
+            if loc is None or (Vector(q) - loc).dot(nrm) > -0.1 * d:
+                bad.add(p.index)
+        if np.dot(skin[vs].mean(0), np.cross(co[vs[1]] - co[vs[0]], co[vs[2]] - co[vs[0]])) > 0:
+            bad.add(p.index)                                    # (turned over by the offset)
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    bm.faces.ensure_lookup_table()
+    bmesh.ops.delete(bm, geom=[bm.faces[i] for i in bad], context="FACES_ONLY")
+    bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context="VERTS")
+    bm.to_mesh(me)
+    bm.free()
+    log("%s: %d of %d faces of the inner side taken out of tight folds" % (o.name, len(bad), len(inner)))
+
+
+def garment_piece(name, part, slot, arm, B, g, points, thick):
+    """a settled garment (seated_drape.Garment) as the figure's mesh: finer, then lighter; the skin's weights eased over
+    the cloth, carried back to the rest pose through them; UVMap in metres on the cloth (cloth_uv), UV1 for the tunic its
+    place across and up the figure (the senator's stripes), for the toga the distance from its edge (the border)"""
+    co, faces, (start,) = SD.finer(g.co, g.faces, [g.start])
+    edge = SD.edge_distance(start, faces)
+    co, faces, (start, edge) = SD.lighter(co, faces, points, [start, edge])
+    S = SD.Sheet(len(co), faces)
+    # the eight nearest points of the skin under the cloth, the nearer the more; never the hands: what lies on the lap
+    # goes with the lap. (Cloth bound to a hand resting on it is folded inside out in the rest pose, where the hand is
+    # far away, and its normals and thickness come out turned.)
+    hands = SC.subtree(arm, "hand_l") | SC.subtree(arm, "hand_r")
+    own = [i for i, x in B.w.items() if x and max(x, key=x.get) not in hands]
+    kd = KDTree(len(own))
+    for i in own:
+        kd.insert(Vector(B.co[i]), i)
+    kd.balance()
+    out, tree = SC.vertex_normals(co, faces), SC.tree_of(B.co, B.faces)
+    w = []
+    for i, p in enumerate(co):
+        q = {}
+        near = kd.find_n(Vector(p), 60)
+        under = [x for x in near if x[2] < 0.008 or (np.array(x[0]) - p) @ out[i] < -0.6 * x[2]]
+        if not under:                               # (an arm beside the cloth is nearer than the trunk it hangs on)
+            hit = tree.ray_cast(Vector(p), Vector(-out[i]), 0.30)[0]
+            under = kd.find_n(hit, 8) if hit is not None else []
+        for _, j, d in (under or near)[:8]:
+            for b, x in B.w[j].items():
+                q[b] = q.get(b, 0.0) + x / (d + 1e-3)
+        t = sum(q.values())
+        w.append({b: x / t for b, x in q.items()})
+    # eased over the cloth as widely as it takes: where arm and trunk hold one web of cloth, a quick change from the one
+    # to the other also turns it inside out in the rest pose
+    o = mesh_object("%s_%s" % (name, part), co, faces, slot, weights=eased(w, faces, 25))
+    bind_to(o, arm)
+    every, best = np.arange(len(co)), None
+    for rounds in (25, 50, 100, 200, 400):
+        x = eased(w, faces, rounds)
+        o.vertex_groups.clear()
+        set_weights(o, x)
+        rest = SC.unpose(o, arm, every, co)
+        d = SC.unpose(o, arm, every, co + out * 0.002) - rest
+        n = int((np.einsum("ij,ij->i", d, SC.vertex_normals(rest, faces)) < 0).sum())
+        log("%s: weights eased over %d rounds: %d points turned inside out at rest" % (o.name, rounds, n))
+        if best is None or n < 0.8 * best[0]:
+            best = n, x, rest, d
+    o.vertex_groups.clear()
+    set_weights(o, best[1])
+    rest, d = best[2], best[3] / np.maximum(np.linalg.norm(best[3], axis=1), 1e-12)[:, None]
+    lining = SC.unpose(o, arm, every, co - out * thick)
+    me = o.data
+    me.uv_layers.new(name="UVMap")
+    cloth_uv(o, S, co)
+    me.uv_layers.new(name="UV1")
+    uv1 = me.uv_layers["UV1"].data
+    for p in me.polygons:
+        for li, v in zip(p.loop_indices, p.vertices):
+            uv1[li].uv = (start[v, 0], start[v, 2]) if slot == "Tunic" else (start[v, 0] + start[v, 1], edge[v])
+    for i, v in enumerate(me.vertices):
+        v.co = Vector(rest[i])
+    me.update()
+    m = o.modifiers.new("Solidify", "SOLIDIFY")     # the cloth's thickness, inward: its outer side is the settled one
+    m.thickness, m.offset, m.use_rim = thick, -1.0, True
+    o.modifiers.move(len(o.modifiers) - 1, 0)
+    with bpy.context.temp_override(object=o, active_object=o):
+        bpy.ops.object.modifier_apply(modifier=m.name)
+    uv = o.data.uv_layers["UVMap"].data             # the inner side's u 10 m on (a whole number of the wool's tiles): so
+    for p in o.data.polygons:                       # contact_check.py knows it
+        if all(v >= len(co) for v in p.vertices):
+            for li in p.loop_indices:
+                uv[li].uv.x += 10.0
+    # its thickness and its normals as they are when the figure sits, brought back through the skinning: at rest a web of cloth
+    # between arm and trunk is pulled so far out of shape that both would come out wrong from the shape there
+    for i in range(len(co)):
+        o.data.vertices[len(co) + i].co = Vector(lining[i])
+    at = o.data.attributes.new("rest_normal", "FLOAT_VECTOR", "POINT")
+    at.data.foreach_set("vector", np.concatenate([d, -d])[:len(o.data.vertices)].astype(np.float32).ravel())
+    open_folds(o, co, len(co), thick)
+    log("%s: %d points on the sheet, %d with its thickness" % (o.name, len(co), len(me.vertices)))
+    return o
+
+
+def cut_hidden(o, covers, margin, what, never=()):
+    """the faces of o that no one can see past the covers taken away, all but a margin round what shows (what lies
+    hidden can then not come through as the figure breathes); never: the bones whose skin always stays"""
+    co = SC.posed_co(o)
+    polys = SC.polys_of(o)
+    nrm = SC.vertex_normals(co, polys)
+    trees = [SC.tree_of(SC.posed_co(c), SC.polys_of(c)) for c in covers]
+    keep = SD.grown(SD.seen(co, nrm, trees), co, polys, margin)
+    if never:
+        keep = keep | np.array([b in never for b in SC.dominant(o)])
+    bm = bmesh.new()
+    bm.from_mesh(o.data)
+    bm.verts.ensure_lookup_table()
+    bmesh.ops.delete(bm, geom=[f for f in bm.faces if not any(keep[v.index] for v in f.verts)], context="FACES")
+    bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context="VERTS")
+    bm.to_mesh(o.data)
+    bm.free()
+    log("%s: %d of %d points kept, the rest hidden under %s" % (o.name, len(o.data.vertices), len(co), what))
+
+
+def dress_seated(name, arm, parts, rest_pelvis, mh, pose):
+    """the seated figure's hands and clothes, in the pose of the idle's first frame: its body made whole (the first
+    export had cut the trunk and legs away under the clothes), the tunic and then the toga or palla simulated round it
+    (seated_drape.py), the hands laid on what they rest on, and the cloth under them settled again. Everything is
+    carried back to the rest pose through its skinning. Returns the hands' holds for bake_idle."""
+    body, face = parts["Body"], parts["AFace"]
+    restore_body(body, arm, os.path.join(SRC, "mh", mh, "Body.fbx"))
+    own, w = {b.name for b in arm.data.bones}, weights_of(body)     # the template's few bones this skeleton lacks: their
+    body.vertex_groups.clear()                      # weight to the twist bone or the limb they belong to
+    for i in w:
+        q = {}
+        for b, x in w[i].items():
+            if b not in own:
+                b = b.replace("Cor", "") if b.replace("Cor", "") in own else b.split("_")[0] + b[-2:]
+            if b in own:
+                q[b] = q.get(b, 0.0) + x
+        w[i] = q
+    set_weights(body, w)
+    remove([parts.pop(k) for k in ("Tunic", "Toga")])           # the first export's clothes, cut for Hadrian
+    B = Body(body, arm)
+    iarm, shift, f0, f1 = idle_setup(arm, os.path.join(SRC, "hadrian", "A_Hadrian_Idle.fbx"), rest_pelvis, held=("l", "r"))
+    seat = seat_solids(name)
+    # the arms where they will be, from the hands laid once on a stand-in for the clothes: the sleeves fall round them
+    lay_hands(name, pose, arm, body, mh, seat, SD.Figure(arm, body, face, seat).lap(), last=False)
+    if name == "Vestal":                            # her hands lifted off her lap while the cloth settles under them
+        for s in "lr":
+            SC.two_bone(arm, s, Vector(arm.matrix_world @ arm.pose.bones["hand_" + s].head) + Vector((0, 0, 0.05)), ELBOWS[s])
+    fig = SD.Figure(arm, body, face, seat, parts["Shoes"])
+    tunic = SD.tunic(fig, **CLOTHES[name]["tunic"])
+    over = SD.mantle(fig, tunic, **CLOTHES[name]["mantle"])
+    holds, laid = lay_hands(name, pose, arm, body, mh, seat, over)
+    before, fig = fig, SD.Figure(arm, body, face, seat, parts["Shoes"])
+    SD.follow(before, fig, tunic, over)
+    SD.press(fig, tunic, over, laid)
+    B.co, B.no = fig.co, SC.vertex_normals(fig.co, fig.polys)   # the weights are read off the body as posed
+    parts["Tunic"] = garment_piece(name, "Tunic", "Tunic", arm, B, tunic, 22000, 0.0012)
+    parts["Toga"] = garment_piece(name, "Toga", "Toga", arm, B, over, 24000, 0.0018)
+    bpy.context.view_layer.update()
+    cut_hidden(parts["Tunic"], [parts["Toga"]], 0.04, "the toga or palla")
     idle_teardown(arm, iarm, shift)
-    return hold
+    return holds
 
 
 SEATED = {
-    # name: MetaHuman export (assets/emperor/mh/<name>), body shape too, beard
-    "Editor": ("Lorenzo", False, "short_full"),
-    "Vestal": ("Vivian", True, None),
+    # name: MetaHuman export (assets/emperor/mh/<name>), body shape too, beard, hands
+    "Editor": ("Lorenzo", False, "short_full", "rails"),
+    "Vestal": ("Vivian", True, None, "thighs"),
 }
 
 
 def seated(name):
-    """a figure seated as Hadrian is, from his body, clothes, skeleton and idle, with a MetaHuman face (and body).
-    --pre <blend> saves the figure as it is before seated_contact; --from <blend> starts from such a file."""
-    mh, body_too, beard_kind = SEATED[name]
-    if "--from" in sys.argv:
-        bpy.ops.wm.open_mainfile(filepath=sys.argv[sys.argv.index("--from") + 1])
-        arm = next(o for o in bpy.data.objects if o.type == "ARMATURE")
-        parts = {o.name.split("_", 1)[1]: o for o in arm.children if o.type == "MESH"}
-        face = parts["AFace"]
-        seated_rest(name, arm, parts, face, Vector(arm["rest_pelvis"]), beard_kind)
-        return
+    """a figure seated as Hadrian is, from his body, skeleton and idle, with a MetaHuman face (and body), its clothes
+    simulated on it. --hands <pose>: another of HAND_POSES; --out <folder>: elsewhere than assets/emperor/box20;
+    --save <blend>: the finished figure kept; --beard: the beard's strands grown again"""
+    mh, body_too, beard_kind, pose = SEATED[name]
+    if "--hands" in sys.argv:
+        pose = sys.argv[sys.argv.index("--hands") + 1]
     reset()
     figure_textures(name, mh)
     objs = import_fbx(os.path.join(SRC, "hadrian", "src", "SK_Hadrian.fbx"))
@@ -2655,223 +2813,28 @@ def seated(name):
     face = parts["AFace"]
     mhdir = os.path.join(SRC, "mh", mh)
     if body_too:
-        reshape_body(parts["Body"], arm, os.path.join(mhdir, "Body.fbx"), [parts[k] for k in ("Tunic", "Toga", "Shoes")], [face])
+        reshape_body(parts["Body"], arm, os.path.join(mhdir, "Body.fbx"), [parts["Shoes"]], [face])
     swap_face(face, arm, os.path.join(mhdir, "Face.fbx"), fix_seam=not body_too)
-    long_hem(name, arm, parts["Body"], parts["Tunic"], "Tunic", over=[parts["Toga"]])
+    hold = dress_seated(name, arm, parts, rest_pelvis, mh, pose)
+    covers = [parts["Tunic"], parts["Toga"]]
     if name == "Vestal":
-        covers = vestal_headdress(name, arm, face, parts["Body"], [parts["Toga"], parts["Tunic"]])
-        vestal_hair(name, face, [o for o in covers if "Vitta" not in o.name], BOX20)
-    if name == "Editor":
-        tunic_neck(name, arm, parts["Body"], [parts["Tunic"], parts["Toga"]], face)
-    if "--pre" in sys.argv:
-        arm["rest_pelvis"] = tuple(rest_pelvis)
-        bpy.ops.wm.save_as_mainfile(filepath=sys.argv[sys.argv.index("--pre") + 1], copy=True)
-    seated_rest(name, arm, parts, face, rest_pelvis, beard_kind)
-
-
-def seated_rest(name, arm, parts, face, rest_pelvis, beard_kind):
-    """seated: the contacts, the export and the idle"""
-    hold = seated_contact(name, arm, parts, rest_pelvis)
+        veil = vestal_headdress(name, arm, face, parts["Body"], [parts["Toga"], parts["Tunic"]])
+        vestal_hair(name, face, [o for o in veil if "Vitta" not in o.name], BOX20)
+        covers.append(next(o for o in veil if o.name.endswith("_Veil")))
+    cut_hidden(parts["Body"], covers + [face], 0.03, "the clothes", never=SC.subtree(arm, "hand_l") | SC.subtree(arm, "hand_r"))
+    for o in (parts["Tunic"], parts["Toga"]):
+        at = o.data.attributes["rest_normal"]
+        n = np.empty(len(o.data.vertices) * 3, dtype=np.float32)
+        at.data.foreach_get("vector", n)
+        o.data.attributes.remove(at)
+        o.data.normals_split_custom_set_from_vertices(n.reshape(-1, 3).tolist())
     export_fbx(arm, os.path.join(BOX20, "SK_%s.fbx" % name))
     if beard_kind and "--beard" in sys.argv:
         beard(name, face, arm, beard_kind, BOX20)
-    bake_idle(arm, os.path.join(SRC, "hadrian", "A_Hadrian_Idle.fbx"), os.path.join(BOX20, "A_%s_Idle.fbx" % name), rest_pelvis,
-              hold=hold)
-    co = world_co(parts["Body"])
-    sel = co[(np.abs(co[:, 0]) < 0.2) & (co[:, 1] > -0.25) & (co[:, 1] < 0.15)]
-    log("%s: seat height (underside of the thighs) %.3f m" % (name, sel[:, 2].min()))
     if "--save" in sys.argv:
         bpy.ops.wm.save_as_mainfile(filepath=sys.argv[sys.argv.index("--save") + 1])
-
-
-def tunic_neck(name, arm, body, over, face=None):
-    """the tunic over the chest and shoulders up to a round neck, under the clothes already there: Hadrian's tunic,
-    which the editor wears, is cut low and showed his chest where the toga leaves it open; the MetaHuman head's mesh
-    goes on down the neck onto the shoulders' tops, so the tunic is shaped over both. Its UV1 is the rest (x, z), as
-    the tunic's, so the senator's broad stripes (emperor.cloth clavi) run on through it."""
-    B = Body(body, arm)
-    trees = [object_tree(o) for o in over]
-    chest = B.head("spine_03").z - 0.04
-    # a tunica's round neck: an oval round the neck, 9.5 cm to the sides, in front down to 5 cm under the throat
-    # notch (the top of the chest's skin, where the neck begins: the head's mesh starts there), 2 cm behind
-    nk = B.head("neck_01")
-    sel = B.co[(np.abs(B.co[:, 0]) < 0.012) & (B.co[:, 1] < nk.y)]
-    notch = float(sel[:, 2].max())
-    fd, bd = nk.z - (notch - 0.05), 0.020
-
-    def hole(p):
-        sg = max(-1.0, min(1.0, (p[1] - nk.y) / 0.06))
-        zl = nk.z - (fd + bd) / 2 + (fd - bd) / 2 * sg
-        dy = (p[1] - nk.y) / (0.135 if p[1] < nk.y else 0.08)
-        return max((math.hypot((p[0] - nk.x) / 0.095, dy) - 1.0) * 0.1, zl - p[2])
-
-    def on_body(X, i, p):
-        out = min(p[2] - chest, hole(p))
-        for sd in ("l", "r"):
-            if side_share(X.w[i], ARM_BONES, sd) > 0.5:
-                out = min(out, 0.30 - upper_arm_t(X, sd, p))
-        return out
-
-    def on_head(X, i, p):
-        return min(hole(p), notch + 0.09 - p[2])         # the neck's base and the shoulders' tops, never the jaw
-
-    made = []
-    for X, f0, part in ((B, on_body, "TunicNeck"), (Body(face, arm) if face else None, on_head, "TunicNeckTop")):
-        if X is None:
-            continue
-        # only where the skin shows (no layer within 1.2 cm over it along its normal: a fold standing off the chest
-        # leaves it in view), and 2.5 cm on under their edges
-        bare = np.zeros(len(X.co), bool)
-        for i, (p, n) in enumerate(zip(X.co, X.no)):
-            if f0(X, i, p) > -0.01:
-                o_ = Vector(p) + Vector(n) * 0.001
-                bare[i] = all(t.ray_cast(o_, Vector(n), 0.012)[0] is None for t in trees)
-        near = bare.copy()
-        nb = neighbours(triangles(X.faces), len(X.co))
-        frontier = list(np.nonzero(bare)[0])
-        dist = {i: 0.0 for i in frontier}
-        while frontier:
-            nxt = []
-            for i in frontier:
-                for j in nb[i]:
-                    d = dist[i] + float(np.linalg.norm(X.co[i] - X.co[j]))
-                    if d < 0.025 and d < dist.get(j, 1.0):
-                        dist[j] = d
-                        nxt.append(j)
-            frontier = nxt
-        for j in dist:
-            near[j] = True
-        if not bare.any():
-            continue
-
-        def f(i, p, X=X, f0=f0, near=near):
-            return min(f0(X, i, p), 0.01 if near[i] else -0.01)
-        co, tris, w, _ = shell(X, f, 0.0035, smooth_iters=4, min_gap=0.0025)
-        co = np.array(co)
-        if X is not B:              # its lower edge (the head mesh's own edge) laid on over the body's piece, 1.5 cm,
-            cnt = {}                # so no line of skin shows between the two
-            for t in tris:
-                for e in ((t[0], t[1]), (t[1], t[2]), (t[2], t[0])):
-                    k = (min(e), max(e))
-                    cnt[k] = cnt.get(k, 0) + 1
-            edge = {v for k, n in cnt.items() if n == 1 for v in k}
-            for v in edge:
-                p = Vector(co[v])
-                if p.z > notch + 0.03:
-                    continue
-                for _ in range(3):
-                    away = Vector((p.x - nk.x, p.y - nk.y, 0.0))
-                    if away.length < 1e-4:
-                        break
-                    q = p + away.normalized() * 0.005 + Vector((0, 0, -0.004))
-                    loc, nrm, _, _ = B.tree.find_nearest(q, 0.05)
-                    if loc is None:
-                        break
-                    p = loc + nrm * 0.0035
-                co[v] = np.array(p)
-        o = piece(name + "_" + part, "Tunic", co, tris, arm, dict(enumerate(w)), thick=0.0012)
-        me = o.data
-        uv1 = me.uv_layers.new(name="UV1").data
-        for p_ in me.polygons:
-            for li in p_.loop_indices:
-                x, y, z = me.vertices[me.loops[li].vertex_index].co
-                uv1[li].uv = (x, z)
-        log("%s: the tunic's neck on the %s, %d skin points bare, %d vertices, z %.3f..%.3f (the throat notch at %.3f m)"
-            % (name, "body" if X is B else "head's mesh", int(bare.sum()), len(co), co[:, 2].min(), co[:, 2].max(), notch))
-        made.append(o)
-    return made
-
-
-def long_hem(name, arm, body, tunic, mat, over=()):
-    """the tunic's fall below the knees to the ankles, hanging from its hem round the seated legs: Hadrian's tunic
-    ends at the knee, which seated left the shins and feet bare through the toga's opening and behind. The stola
-    reached the feet; the editor's long fall stands for the toga's lower folds (estimate)."""
-    B = Body(body, arm)
-    co = world_co(tunic)
-    # the ring it hangs from: round the knees (the tunic is closed, with thickness, so no hem loop to follow): the
-    # outline from above of the tunic's lap in front of the seat's edge, each point at the cloth's underside there
-    knee = (B.head("calf_l") + B.head("calf_r")) / 2
-    lap = co[(co[:, 2] < knee.z + 0.12) & (co[:, 1] < knee.y + 0.13)]
-    # seated, the tunic ends on the thighs: the ring goes on round the knees, 1.5 cm off them
-    knees = []
-    for side in ("calf_l", "calf_r"):
-        kc = np.array(B.head(side))
-        near = (np.linalg.norm(B.co - kc, axis=1) < 0.09) & (B.co[:, 2] > kc[2] - 0.04)
-        knees.append(B.co[near] + B.no[near] * 0.015)
-    knees = np.vstack(knees)
-    P = sorted(set((round(float(x), 4), round(float(y), 4)) for x, y in np.vstack([lap, knees])[:, :2]))
-
-    def cross(o, a_, b_):
-        return (a_[0] - o[0]) * (b_[1] - o[1]) - (a_[1] - o[1]) * (b_[0] - o[0])
-    lower, upper = [], []
-    for q in P:
-        while len(lower) >= 2 and cross(lower[-2], lower[-1], q) <= 0:
-            lower.pop()
-        lower.append(q)
-    for q in reversed(P):
-        while len(upper) >= 2 and cross(upper[-2], upper[-1], q) <= 0:
-            upper.pop()
-        upper.append(q)
-    hull = np.array(lower[:-1] + upper[:-1])
-    ring = []
-    for x, y in hull:
-        near = lap[np.hypot(lap[:, 0] - x, lap[:, 1] - y) < 0.03]
-        nk = knees[np.hypot(knees[:, 0] - x, knees[:, 1] - y) < 0.03]
-        ring.append((x, y, near[:, 2].min() + 0.01 if len(near) else (nk[:, 2].max() if len(nk) else knee.z + 0.05)))
-    ring = np.array(ring)
-    # an even ring: resampled to 160 points along its length
-    seg = np.linalg.norm(np.roll(ring, -1, axis=0) - ring, axis=1)
-    s = np.concatenate([[0], np.cumsum(seg)])
-    m = 160
-    ts = np.linspace(0, s[-1], m, endpoint=False)
-    closed = np.vstack([ring, ring[:1]])
-    ring = np.array([closed[np.searchsorted(s, t, side="right") - 1] + (closed[np.searchsorted(s, t, side="right")] - closed[np.searchsorted(s, t, side="right") - 1])
-                     * ((t - s[np.searchsorted(s, t, side="right") - 1]) / max(1e-9, seg[np.searchsorted(s, t, side="right") - 1])) for t in ts])
-    floor = B.co[:, 2].min() + 0.025
-    rows = 28
-    grid = []
-    # it falls along the shins (from each knee to its ankle), the two legs' directions blended across
-    dl, dr = np.array(B.head("foot_l") - B.head("calf_l")), np.array(B.head("foot_r") - B.head("calf_r"))
-    xl, xr = B.head("calf_l").x, B.head("calf_r").x
-    wl = np.array([smoothstep(xr, xl, x) for x in ring[:, 0]])[:, None]
-    D = dl * wl + dr * (1 - wl)
-    D = D * ((floor - ring[:, 2]) / np.minimum(-1e-3, D[:, 2]))[:, None]
-    for k in range(rows + 1):
-        grid.append(ring + D * (k / rows))
-    pts = np.vstack(grid)
-    faces = [(k * m + j, k * m + (j + 1) % m, (k + 1) * m + (j + 1) % m, (k + 1) * m + j) for k in range(rows) for j in range(m)]
-    tris = [(f[0], f[1], f[2]) for f in faces] + [(f[0], f[2], f[3]) for f in faces]
-    fixed = np.arange(m)                                   # the first row stays on the hem
-    for _ in range(5):                                      # round the shins and feet, never through them
-        pts = push_out(pts, [B.tree], 0.008, reach=0.10)
-        pts = smooth(pts, tris, 6, fixed=fixed, lam=0.5)
-    # under the toga (or palla): each point kept 6 mm inside the first cloth met going out from its leg's axis
-    trees = [object_tree(o) for o in over]
-    legs = [(np.array(B.head("calf_" + sd)), np.array(B.head("foot_" + sd))) for sd in ("l", "r")]
-    moved = 0
-    for i, p in enumerate(pts):
-        best = None
-        for a0, a1 in legs:
-            d = a1 - a0
-            t = np.clip(np.dot(p - a0, d) / np.dot(d, d), -0.3, 1.0)
-            q = a0 + d * t
-            if best is None or np.linalg.norm(p - q) < np.linalg.norm(p - best):
-                best = q
-        v = p - best
-        L = np.linalg.norm(v)
-        if L < 1e-6:
-            continue
-        for tr in trees:
-            hit = tr.ray_cast(Vector(best), Vector(v / L), L + 0.01)
-            if hit[0] is not None:
-                pts[i] = best + v / L * max(0.0, hit[3] - 0.006)
-                moved += 1
-                break
-    pts = smooth(pts, tris, 3, fixed=fixed, lam=0.5)
-    w = {i: normalise(B.nearest_weights(p)) for i, p in enumerate(pts)}
-    o = piece(name + "_TunicLong", mat, pts, faces, arm, w, thick=0.0015)
-    log("%s: the tunic's long fall, %d points from the hem at %.2f m to %.2f m, %d kept under the toga" % (name, len(pts), ring[:, 2].mean(), floor, moved))
-    return o
+    bake_idle(arm, os.path.join(SRC, "hadrian", "A_Hadrian_Idle.fbx"), os.path.join(BOX20, "A_%s_Idle.fbx" % name), rest_pelvis,
+              hold=hold)
 
 
 def vestal_seat(height):

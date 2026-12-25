@@ -568,12 +568,12 @@ def box20():
     # border (UV1 from the cloth's edge, as Hadrian's gold one); black senatorial shoes
     purple = texture("T_BorderPurple_C", T)
     no_metal = texture("T_BorderPurple_M", T, "linear")
-    editor = {"Tunic": cloth(M + "/M_Editor_Tunic", *white_wool, (0.716, 0.638, 0.509, 1), tiling=6.0, clavi=(0.095, 0.022, (0.13, 0.012, 0.05, 1))),
+    editor = {"Tunic": cloth(M + "/M_Editor_Tunic", *white_wool, (0.716, 0.638, 0.509, 1), tiling=6.0, clavi=(0.095, 0.022, (0.13, 0.012, 0.05, 1)), two_sided=True),
               "Toga": cloth(M + "/M_Editor_Toga", *white_wool, (0.80, 0.76, 0.66, 1), tiling=5.0, two_sided=True,
                             border=(purple, no_metal, white_wool[1], 0.07)),
               "Shoes": cloth(M + "/M_Editor_Shoes", *leather, (0.05, 0.04, 0.035, 1), tiling=8.0)}
     # the Vestal: white wool stola and palla, the white veil, the fillet's red and white wool; light shoes
-    vestal = {"Tunic": cloth(M + "/M_Vestal_Stola", *white_wool, (0.80, 0.77, 0.70, 1), tiling=6.0),
+    vestal = {"Tunic": cloth(M + "/M_Vestal_Stola", *white_wool, (0.80, 0.77, 0.70, 1), tiling=6.0, two_sided=True),
               "Toga": cloth(M + "/M_Vestal_Palla", *white_wool, (0.82, 0.79, 0.72, 1), tiling=5.0, two_sided=True),
               "Veil": cloth(M + "/M_Vestal_Veil", *white_wool, (0.86, 0.84, 0.78, 1), tiling=7.0, two_sided=True),
               "InfulaWhite": cloth(M + "/M_Vestal_InfulaWhite", *white_wool, (0.85, 0.83, 0.76, 1), tiling=14.0),
