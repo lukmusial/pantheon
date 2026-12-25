@@ -3,6 +3,9 @@
 Two reconstructions of Roman buildings as they may have looked when new, built at their measured dimensions in
 Blender and Unreal Engine 5.9, each a walk-through app for macOS with films recorded from the engine.
 
+**Walk through both in the browser: https://lukmusial.github.io/roma-aeterna/** (a desktop browser with WebGPU; tested in
+Chrome on a Mac).
+
 | Folder | |
 |---|---|
 | [`pantheon/`](pantheon/README.md) | Hadrian's Pantheon, c. 126 AD: the rotunda with its coloured marbles, painted statues and the dome as the night sky, the portico and the forecourt. Screenshots, keys and how it is built are in its README |

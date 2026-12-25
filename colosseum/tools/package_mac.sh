@@ -9,8 +9,8 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 export APP_NAME=Colosseum
 export APP_TITLE="The Colosseum"
 export APP_SUBTITLE="The Colosseum, c. 130 AD and today"
-export APP_INTRO="The Colosseum, c. 130 AD and today: a walk-through. Sources and licences of what it shows."
-export APP_CREDITS="reference/sources.md ../shared/assets/statues/manifest.md"
+export APP_INTRO=docs/app_credits.txt
+export APP_CREDITS="reference/sources.md assets/crowd/mh/LICENSES.md ../shared/reference/sources.md ../shared/assets/statues/manifest.md"
 export APP_KEYS="Keys: W A S D and the mouse to walk and look, Shift to walk briskly, F to fly, Tab for the next
 viewpoint, T to switch between 130 AD and today, G for the crowd and the games, H for help, Esc to quit.
 Twenty little tile mosaics hide in and around the building: the help (H) counts those found."

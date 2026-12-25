@@ -1,0 +1,37 @@
+# Publishes the browser versions and their front page to GitHub Pages from a release asset, made by
+# shared/web/pages_site.sh (the site is not in git: the Colosseum's .wasm is over the 100 MB a file git push takes).
+name: Publish browser versions
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release that holds web-site.tgz
+        required: true
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.d.outputs.page_url }}
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          mkdir _site
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p web-site.tgz
+          tar -xzf web-site.tgz -C _site
+          rm web-site.tgz
+          du -sh _site
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+      - id: d
+        uses: actions/deploy-pages@v5

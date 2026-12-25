@@ -131,6 +131,19 @@ patch does not apply either way, the package stops: an engine update changed tha
   `sw.js?once=0` turns this part off. Measured on the Colosseum's Shipping stage: READY at 50 Mbit/s 33.1 -> 25.8 s,
   at 20 Mbit/s 73.8 -> 57.8 s; wire bytes in all 188 -> 160 MB at 50 Mbit/s (134 MB of content and a 23.5 MB program).
 
+### GitHub Pages
+
+Both games and a front page (`site/`) are at https://lukmusial.github.io/roma-aeterna/. The site is packed here, uploaded
+to a release and published by a workflow started by hand:
+
+    shared/web/pages_site.sh <Colosseum stage>/Wasm <Pantheon stage>/Wasm <output folder>
+    gh release create <tag> <output folder>/web-site.tgz --prerelease --title "..." --notes "..."
+    gh workflow run pages.yml -f tag=<tag>
+
+Pages takes at most 1 GB; the site is about 500 MB. Test it first as Pages serves it: link `<output folder>/site` as
+`<host folder>/roma-aeterna`, start `plain_serve.py <host folder>`, and give webrun.py
+`--url http://127.0.0.1:8765/roma-aeterna/colosseum/` in place of `--stage`.
+
 ### Serve by hand
 
     shared/web/serve.sh <stage>/Wasm 8900

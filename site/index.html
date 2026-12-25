@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Roma Aeterna: walk through the Pantheon and the Colosseum</title>
+<meta name="description" content="Two buildings of ancient Rome, reconstructed in Unreal Engine 5, to walk through in the browser.">
+<meta property="og:title" content="Roma Aeterna">
+<meta property="og:description" content="Walk through the Pantheon and the Colosseum as they may have looked when new.">
+<meta property="og:image" content="https://lukmusial.github.io/roma-aeterna/img/colosseum_130.jpg">
+<style>
+:root { --ground: #f4f1ea; --ink: #24201b; --soft: #625a4f; --line: #d5cdbf; --purple: #5c1536; --on: #fff; color-scheme: light dark; }
+@media (prefers-color-scheme: dark) { :root { --ground: #181512; --ink: #ece5d9; --soft: #aca192; --line: #3a342d; --purple: #a8426c; } }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--ground); color: var(--ink); font: 1.0625rem/1.6 "Iowan Old Style", Palatino, "Palatino Linotype", Georgia, serif; }
+main, header, footer { max-width: 72rem; margin: 0 auto; padding: 0 1.25rem; }
+header { padding-top: 3.5rem; padding-bottom: 2rem; }
+h1 { font-size: clamp(2.4rem, 6vw, 4rem); line-height: 1.05; margin: 0 0 .75rem; font-weight: 500; text-wrap: balance; }
+h2 { font-size: 2rem; line-height: 1.15; margin: 0 0 .5rem; font-weight: 500; }
+h3 { font-size: 1.125rem; margin: 0 0 .5rem; }
+p { margin: 0 0 1rem; max-width: 42rem; }
+a { color: inherit; text-underline-offset: .18em; }
+a:focus-visible { outline: 3px solid var(--purple); outline-offset: 3px; }
+.game { padding: 1.5rem 0 3.5rem; }
+.pics { display: grid; gap: .75rem; margin: 0 0 1.25rem; }
+.two { grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr)); }
+figure { margin: 0; }
+img { display: block; width: 100%; height: auto; }
+figcaption { color: var(--soft); font-size: .9375rem; padding-top: .35rem; }
+.about { display: grid; gap: .75rem 3rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); align-items: start; }
+.play { display: inline-block; background: var(--purple); color: var(--on); text-decoration: none; padding: .7rem 1.4rem; font-size: 1.125rem; }
+.play:hover { text-decoration: underline; }
+.size { display: block; color: var(--soft); font-size: .9375rem; margin-top: .5rem; }
+.help { border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); padding: 2rem 0; margin-bottom: 1rem; display: grid; gap: 1.5rem 3rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); }
+table { border-collapse: collapse; }
+td { padding: .15rem 1.25rem .15rem 0; vertical-align: top; }
+td:first-child { white-space: nowrap; color: var(--soft); }
+footer { padding-top: .5rem; padding-bottom: 3rem; color: var(--soft); font-size: .9375rem; }
+#nogpu { border: 1px solid var(--purple); padding: .75rem 1rem; }
+</style>
+</head>
+<body>
+<header>
+<h1>Roma Aeterna</h1>
+<p>Two buildings of ancient Rome as they may have looked when new, built at their measured dimensions. Walk through them here, in the browser.</p>
+<p id="nogpu" hidden>This browser does not offer WebGPU, which both walks need. Open this page in a current desktop Chrome or Edge.</p>
+</header>
+<main>
+<section class="game" aria-labelledby="c">
+<div class="pics two">
+<figure><img src="img/colosseum_130.jpg" width="1600" height="900" alt="The arena on a games day, seen over the crowd in the stands, the awning above"><figcaption>A games day, about 130 AD</figcaption></figure>
+<figure><img src="img/colosseum_today.jpg" width="1600" height="900" alt="The same place in the ruin, the cellars under the arena open to the sky"><figcaption>The same spot today</figcaption></figure>
+</div>
+<div class="about">
+<div><h2 id="c">The Colosseum</h2>
+<p>About 34,000 people in the stands, gladiators in the arena, Hadrian in his box. Press T and you stand in today’s ruin at the same spot.</p></div>
+<div><a class="play" href="colosseum/">Walk the Colosseum</a><span class="size">Downloads up to 170 MB on the first visit</span></div>
+</div>
+</section>
+<section class="game" aria-labelledby="p">
+<div class="pics">
+<figure><img src="img/pantheon.jpg" width="1600" height="842" loading="lazy" alt="The rotunda: Jupiter in the apse under the shaft of light, the coffered dome painted as a night sky"><figcaption>The rotunda, about 126 AD</figcaption></figure>
+</div>
+<div class="about">
+<div><h2 id="p">The Pantheon</h2>
+<p>Hadrian’s temple with its coloured marbles, painted statues and a dome painted as the night sky. You start on the forecourt, looking in through the bronze doors.</p></div>
+<div><a class="play" href="pantheon/">Walk the Pantheon</a><span class="size">Downloads up to 135 MB on the first visit</span></div>
+</div>
+</section>
+<section class="help">
+<div><h3>Keys</h3>
+<table>
+<tr><td>W A S D, mouse</td><td>walk and look</td></tr>
+<tr><td>Shift</td><td>walk briskly</td></tr>
+<tr><td>F</td><td>fly</td></tr>
+<tr><td>Tab</td><td>next viewpoint</td></tr>
+<tr><td>T</td><td>130 AD or today (Colosseum)</td></tr>
+<tr><td>G</td><td>people on or off</td></tr>
+<tr><td>H</td><td>all keys</td></tr>
+</table></div>
+<div><h3>What you need</h3>
+<p>A desktop or laptop with a keyboard, a mouse and a current browser with WebGPU. Both walks were tested in Chrome on a Mac; they are not made for phones.</p>
+<p>The pictures above come from the Mac version, which has finer light and more detail than the browser.</p></div>
+</section>
+</main>
+<footer>
+<p>Reconstructions made in Blender and Unreal Engine 5; where the evidence runs out, the choices are marked in the notes. Not for commercial use.
+Credits and licences: <a href="colosseum/CREDITS.txt">Colosseum</a>, <a href="pantheon/CREDITS.txt">Pantheon</a>. Source and notes on <a href="https://github.com/lukmusial/roma-aeterna">GitHub</a>.</p>
+</footer>
+<script>if (!navigator.gpu) document.getElementById('nogpu').hidden = false;</script>
+</body>
+</html>

@@ -1,0 +1,19 @@
+The Colosseum, c. 130 AD and today
+A walk through the Flavian Amphitheatre in Rome on a games day and as the ruin it is now.
+https://github.com/lukmusial/roma-aeterna
+
+Licences
+- Code: MIT (LICENSE in the repository).
+- Everything else made for the project: CC BY-NC-SA 4.0 (LICENSE-CONTENT in the repository).
+- Third-party assets keep their own licences, listed below. Some are non-commercial, so this app may
+  only be shared free of charge.
+
+Unreal Engine
+Unreal(R) Engine, Copyright 1998 - 2026, Epic Games, Inc. All rights reserved.
+Unreal(R) is a trademark or registered trademark of Epic Games, Inc. in the United States of America
+and elsewhere.
+
+Head scan by Lee Perry-Smith, www.ir-ltd.net, CC BY 3.0 (https://creativecommons.org/licenses/by/3.0/),
+adapted for the emperor, the guards and the gladiators.
+
+The sources of everything else follow, as listed in the repository.
