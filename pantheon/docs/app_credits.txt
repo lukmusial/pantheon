@@ -1,6 +1,6 @@
 The Pantheon, c. 126 AD
 A walk through Hadrian's Pantheon in Rome as it may have looked when new.
-https://github.com/lukmusial/pantheon
+https://github.com/lukmusial/roma-aeterna
 
 Licences
 - Code: MIT (LICENSE in the repository).
