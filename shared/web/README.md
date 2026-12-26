@@ -149,7 +149,8 @@ Pages takes at most 1 GB; the site is about 500 MB. Test it first as Pages serve
 `page_scripts/<file>.<name>.js` is added to the end of the stage's page file by package.sh:
 
 - `touch`: the controls on phones and tablets (`?touch=1` shows them anywhere)
-- `phone-resolution`: the Colosseum at 75 % on Android, against flickering edges (`?sharp=1`: sharper still, on any touch screen)
+- `phone-resolution`: both games on Android drawn on the whole canvas, the Colosseum at 75 % of it (`?sharp=0`: half the canvas,
+  for a slow phone; `?sharp=1`: the whole canvas on any touch screen)
 - `phone-tests`: links for finding a fault on a phone out of reach: `?stats=1` (frames a second, the GPU), `?try=<name>[,<name>]`
   (one thing drawn another way; the names are in the script, the game reads them as `-MonumentsCVars=`)
 - `safari-indirect-draws`: without it Safari stops the Colosseum once the crowd is in view
@@ -234,3 +235,16 @@ Package, take the comparison shots and make a sheet:
 `web_package.sh` gives the cooker static lighting and the web level as its default and startup map, so that
 only the web level is cooked: the cooker reads the project's own map settings, not the Wasm platform's, and
 would otherwise cook the Mac level and its meshes as well (about 95 MB more).
+
+## Shaders made before they are needed
+
+A browser compiles each shader pipeline the first time something is drawn with it, and until then the game leaves that object
+out: things appeared suddenly while walking, on a phone above all. Each game carries a list of the pipelines it uses
+(`<game>/ue/<Game>/Build/Wasm/PipelinePrewarm/*.jsonl`, one for each renderer), which it compiles at the start. Record again
+after a change to materials or renderer settings: run a Development build with `?args=-WebGPUPipelineRecord` through every
+viewpoint in both eras and the fights, on a phone profile and on a desktop (the Pantheon also with `&tier=deferred`), save the
+console with its lines uncut, then
+
+    python3 -I "$UE/Engine/Platforms/Wasm/Build/Tools/web/pipeline_list.py" --out <game>/ue/<Game>/Build/Wasm/PipelinePrewarm <console.log>...
+
+The game's log (Development) says how many draws were skipped while a pipeline compiled.

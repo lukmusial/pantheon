@@ -7,6 +7,7 @@
     // phones read r.Mobile.AntiAliasing: r.AntiAliasingMethod, which these set until 2026-12-26, does nothing there
     noaa: 'r.Mobile.AntiAliasing:0',              // no temporal smoothing (nor its frame to frame jitter)
     fxaa: 'r.Mobile.AntiAliasing:1',
+    shift: 'r.TemporalAASamples:8+r.TemporalAA.Upsampling:1',   // the shift from frame to frame again, as before 2026-12-26
     msaa: 'r.Mobile.AntiAliasing:3',              // steady figures, but the far crowd sparkles while walking
     noshadow: 'r.ShadowQuality:0',
     noao: 'r.Mobile.AmbientOcclusionQuality:0',
