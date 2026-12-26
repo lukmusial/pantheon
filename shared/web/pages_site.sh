@@ -22,6 +22,17 @@ for g in colosseum pantheon; do
     cp -cR "$SRC" "$S/$g"
     python3 "$R/shared/web/gzip_stage.py" "$S/$g" | tail -1
     find "$S/$g" -name '*.br' -delete
+    # the page's scripts by content (?v=...): Pages lets a browser keep a file for 10 minutes, and a returning visitor
+    # had the old script with the new game
+    python3 - "$S/$g" <<'PY'
+import hashlib, os, re, sys
+d = sys.argv[1]; p = os.path.join(d, 'index.html'); t = open(p, encoding='utf-8').read()
+def versioned(m):
+    f = os.path.join(d, m.group(2))
+    return m.group(1) + m.group(2) + '?v=' + hashlib.sha1(open(f, 'rb').read()).hexdigest()[:12] + '"' if os.path.isfile(f) else m.group(0)
+t, n = re.subn(r'(<script[^>]*\ssrc=")([\w.-]+\.js)"', versioned, t)
+open(p, 'w', encoding='utf-8').write(t); print('page scripts by content:', n)
+PY
     rm -f "$S/$g/_headers"
 done
 credits colosseum docs/app_credits.txt reference/sources.md assets/crowd/mh/LICENSES.md ../shared/reference/sources.md \
