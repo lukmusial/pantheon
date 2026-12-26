@@ -144,6 +144,17 @@ Pages takes at most 1 GB; the site is about 500 MB. Test it first as Pages serve
 `<host folder>/roma-aeterna`, start `plain_serve.py <host folder>`, and give webrun.py
 `--url http://127.0.0.1:8765/roma-aeterna/colosseum/` in place of `--stage`.
 
+### Page scripts
+
+`page_scripts/<file>.<name>.js` is added to the end of the stage's page file by package.sh:
+
+- `touch`: the controls on phones and tablets (`?touch=1` shows them anywhere)
+- `phone-resolution`: the Colosseum at 75 % on Android, against flickering edges (`?sharp=1`: sharper still, on any touch screen)
+- `safari-indirect-draws`: without it Safari stops the Colosseum once the crowd is in view
+
+To add them to a stage that is already built, append them to its `wasm-play.js` and `wasm-compat.js` and delete those
+files' `.br`.
+
 ### Serve by hand
 
     shared/web/serve.sh <stage>/Wasm 8900

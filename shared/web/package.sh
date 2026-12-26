@@ -21,6 +21,8 @@
 # Build/Wasm/Template/, which the engine's staging lets replace its template file by file, and removes it afterwards;
 # the engine install stays untouched. A patch the engine's file already carries is skipped; one that applies neither
 # way stops the package (the engine's file changed: redo the patch).
+# Page scripts: every shared/web/page_scripts/<file>.<name>.js is added the same way to the end of that page file (the
+# touch controls, the workaround for Safari's indirect draws).
 set -uo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 . "$HERE/env.sh"
@@ -70,6 +72,29 @@ for PATCH in "$HERE"/page_patches/*.patch; do
     fi
     PATCHED+=("$PROJECT_TEMPLATE/$FILE")
     echo "package: page patch $NAME applied"
+done
+# The page scripts (see above): each is added to the end of its page file, patched or not
+for SCRIPT in "$HERE"/page_scripts/*.js; do
+    [ -f "$SCRIPT" ] || continue
+    NAME=$(basename "$SCRIPT")
+    FILE=${NAME%.*.js}
+    if [ ! -f "$TEMPLATE/$FILE" ]; then
+        echo "package: page script $NAME: the engine has no page file $FILE" >&2
+        exit 1
+    fi
+    case " ${PATCHED[*]-} " in
+        *" $PROJECT_TEMPLATE/$FILE "*) ;;
+        *)
+            if [ -e "$PROJECT_TEMPLATE/$FILE" ]; then
+                echo "package: $PROJECT_TEMPLATE/$FILE already exists (the project's own template file?): $NAME not added" >&2
+                exit 1
+            fi
+            mkdir -p "$PROJECT_TEMPLATE"
+            cp "$TEMPLATE/$FILE" "$PROJECT_TEMPLATE/$FILE" || exit 1
+            PATCHED+=("$PROJECT_TEMPLATE/$FILE") ;;
+    esac
+    { echo; cat "$SCRIPT"; } >> "$PROJECT_TEMPLATE/$FILE" || exit 1
+    echo "package: page script $NAME added"
 done
 
 echo "package: $PROJECT -> $OUT/Wasm ($CONFIG), log $LOG"
