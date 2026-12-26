@@ -11,6 +11,7 @@
   const coarse = window.matchMedia && matchMedia('(pointer: coarse)').matches && navigator.maxTouchPoints > 0;
   if (asked === '0' || (asked !== '1' && !coarse)) return;
   const canvas = $('canvas'), root = document.documentElement;
+  window.ueExtraArgs = [].concat(window.ueExtraArgs || [], '-NoStatusLine');   // the game's line of text: keys, and too small
   root.classList.add('touch', 'any-orientation');   // the controls fit an upright phone too: no "turn sideways" card
 
   const style = document.createElement('style');
@@ -20,13 +21,14 @@ html.touch #hint{display:none}
 html.touch #corner{left:calc(12px + env(safe-area-inset-left));top:calc(68px + env(safe-area-inset-top));max-width:min(420px,calc(100vw - 24px));font-size:14px}
 #touch{position:fixed;inset:0;z-index:3;touch-action:none;font:600 13px/1.15 system-ui,sans-serif;color:#fff}
 #touch[hidden]{display:none}
-#touch button{position:relative;min-width:56px;height:48px;padding:0 12px;border:1px solid #ffffff59;border-radius:12px;background:#0b0c0db3;color:#fff;
+#touch button{position:relative;min-width:48px;height:44px;padding:0 11px;border:1px solid #ffffff59;border-radius:12px;background:#0b0c0db3;color:#fff;
   font:inherit;touch-action:none;-webkit-user-select:none;user-select:none}
 #touch button.on,#touch button:active{background:#f0b429;border-color:#f0b429;color:#1a1408}
-#touch-top{position:absolute;top:calc(10px + env(safe-area-inset-top));left:calc(12px + env(safe-area-inset-left));right:calc(12px + env(safe-area-inset-right));display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
-#touch-side{position:absolute;right:calc(12px + env(safe-area-inset-right));bottom:calc(16px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:8px}
-#touch-stick{position:absolute;width:112px;height:112px;margin:-56px 0 0 -56px;border:2px solid #ffffff80;border-radius:50%;background:#0003;pointer-events:none}
-#touch-stick i{position:absolute;left:50%;top:50%;width:48px;height:48px;margin:-24px 0 0 -24px;border-radius:50%;background:#ffffffb3}
+#touch-bar{position:absolute;top:calc(8px + env(safe-area-inset-top));left:calc(10px + env(safe-area-inset-left));right:calc(10px + env(safe-area-inset-right));display:flex;gap:6px 14px;flex-wrap:wrap;justify-content:space-between;pointer-events:none}
+#touch-bar div{display:flex;gap:6px}
+#touch-bar button{pointer-events:auto}
+#touch-stick{position:absolute;width:96px;height:96px;margin:-48px 0 0 -48px;border:2px solid #ffffff80;border-radius:50%;background:#0003;pointer-events:none}
+#touch-stick i{position:absolute;left:50%;top:50%;width:42px;height:42px;margin:-21px 0 0 -21px;border-radius:50%;background:#ffffffb3}
 #touch-stick.idle{opacity:.55}
 #touch-help{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(440px,calc(100vw - 32px));max-height:calc(100vh - 32px);overflow:auto;box-sizing:border-box;
   padding:14px 18px;border:1px solid #f0b42999;border-radius:12px;background:#0b0c0df2;font:500 15px/1.45 system-ui,sans-serif;touch-action:pan-y}
@@ -40,8 +42,8 @@ html.touch #corner{left:calc(12px + env(safe-area-inset-left));top:calc(68px + e
   ui.id = 'touch';
   ui.hidden = true;
   ui.innerHTML = `<div id="touch-stick" class="idle"><i></i></div>
-<div id="touch-top"></div><div id="touch-side"></div>
-<div id="touch-help" role="dialog" hidden><p><b>Walk:</b> drag on the left. Push right out to go faster.</p><p><b>Look:</b> drag on the right.</p>
+<div id="touch-bar"><div id="touch-side"></div><div id="touch-top"></div></div>
+<div id="touch-help" role="dialog" hidden><p><b>Walk:</b> drag anywhere on the left. Push right out to go faster.</p><p><b>Look:</b> drag anywhere on the right.</p>
 <p><b>Zoom:</b> pinch with two fingers.</p><p><b>Next view:</b> jump to another place.</p><p><b>Fly:</b> then hold Up or Down.</p>
 ${colosseum ? '<p><b>Then / now:</b> c. 130 AD or today.</p><p><b>People:</b> crowd and games on or off.</p>' : '<p><b>Ghosts:</b> figures in the fog on or off.</p>'}
 <p>Tap anywhere to close.</p></div>`;
@@ -81,11 +83,12 @@ ${colosseum ? '<p><b>Then / now:</b> c. 130 AD or today.</p><p><b>People:</b> cr
     Object.defineProperty(e, 'movementY', { value: dy });
     canvas.dispatchEvent(e);
   };
-  const LOOK = 1.0;   // mouse pixels per CSS pixel a finger moves
+  const LOOK = 0.3;          // degrees the view turns for each CSS pixel a finger moves, on any screen
+  const PER_PIXEL = 0.175;   // degrees for a canvas pixel of mouse movement (DefaultInput.ini 0.07, times the engine's 2.5)
   let restX = 0, restY = 0;
   const look = (dx, dy) => {
     const scale = canvas.width / (canvas.clientWidth || 1);   // the engine rounds to whole canvas pixels: carry the rest
-    const x = restX + dx * LOOK, y = restY + dy * LOOK, sx = Math.round(x * scale) / scale, sy = Math.round(y * scale) / scale;
+    const k = LOOK / (PER_PIXEL * scale), x = restX + dx * k, y = restY + dy * k, sx = Math.round(x * scale) / scale, sy = Math.round(y * scale) / scale;
     restX = x - sx; restY = y - sy;
     if (sx || sy) mouse('mousemove', sx, sy);
   };
@@ -112,20 +115,20 @@ ${colosseum ? '<p><b>Then / now:</b> c. 130 AD or today.</p><p><b>People:</b> cr
     button(top, 'People', () => press('g'));
   } else button(top, 'Ghosts', () => press('g'));
   button(top, '?', () => { help.hidden = !help.hidden; }).setAttribute('aria-label', 'Help');
-  button(side, 'Up', ...hold('e'));
   button(side, 'Fly', () => press('f'));
+  button(side, 'Up', ...hold('e'));
   button(side, 'Down', ...hold('q'));
 
   // ---- the fingers
   const fingers = new Map();   // pointer id -> { role: 'walk' | 'look' | 'pinch', x, y, x0, y0, t }
-  const RADIUS = 56;
+  const RADIUS = 48;
   const restStick = () => { stick.classList.add('idle'); stick.style.left = 'calc(84px + env(safe-area-inset-left))'; stick.style.top = 'calc(100% - 84px - env(safe-area-inset-bottom))'; knob.style.transform = ''; };
   restStick();
   const spread = () => { const p = [...fingers.values()].filter((f) => f.role === 'pinch'); return p.length === 2 ? Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y) : 0; };
   let pinch = 0;
   ui.addEventListener('pointerdown', (e) => {
     e.preventDefault();
-    if (!help.hidden) { help.hidden = true; return; }
+    help.hidden = true;   // the touch that closes the card also walks or looks
     claimLock();
     try { ui.setPointerCapture(e.pointerId); } catch (x) { /* gone already */ }
     const now = performance.now(), f = { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, t: now, role: 'look' };
@@ -176,6 +179,10 @@ ${colosseum ? '<p><b>Then / now:</b> c. 130 AD or today.</p><p><b>People:</b> cr
   };
   window.addEventListener('blur', release);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') release(); });
+
+  // the cover's "click to play"
+  const said = $('progress-text');
+  if (said) new MutationObserver(() => { const w = said.textContent.replace('click to play', 'tap to play'); if (w !== said.textContent) said.textContent = w; }).observe(said, { childList: true, characterData: true, subtree: true });
 
   // ---- on while the game plays
   let hidHelp = false;

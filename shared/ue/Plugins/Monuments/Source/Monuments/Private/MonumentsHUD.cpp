@@ -3,6 +3,8 @@
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
 #include "Engine/Font.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 #include "MonumentsInvaders.h"
 #include "MonumentsVisitor.h"
 
@@ -54,6 +56,12 @@ void AMonumentsHUD::DrawHUD()
 	}
 
 	if (Visitor->IsTesting() && !Visitor->IsViewTouring())   // the view tour shoots views as a player sees them
+	{
+		return;
+	}
+	// -NoStatusLine: the browser page's touch controls say it instead (too small to read on a phone, and it names keys)
+	static const bool bNoStatus = FParse::Param(FCommandLine::Get(), TEXT("NoStatusLine"));
+	if (bNoStatus)
 	{
 		return;
 	}

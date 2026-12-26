@@ -1,5 +1,6 @@
 #include "ColosseumVisitor.h"
 
+#include "ColosseumArrival.h"
 #include "ColosseumCrowd.h"
 #include "ColosseumTime.h"
 #include "Engine/World.h"
@@ -95,6 +96,13 @@ FTransform AColosseumVisitor::StartTransform()
 	const FVector At = Monuments::FromBlender(V.Position);
 	const FRotator Rot = (Monuments::FromBlender(V.LookAt) - At).Rotation();
 	return FTransform(FRotator(0.0, Rot.Yaw, 0.0), At - FVector(0.0, 0.0, Eye));
+}
+
+FRotator AColosseumVisitor::StartRotation() const
+{
+	// the walk starts in the west gate's passage, not at the first viewpoint (the east end, looking west): held at that
+	// one's direction, the visitor started facing out of the building with the arena behind (seen 2026-12-26)
+	return AColosseumArrival::Wanted() ? AColosseumArrival::StartTransform().Rotator() : Super::StartRotation();
 }
 
 AColosseumTime* AColosseumVisitor::GetTime() const

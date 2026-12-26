@@ -204,7 +204,12 @@ private:
 	void Quit(const FInputActionValue& Value);
 	void ApplySpeeds();
 	void QuitGame();
-	FRotator StartRotation() const;
+
+protected:
+	/** The view held through the first moments: the first viewpoint's, unless the game starts the visitor elsewhere. */
+	virtual FRotator StartRotation() const;
+
+private:
 
 	int32 ViewpointIndex = 0;
 	FString ViewpointName;

@@ -18,7 +18,9 @@
 #include "InputMappingContext.h"
 #include "InputModifiers.h"
 #include "Kismet/KismetSystemLibrary.h"
+#include "Misc/CommandLine.h"
 #include "Misc/FileHelper.h"
+#include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "Monuments.h"
 #include "MonumentsInvaders.h"
@@ -133,6 +135,24 @@ void AMonumentsVisitor::BeginPlay()
 			ToBlender(GetActorLocation() + GetActorForwardVector() * 1000.0), NAME_None, false});
 	}
 	ViewpointName = Viewpoints[0].Name;
+	// -MonumentsCVars=<name>:<value>+<name>:<value>: console variables from the command line, in Shipping too (-DPCVars and
+	// -ini: are read in Development only): the browser page's ?try= links, for finding a fault on a device out of reach
+	FString CVars;
+	if (FParse::Value(FCommandLine::Get(), TEXT("MonumentsCVars="), CVars, false))
+	{
+		TArray<FString> Pairs;
+		CVars.ParseIntoArray(Pairs, TEXT("+"));
+		for (const FString& Pair : Pairs)
+		{
+			FString Name, Value;
+			IConsoleVariable* Var = Pair.Split(TEXT(":"), &Name, &Value) ? IConsoleManager::Get().FindConsoleVariable(*Name) : nullptr;
+			if (Var)
+			{
+				Var->Set(*Value, ECVF_SetByConsole);
+			}
+			UE_LOG(LogMonuments, Display, TEXT("visitor: %s %s"), *Pair, Var ? *Var->GetString() : TEXT("not found"));
+		}
+	}
 	bTour = Monuments::Flag(CommandPrefix, TEXT("Tour"));
 	int32 Quality = QualityLevel;
 	if (Monuments::Value(CommandPrefix, TEXT("Quality"), Quality))
