@@ -152,8 +152,6 @@ Pages takes at most 1 GB; the site is about 500 MB. Test it first as Pages serve
 - `phone-resolution`: the Colosseum at 75 % on Android, against flickering edges (`?sharp=1`: sharper still, on any touch screen)
 - `phone-tests`: links for finding a fault on a phone out of reach: `?stats=1` (frames a second, the GPU), `?try=<name>[,<name>]`
   (one thing drawn another way; the names are in the script, the game reads them as `-MonumentsCVars=`)
-- `depth-equal`: Android only: figures with a skeleton get a small tolerance where the colour pass asks for exactly the depth drawn
-  before, meant for the flicker of moving figures on a Samsung S25 (`?strictdepth=1` turns it off)
 - `safari-indirect-draws`: without it Safari stops the Colosseum once the crowd is in view
 
 To add them to a stage that is already built, append them to its `wasm-play.js` and `wasm-compat.js` and delete those

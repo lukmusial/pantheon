@@ -4,8 +4,10 @@
 {
   const TRIES = {
     skincache: 'r.SkinCache.Mode:1',              // as before 2026-12-26: figures skinned by compute
-    noaa: 'r.AntiAliasingMethod:0',               // no temporal smoothing (nor its frame to frame jitter)
-    fxaa: 'r.AntiAliasingMethod:1',
+    // phones read r.Mobile.AntiAliasing: r.AntiAliasingMethod, which these set until 2026-12-26, does nothing there
+    noaa: 'r.Mobile.AntiAliasing:0',              // no temporal smoothing (nor its frame to frame jitter)
+    fxaa: 'r.Mobile.AntiAliasing:1',
+    msaa: 'r.Mobile.AntiAliasing:3',              // steady figures, but the far crowd sparkles while walking
     noshadow: 'r.ShadowQuality:0',
     noao: 'r.Mobile.AmbientOcclusionQuality:0',
     noocclusion: 'r.AllowOcclusionQueries:0',     // nothing hidden by last frame's test
